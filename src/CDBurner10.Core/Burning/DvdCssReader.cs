@@ -60,6 +60,7 @@ public static class DvdCssReader
             long writtenBytes = 0;
             int lastPct = -1;
             int lastReportedErrors = 0;
+            int consecutiveBadSectors = 0;
             var stopwatch = Stopwatch.StartNew();
 
             using var output = new FileStream(
@@ -98,25 +99,34 @@ public static class DvdCssReader
                     output.Write(buffer, 0, bytesRead);
                     lba += blocksRead;
                     writtenBytes += bytesRead;
+                    consecutiveBadSectors = 0;
                 }
                 else
                 {
-                    // 64-sector chunk failed — fall back to 1-sector reads with retries and optional zero-fill
+                    // 64-sector chunk failed — fall back to 1-sector reads with retries and optional zero-fill.
+                    // After 16 consecutive bad sectors, escalate to ECC-block (16-sector) fast-skip probing
+                    // so large scratched regions or bad-sector zones do not stall for long periods.
                     bool reachedEndOfDisc = false;
                     long lastFallbackReportMs = 0;
                     for (int s = 0; s < blocksRequested; s++)
                     {
                         ct.ThrowIfCancellationRequested();
-                        long sectorLba = lba + s;
-                        if (writtenBytes > 0 && LibDvdCss.dvdcss_seek(dvd, (int)sectorLba, 0) < 0)
+                        long sectorLba = lba;
+                        if (writtenBytes > 0 && expectedBlocks <= 0 && LibDvdCss.dvdcss_seek(dvd, (int)sectorLba, 0) < 0)
                         {
                             reachedEndOfDisc = true;
                             break;
                         }
 
-                        if (TryReadSingleCssSector(dvd, (int)sectorLba, singleBlock, maxAttempts, ct))
+                        bool fastSkipMode = ignoreBadBlocks && consecutiveBadSectors >= 16;
+                        int attemptsForSector = fastSkipMode ? 1 : maxAttempts;
+
+                        if (TryReadSingleCssSector(dvd, (int)sectorLba, singleBlock, attemptsForSector, ct))
                         {
                             output.Write(singleBlock, 0, BlockSize);
+                            writtenBytes += BlockSize;
+                            lba = sectorLba + 1;
+                            consecutiveBadSectors = 0;
                         }
                         else
                         {
@@ -126,13 +136,15 @@ public static class DvdCssReader
                                     $"libdvdcss failed while reading sector {sectorLba} after {maxAttempts} attempt(s): {LibDvdCss.GetError(dvd)}");
                             }
 
-                            Array.Clear(singleBlock, 0, BlockSize);
-                            output.Write(singleBlock, 0, BlockSize);
-                            tracker.RecordBadSector(sectorLba);
+                            int step = fastSkipMode ? Math.Min(16, blocksRequested - s) : 1;
+                            Array.Clear(buffer, 0, step * BlockSize);
+                            output.Write(buffer, 0, step * BlockSize);
+                            tracker.RecordBadRange(sectorLba, sectorLba + step - 1);
+                            writtenBytes += (long)step * BlockSize;
+                            lba = sectorLba + step;
+                            consecutiveBadSectors += step;
+                            s += step - 1;
                         }
-
-                        writtenBytes += BlockSize;
-                        lba = sectorLba + 1;
 
                         long nowMs = stopwatch.ElapsedMilliseconds;
                         if (nowMs - lastFallbackReportMs >= 500 || tracker.BadSectorCount != lastReportedErrors)
@@ -148,7 +160,7 @@ public static class DvdCssReader
                                 BurnPhase.Grabbing,
                                 curPct,
                                 TimeRemaining: EstimateRemaining(writtenBytes, expectedBytes, stopwatch.Elapsed),
-                                Message: $"Decrypting CSS DVD... {curPct}% (sector {sectorLba:N0}){errSuffix}",
+                                Message: $"Decrypting CSS DVD... {curPct}% (sector {lba:N0}){errSuffix}",
                                 ReadErrors: tracker.BadSectorCount));
                         }
                     }

@@ -8,12 +8,51 @@ public sealed record DvdTitleInfo(
     int Parts,
     TimeSpan Duration);
 
+public sealed class DvdWalkOptions
+{
+    /// <summary>
+    /// When true, unreadable sectors encountered during libdvdnav playback are retried and then
+    /// skipped via dvdnav_sector_search / dvdnav_next_pg_search instead of aborting the walk.
+    /// </summary>
+    public bool IgnoreBadBlocks { get; init; } = false;
+
+    /// <summary>Number of additional retry attempts per failing block before skipping (0 = 1 attempt total).</summary>
+    public int NumberOfReadRetries { get; init; } = 3;
+
+    /// <summary>Temporarily disables drive-level hardware ECC retries via SCSI Mode Page 0x01 when reading an optical drive.</summary>
+    public bool DisableHardwareErrorCorrection { get; init; } = false;
+
+    /// <summary>
+    /// Escalates skip distance (1 -> 2 -> 4 -> 8 -> 16 sectors) across sustained unreadable runs
+    /// so scratched discs or bad-sector zones do not stall for long periods.
+    /// </summary>
+    public bool EnableAdaptiveSkip { get; init; } = true;
+
+    /// <summary>
+    /// Writes zero-filled 2048-byte blocks for skipped sectors when true; leaves them omitted (cleaner for MPEG-2 decoders) when false.
+    /// </summary>
+    public bool ZeroFillSkippedBlocks { get; init; } = false;
+
+    /// <summary>
+    /// Maximum consecutive unreadable blocks before jumping to the next program/chapter via dvdnav_next_pg_search.
+    /// </summary>
+    public int MaxConsecutiveBadBlocks { get; init; } = 1024;
+
+    /// <summary>
+    /// Guard against malformed/protected DVD VM infinite loops (consecutive non-block events without progress).
+    /// </summary>
+    public int MaxLoopStallEvents { get; init; } = 2000;
+}
+
 public sealed record DvdWalkResult(
     int TitleNumber,
     int Parts,
     long BlocksWritten,
     long BytesWritten,
-    TimeSpan Elapsed);
+    TimeSpan Elapsed,
+    int BadSectorCount = 0,
+    IReadOnlyList<LbaRange>? BadRanges = null,
+    int SkippedPrograms = 0);
 
 /// <summary>
 /// Walks a DVD-Video disc by following its own PGC/cell navigation program via
@@ -79,21 +118,30 @@ public static class DvdNavigationWalker
     }
 
     /// <summary>
-    /// Walks the specified title (or the longest title when targetTitle &lt;= 0) and writes
+    /// Walks the specified title (or the main title when targetTitle &lt;= 0) and writes
     /// the continuous MPEG-2 program stream blocks selected by libdvdnav into <paramref name="output"/>.
+    /// Supports PathPlayer-style bad-sector retry/skip recovery, adaptive skip escalation,
+    /// program/chapter jump fallback, and VM infinite-loop stall protection.
     /// </summary>
     public static DvdWalkResult WalkTitleToStream(
         string driveOrPath,
         Stream output,
         int targetTitle = 0,
         IProgress<BurnProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        DvdWalkOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(output);
+        var opts = options ?? new DvdWalkOptions();
 
-        IntPtr dvd = OpenConfiguredHandle(driveOrPath);
+        IDisposable? hwEcScope = null;
+        if (opts.DisableHardwareErrorCorrection && TryExtractDriveLetter(driveOrPath, out char ecLetter))
+            hwEcScope = ScsiOpticalDevice.EnterHardwareErrorCorrectionScope(ecLetter.ToString(), disableHardwareEc: true);
+
+        IntPtr dvd = IntPtr.Zero;
         try
         {
+            dvd = OpenConfiguredHandle(driveOrPath);
             var titles = EnumerateTitlesInternal(dvd);
             if (titles.Count == 0)
                 throw new InvalidOperationException("No playable DVD titles were found on the disc.");
@@ -113,10 +161,44 @@ public static class DvdNavigationWalker
                 Message: $"Reading DVD title {selected.TitleNumber} ({selected.Parts} chapter(s)) via libdvdnav..."));
 
             var blockBuffer = new byte[BlockSize];
+            var zeroBlock = opts.ZeroFillSkippedBlocks ? new byte[BlockSize] : null;
+            var tracker = new BadSectorTracker();
+            int maxRetries = Math.Max(0, opts.NumberOfReadRetries);
+            int maxConsecutiveBad = Math.Max(16, opts.MaxConsecutiveBadBlocks);
+            int maxLoopStall = Math.Max(100, opts.MaxLoopStallEvents);
+
             long blocksWritten = 0;
             long bytesWritten = 0;
             int lastPercent = -1;
+            int lastReportedErrors = 0;
+            int consecutiveErrors = 0;
+            int consecutiveBadBlocks = 0;
+            int consecutiveNonBlockEvents = 0;
+            int skippedPrograms = 0;
+            bool triedStallRecovery = false;
             var stopwatch = Stopwatch.StartNew();
+
+            DvdWalkResult BuildResult()
+            {
+                output.Flush();
+                string doneMsg = tracker.BadSectorCount > 0
+                    ? $"Navigated DVD title {selected.TitleNumber} complete ({blocksWritten:N0} blocks; {tracker.BadSectorCount:N0} unreadable sector(s) skipped)."
+                    : $"Navigated DVD title {selected.TitleNumber} complete ({blocksWritten:N0} blocks).";
+                progress?.Report(new BurnProgress(
+                    BurnPhase.Completed,
+                    100,
+                    Message: doneMsg,
+                    ReadErrors: tracker.BadSectorCount));
+                return new DvdWalkResult(
+                    selected.TitleNumber,
+                    selected.Parts,
+                    blocksWritten,
+                    bytesWritten,
+                    stopwatch.Elapsed,
+                    tracker.BadSectorCount,
+                    tracker.Ranges,
+                    skippedPrograms);
+            }
 
             while (true)
             {
@@ -124,11 +206,112 @@ public static class DvdNavigationWalker
 
                 int status = DvdNavInterop.dvdnav_get_next_block(dvd, blockBuffer, out int evt, out int len);
                 if (status == DvdNavInterop.DVDNAV_STATUS_ERR)
-                    ThrowNavError(dvd, "libdvdnav failed while reading next block");
+                {
+                    // Retry transient drive read errors before deciding to fail or skip.
+                    for (int retry = 0; retry < maxRetries && status == DvdNavInterop.DVDNAV_STATUS_ERR; retry++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        Thread.Sleep(25);
+                        status = DvdNavInterop.dvdnav_get_next_block(dvd, blockBuffer, out evt, out len);
+                    }
+                }
 
+                if (status == DvdNavInterop.DVDNAV_STATUS_ERR)
+                {
+                    if (!opts.IgnoreBadBlocks)
+                        ThrowNavError(dvd, "libdvdnav failed while reading next block");
+
+                    consecutiveErrors++;
+                    bool hasPos = DvdNavInterop.dvdnav_get_position(dvd, out uint curPos, out uint totalLen) == DvdNavInterop.DVDNAV_STATUS_OK;
+                    int skipStep = ComputeAdaptiveSkipStep(consecutiveErrors, opts.EnableAdaptiveSkip);
+
+                    if (hasPos && totalLen > 0)
+                    {
+                        long remaining = (long)totalLen - curPos;
+                        if (remaining <= 1)
+                            return BuildResult();
+
+                        int clampedStep = (int)Math.Min(skipStep, remaining);
+                        tracker.RecordBadRange(curPos, curPos + clampedStep - 1);
+                        consecutiveBadBlocks += clampedStep;
+
+                        if (zeroBlock is not null)
+                        {
+                            for (int z = 0; z < clampedStep; z++)
+                            {
+                                output.Write(zeroBlock, 0, BlockSize);
+                                blocksWritten++;
+                                bytesWritten += BlockSize;
+                            }
+                        }
+
+                        if (consecutiveBadBlocks >= maxConsecutiveBad)
+                        {
+                            // Catastrophically damaged cell/program — jump to next chapter/program.
+                            if (DvdNavInterop.dvdnav_next_pg_search(dvd) == DvdNavInterop.DVDNAV_STATUS_OK)
+                            {
+                                skippedPrograms++;
+                                consecutiveBadBlocks = 0;
+                                consecutiveErrors = 0;
+                                ReportPosition(dvd, selected.TitleNumber, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
+                                continue;
+                            }
+
+                            return BuildResult();
+                        }
+
+                        long targetPos = curPos + clampedStep;
+                        int seekOk = DvdNavInterop.dvdnav_sector_search(dvd, targetPos, DvdNavInterop.SEEK_SET);
+                        if (seekOk != DvdNavInterop.DVDNAV_STATUS_OK)
+                            seekOk = DvdNavInterop.dvdnav_sector_search(dvd, clampedStep, DvdNavInterop.SEEK_CUR);
+
+                        if (seekOk != DvdNavInterop.DVDNAV_STATUS_OK)
+                        {
+                            if (DvdNavInterop.dvdnav_next_pg_search(dvd) == DvdNavInterop.DVDNAV_STATUS_OK)
+                            {
+                                skippedPrograms++;
+                                consecutiveBadBlocks = 0;
+                                consecutiveErrors = 0;
+                            }
+                            else
+                            {
+                                return BuildResult();
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // Position unavailable: record a synthetic bad block and try relative/program skip.
+                        tracker.RecordBadSector(blocksWritten);
+                        consecutiveBadBlocks++;
+                        if (DvdNavInterop.dvdnav_sector_search(dvd, skipStep, DvdNavInterop.SEEK_CUR) != DvdNavInterop.DVDNAV_STATUS_OK)
+                        {
+                            if (DvdNavInterop.dvdnav_next_pg_search(dvd) == DvdNavInterop.DVDNAV_STATUS_OK)
+                            {
+                                skippedPrograms++;
+                                consecutiveBadBlocks = 0;
+                                consecutiveErrors = 0;
+                            }
+                            else
+                            {
+                                return BuildResult();
+                            }
+                        }
+                    }
+
+                    ReportPosition(dvd, selected.TitleNumber, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
+                    continue;
+                }
+
+                // A libdvdnav call succeeded; reset read-error streak when we actually emit video blocks.
                 switch (evt)
                 {
                     case DvdNavInterop.DVDNAV_BLOCK_OK:
+                        consecutiveErrors = 0;
+                        consecutiveBadBlocks = 0;
+                        consecutiveNonBlockEvents = 0;
+                        triedStallRecovery = false;
+
                         if (len > 0)
                         {
                             output.Write(blockBuffer, 0, len);
@@ -138,65 +321,83 @@ public static class DvdNavigationWalker
 
                         if ((blocksWritten & 0xFF) == 0) // Every 256 blocks (~512 KB)
                         {
-                            ReportPosition(dvd, selected.TitleNumber, stopwatch.Elapsed, ref lastPercent, progress);
+                            ReportPosition(dvd, selected.TitleNumber, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
                         }
                         break;
 
                     case DvdNavInterop.DVDNAV_STILL_FRAME:
+                        consecutiveNonBlockEvents++;
                         if (DvdNavInterop.dvdnav_still_skip(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
-                            ThrowNavError(dvd, "libdvdnav failed to skip still frame");
+                        {
+                            if (!opts.IgnoreBadBlocks)
+                                ThrowNavError(dvd, "libdvdnav failed to skip still frame");
+                            if (DvdNavInterop.dvdnav_next_pg_search(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
+                                return BuildResult();
+                            skippedPrograms++;
+                        }
                         break;
 
                     case DvdNavInterop.DVDNAV_WAIT:
+                        consecutiveNonBlockEvents++;
                         if (DvdNavInterop.dvdnav_wait_skip(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
-                            ThrowNavError(dvd, "libdvdnav failed to skip wait state");
+                        {
+                            if (!opts.IgnoreBadBlocks)
+                                ThrowNavError(dvd, "libdvdnav failed to skip wait state");
+                            if (DvdNavInterop.dvdnav_next_pg_search(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
+                                return BuildResult();
+                            skippedPrograms++;
+                        }
                         break;
 
                     case DvdNavInterop.DVDNAV_STOP:
-                        output.Flush();
-                        progress?.Report(new BurnProgress(
-                            BurnPhase.Completed,
-                            100,
-                            Message: $"Navigated DVD title {selected.TitleNumber} complete ({blocksWritten:N0} blocks)."));
-                        return new DvdWalkResult(
-                            selected.TitleNumber,
-                            selected.Parts,
-                            blocksWritten,
-                            bytesWritten,
-                            stopwatch.Elapsed);
+                        return BuildResult();
 
                     case DvdNavInterop.DVDNAV_VTS_CHANGE:
                     case DvdNavInterop.DVDNAV_CELL_CHANGE:
+                        consecutiveNonBlockEvents++;
                         // If the disc VM jumped out of the target title (e.g. post-command to menu)
                         // after we already read blocks, stop cleanly instead of looping in menus.
-                        if (blocksWritten > 0 &&
-                            DvdNavInterop.dvdnav_current_title_info(dvd, out int currentTitle, out _) == DvdNavInterop.DVDNAV_STATUS_OK &&
-                            currentTitle != selected.TitleNumber)
+                        if (blocksWritten > 0)
                         {
-                            output.Flush();
-                            progress?.Report(new BurnProgress(
-                                BurnPhase.Completed,
-                                100,
-                                Message: $"Navigated DVD title {selected.TitleNumber} complete ({blocksWritten:N0} blocks)."));
-                            return new DvdWalkResult(
-                                selected.TitleNumber,
-                                selected.Parts,
-                                blocksWritten,
-                                bytesWritten,
-                                stopwatch.Elapsed);
+                            if (DvdNavInterop.dvdnav_is_domain_vts(dvd) == 0)
+                                return BuildResult();
+
+                            if (DvdNavInterop.dvdnav_current_title_info(dvd, out int currentTitle, out _) == DvdNavInterop.DVDNAV_STATUS_OK &&
+                                currentTitle != selected.TitleNumber)
+                            {
+                                return BuildResult();
+                            }
                         }
                         break;
 
                     default:
                         // Other events (NAV_PACKET, SPU/AUDIO_STREAM_CHANGE, CLUT, HIGHLIGHT, HOP_CHANNEL, NOP)
                         // are intentional no-ops for a copy operation.
+                        consecutiveNonBlockEvents++;
                         break;
+                }
+
+                // PathPlayer-style VM infinite-loop / stall guard.
+                if (consecutiveNonBlockEvents >= maxLoopStall)
+                {
+                    if (!triedStallRecovery && DvdNavInterop.dvdnav_next_pg_search(dvd) == DvdNavInterop.DVDNAV_STATUS_OK)
+                    {
+                        triedStallRecovery = true;
+                        consecutiveNonBlockEvents = 0;
+                        skippedPrograms++;
+                    }
+                    else
+                    {
+                        return BuildResult();
+                    }
                 }
             }
         }
         finally
         {
-            DvdNavInterop.dvdnav_close(dvd);
+            if (dvd != IntPtr.Zero)
+                DvdNavInterop.dvdnav_close(dvd);
+            hwEcScope?.Dispose();
         }
     }
 
@@ -205,7 +406,8 @@ public static class DvdNavigationWalker
         string outputFilePath,
         int targetTitle = 0,
         IProgress<BurnProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        DvdWalkOptions? options = null)
     {
         var dir = Path.GetDirectoryName(outputFilePath);
         if (!string.IsNullOrEmpty(dir))
@@ -219,7 +421,51 @@ public static class DvdNavigationWalker
             bufferSize: 1024 * 1024,
             FileOptions.SequentialScan);
 
-        return WalkTitleToStream(driveOrPath, output, targetTitle, progress, ct);
+        return WalkTitleToStream(driveOrPath, output, targetTitle, progress, ct, options);
+    }
+
+    /// <summary>
+    /// Computes the adaptive sector skip step for consecutive unreadable block errors
+    /// (1 -> 2 -> 4 -> 8 -> 16 sectors, capped at one DVD ECC block of 16 sectors).
+    /// </summary>
+    public static int ComputeAdaptiveSkipStep(int consecutiveErrors, bool enableAdaptiveSkip = true)
+    {
+        if (!enableAdaptiveSkip || consecutiveErrors <= 4)
+            return 1;
+        if (consecutiveErrors <= 12)
+            return 2;
+        if (consecutiveErrors <= 28)
+            return 4;
+        if (consecutiveErrors <= 60)
+            return 8;
+        return 16; // One DVD ECC block (32 KB)
+    }
+
+    /// <summary>
+    /// PathPlayer-inspired heuristic identifying bogus, empty, or structural-protection decoy titles
+    /// (zero duration, implausibly long > 6 hour fake duration, or > 99 chapters with sub-5s average length).
+    /// </summary>
+    public static bool IsLikelyDecoyTitle(DvdTitleInfo title)
+    {
+        if (title.Duration <= TimeSpan.Zero)
+            return true;
+        if (title.Duration > TimeSpan.FromHours(6))
+            return true;
+        if (title.Parts > 99 && title.Duration.TotalSeconds / Math.Max(1, title.Parts) < 5.0)
+            return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Returns playable non-decoy titles when any exist; otherwise returns the original list unchanged.
+    /// </summary>
+    public static IReadOnlyList<DvdTitleInfo> FilterPlayableTitles(IReadOnlyList<DvdTitleInfo> titles)
+    {
+        if (titles.Count == 0)
+            return titles;
+
+        var playable = titles.Where(t => !IsLikelyDecoyTitle(t)).ToList();
+        return playable.Count > 0 ? playable : titles;
     }
 
     public static DvdTitleInfo SelectMainTitle(IReadOnlyList<DvdTitleInfo> titles)
@@ -227,7 +473,8 @@ public static class DvdNavigationWalker
         if (titles.Count == 0)
             throw new InvalidOperationException("No DVD titles available.");
 
-        return titles
+        var candidates = FilterPlayableTitles(titles);
+        return candidates
             .OrderByDescending(t => t.Duration)
             .ThenByDescending(t => t.Parts)
             .ThenBy(t => t.TitleNumber)
@@ -318,7 +565,9 @@ public static class DvdNavigationWalker
         IntPtr dvd,
         int titleNumber,
         TimeSpan elapsed,
+        int badSectorCount,
         ref int lastPercent,
+        ref int lastReportedErrors,
         IProgress<BurnProgress>? progress)
     {
         if (progress is null) return;
@@ -326,8 +575,9 @@ public static class DvdNavigationWalker
             return;
 
         int percent = (int)Math.Clamp((double)pos / totalLen * 100.0, 0, 99);
-        if (percent == lastPercent) return;
+        if (percent == lastPercent && badSectorCount == lastReportedErrors) return;
         lastPercent = percent;
+        lastReportedErrors = badSectorCount;
 
         TimeSpan remaining = TimeSpan.Zero;
         if (pos > 0 && pos < totalLen && elapsed.TotalSeconds > 0.5)
@@ -337,11 +587,16 @@ public static class DvdNavigationWalker
                 remaining = TimeSpan.FromSeconds((totalLen - pos) / blocksPerSec);
         }
 
+        string errSuffix = badSectorCount > 0
+            ? $" (Skipped bad sectors: {badSectorCount:N0})"
+            : string.Empty;
+
         progress.Report(new BurnProgress(
             BurnPhase.Grabbing,
             percent,
             TimeRemaining: remaining,
-            Message: $"Reading DVD title {titleNumber} (navigated)... {percent}%"));
+            Message: $"Reading DVD title {titleNumber} (navigated)... {percent}%{errSuffix}",
+            ReadErrors: badSectorCount));
     }
 
     private static void ThrowNavError(IntPtr dvd, string context)

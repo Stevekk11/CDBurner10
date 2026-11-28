@@ -56,6 +56,25 @@ public sealed class BadSectorTracker
         }
     }
 
+    public void RecordBadRange(long startLba, long endLba)
+    {
+        if (endLba < startLba)
+            return;
+
+        long count = endLba - startLba + 1;
+        BadSectorCount = (int)Math.Min(int.MaxValue, BadSectorCount + count);
+
+        if (_ranges.Count > 0 && _ranges[^1].EndLba + 1 >= startLba)
+        {
+            var last = _ranges[^1];
+            _ranges[^1] = new LbaRange(Math.Min(last.StartLba, startLba), Math.Max(last.EndLba, endLba));
+        }
+        else
+        {
+            _ranges.Add(new LbaRange(startLba, endLba));
+        }
+    }
+
     public string FormatSummary(int maxRanges = 10)
     {
         if (_ranges.Count == 0)

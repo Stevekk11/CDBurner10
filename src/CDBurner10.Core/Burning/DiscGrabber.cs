@@ -104,7 +104,8 @@ public sealed class DiscGrabber
         Stream output,
         int targetTitle = 0,
         IProgress<BurnProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        DvdWalkOptions? walkOptions = null)
     {
         return Task.Run(() =>
         {
@@ -117,7 +118,8 @@ public sealed class DiscGrabber
                 output,
                 targetTitle,
                 progress,
-                ct);
+                ct,
+                walkOptions);
         }, ct);
     }
 
@@ -152,17 +154,26 @@ public sealed class DiscGrabber
 
                     try
                     {
+                        var walkOptions = new DvdWalkOptions
+                        {
+                            IgnoreBadBlocks = options.IgnoreBadBlocks,
+                            NumberOfReadRetries = Math.Max(0, options.NumberOfReadRetries),
+                            DisableHardwareErrorCorrection = options.DisableHardwareErrorCorrection,
+                            EnableAdaptiveSkip = true
+                        };
+
                         var walkResult = DvdNavigationWalker.WalkTitleToFile(
                             options.Drive.Letter,
                             options.TargetPath,
                             options.TargetTitle,
                             progress,
-                            token);
+                            token,
+                            walkOptions);
                         return new DiscGrabResult(
                             DiscReadMode.Navigated,
                             walkResult.BytesWritten,
-                            0,
-                            Array.Empty<LbaRange>(),
+                            walkResult.BadSectorCount,
+                            walkResult.BadRanges ?? Array.Empty<LbaRange>(),
                             WasUnfinalizedRecovery: false,
                             ExtractedTitle: walkResult.TitleNumber);
                     }

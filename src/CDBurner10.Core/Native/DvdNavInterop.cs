@@ -18,6 +18,11 @@ public static class DvdNavInterop
     public const int DVDNAV_STATUS_ERR = 0;
     public const int DVDNAV_STATUS_OK = 1;
 
+    // Seek origins (fcntl.h / stdio.h) for dvdnav_sector_search
+    public const int SEEK_SET = 0;
+    public const int SEEK_CUR = 1;
+    public const int SEEK_END = 2;
+
     // From dvdnav_events.h
     public const int DVDNAV_BLOCK_OK = 0;
     public const int DVDNAV_NOP = 1;
@@ -131,6 +136,15 @@ public static class DvdNavInterop
 
     [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int dvdnav_get_position(IntPtr self, out uint pos, out uint len);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int dvdnav_sector_search(IntPtr self, long offset, int origin);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int dvdnav_next_pg_search(IntPtr self);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern sbyte dvdnav_is_domain_vts(IntPtr self);
 
     [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern long dvdnav_get_current_time(IntPtr self);

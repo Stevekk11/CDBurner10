@@ -204,17 +204,23 @@ public sealed partial class CopyDiscPage : Page
 
         DvdReadModePanel.Visibility = _sourceIsDvdVideo ? Visibility.Visible : Visibility.Collapsed;
 
+        var mainTitle = titles.Count > 0 ? DvdNavigationWalker.SelectMainTitle(titles) : null;
         var titleChoices = new List<DvdTitleChoice>
         {
-            new(0, titles.Count > 0
-                ? $"Auto — Longest (Title {DvdNavigationWalker.SelectMainTitle(titles).TitleNumber})"
-                : "Auto (Longest Title)")
+            new(0, mainTitle is not null
+                ? $"Auto — Main Feature (Title {mainTitle.TitleNumber})"
+                : "Auto (Main Feature)")
         };
         foreach (var t in titles)
         {
+            string tag = mainTitle is not null && t.TitleNumber == mainTitle.TitleNumber
+                ? " ★"
+                : DvdNavigationWalker.IsLikelyDecoyTitle(t)
+                    ? " [suspected decoy]"
+                    : string.Empty;
             titleChoices.Add(new DvdTitleChoice(
                 t.TitleNumber,
-                $"Title {t.TitleNumber} — {FormatHelper.FormatDuration(t.Duration)} ({t.Parts} ch)"));
+                $"Title {t.TitleNumber} — {FormatHelper.FormatDuration(t.Duration)} ({t.Parts} ch){tag}"));
         }
 
         int prevTitle = (DvdTitleComboBox.SelectedItem as DvdTitleChoice)?.TitleNumber ?? 0;
@@ -554,8 +560,9 @@ public sealed partial class CopyDiscPage : Page
 
                 if (grabResult.BadSectorCount > 0)
                 {
+                    string actionVerb = grabResult.ModeUsed == DiscReadMode.Navigated ? "skipped" : "zero-filled";
                     AppendLog(
-                        $"WARNING: {grabResult.BadSectorCount} unreadable sector(s) were zero-filled across " +
+                        $"WARNING: {grabResult.BadSectorCount} unreadable sector(s) were {actionVerb} across " +
                         $"{grabResult.BadRanges.Count} LBA range(s): {grabResult.FormatRangesSummary(12)}");
                 }
 
@@ -575,11 +582,13 @@ public sealed partial class CopyDiscPage : Page
 
                 if (grabResult.BadSectorCount > 0)
                 {
+                    string actionVerb = grabResult.ModeUsed == DiscReadMode.Navigated ? "skipped" : "zero-filled";
+                    string shortVerb = grabResult.ModeUsed == DiscReadMode.Navigated ? "skipped" : "padded";
                     ShowStatus(
                         InfoBarSeverity.Warning,
                         "Grab Completed with Read Errors",
-                        $"Saved '{Path.GetFileName(targetPath)}' with {grabResult.BadSectorCount} unreadable sector(s) zero-filled. Check the Event Log for affected LBA ranges.");
-                    op.Complete($"Saved '{Path.GetFileName(targetPath)}' ({grabResult.BadSectorCount} sector(s) padded).");
+                        $"Saved '{Path.GetFileName(targetPath)}' with {grabResult.BadSectorCount} unreadable sector(s) {actionVerb}. Check the Event Log for affected LBA ranges.");
+                    op.Complete($"Saved '{Path.GetFileName(targetPath)}' ({grabResult.BadSectorCount} sector(s) {shortVerb}).");
                 }
                 else
                 {

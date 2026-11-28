@@ -943,6 +943,7 @@ internal static class ScsiOpticalDevice
             int lastPct = -1;
             int lastReportedErrors = 0;
             long lastFallbackReportMs = 0;
+            int consecutiveBadSectors = 0;
             bool reachedEndOfDisc = false;
 
             while (readSoFar < sectorCount && !reachedEndOfDisc)
@@ -958,14 +959,24 @@ internal static class ScsiOpticalDevice
                 {
                     output.Write(buffer, 0, toRead * DataSectorSize);
                     readSoFar += toRead;
+                    consecutiveBadSectors = 0;
                 }
                 else
                 {
                     for (int s = 0; s < toRead; s++)
                     {
                         ct.ThrowIfCancellationRequested();
-                        long sectorLba = lba + s;
-                        if (!TryReadSectors10(handle, (uint)sectorLba, 1, singleSector, singleSectorAttempts, ct, out bool outOfRange))
+                        long sectorLba = startLba + readSoFar;
+                        bool fastSkipMode = ignoreBadBlocks && consecutiveBadSectors >= 16;
+                        int attempts = fastSkipMode ? 1 : singleSectorAttempts;
+
+                        if (TryReadSectors10(handle, (uint)sectorLba, 1, singleSector, attempts, ct, out bool outOfRange))
+                        {
+                            output.Write(singleSector, 0, DataSectorSize);
+                            readSoFar++;
+                            consecutiveBadSectors = 0;
+                        }
+                        else
                         {
                             if (outOfRange && readSoFar > 0)
                             {
@@ -977,11 +988,15 @@ internal static class ScsiOpticalDevice
 
                             if (!ignoreBadBlocks)
                                 throw new IOException($"Unreadable sector at LBA {sectorLba} after {singleSectorAttempts} attempt(s).");
-                            Array.Clear(singleSector, 0, singleSector.Length);
-                            tracker.RecordBadSector(sectorLba);
+
+                            int step = fastSkipMode ? Math.Min(16, toRead - s) : 1;
+                            Array.Clear(buffer, 0, step * DataSectorSize);
+                            output.Write(buffer, 0, step * DataSectorSize);
+                            tracker.RecordBadRange(sectorLba, sectorLba + step - 1);
+                            readSoFar += step;
+                            consecutiveBadSectors += step;
+                            s += step - 1;
                         }
-                        output.Write(singleSector, 0, DataSectorSize);
-                        readSoFar++;
 
                         long nowMs = sw.ElapsedMilliseconds;
                         if (nowMs - lastFallbackReportMs >= 500 || tracker.BadSectorCount != lastReportedErrors)
@@ -996,7 +1011,7 @@ internal static class ScsiOpticalDevice
                             progress?.Report(new BurnProgress(
                                 BurnPhase.Grabbing,
                                 curPct,
-                                Message: $"Reading disc... {curPct}% (sector {sectorLba:N0}){errSuffix}",
+                                Message: $"Reading disc... {curPct}% (sector {startLba + readSoFar:N0}){errSuffix}",
                                 ReadErrors: tracker.BadSectorCount));
                         }
                     }

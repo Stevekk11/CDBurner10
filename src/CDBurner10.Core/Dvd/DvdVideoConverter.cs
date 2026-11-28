@@ -1035,9 +1035,15 @@ public static class DvdVideoConverter
                 });
 
                 int walkTitle = options.TitleNumber > 0 ? options.TitleNumber : info.TitleNumber;
+                var walkOpts = new DvdWalkOptions
+                {
+                    IgnoreBadBlocks = true,
+                    NumberOfReadRetries = 2,
+                    EnableAdaptiveSkip = true
+                };
                 await Task.Run(() =>
                         DvdNavigationWalker.WalkTitleToFile(normalizedSource, tempWalkedMpg, walkTitle, walkProgress,
-                            ct),
+                            ct, walkOpts),
                     ct);
 
                 inputForFfmpeg = tempWalkedMpg;

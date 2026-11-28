@@ -42,6 +42,57 @@ public sealed class DvdNavTests
     }
 
     [Fact]
+    public void SelectMainTitle_FiltersOutZeroAndFakeLongDecoyTitles()
+    {
+        var titles = new[]
+        {
+            new DvdTitleInfo(1, 0, TimeSpan.Zero),                        // Empty / broken title
+            new DvdTitleInfo(2, 99, TimeSpan.FromHours(14)),              // Implausible fake-duration decoy
+            new DvdTitleInfo(3, 120, TimeSpan.FromSeconds(180)),          // >99 chapters with 1.5s avg decoy
+            new DvdTitleInfo(4, 16, TimeSpan.FromMinutes(104)),           // Genuine main feature
+            new DvdTitleInfo(5, 4, TimeSpan.FromMinutes(18))              // Bonus feature
+        };
+
+        Assert.True(DvdNavigationWalker.IsLikelyDecoyTitle(titles[0]));
+        Assert.True(DvdNavigationWalker.IsLikelyDecoyTitle(titles[1]));
+        Assert.True(DvdNavigationWalker.IsLikelyDecoyTitle(titles[2]));
+        Assert.False(DvdNavigationWalker.IsLikelyDecoyTitle(titles[3]));
+
+        var playable = DvdNavigationWalker.FilterPlayableTitles(titles);
+        Assert.Equal(2, playable.Count);
+        Assert.Equal(4, DvdNavigationWalker.SelectMainTitle(titles).TitleNumber);
+    }
+
+    [Fact]
+    public void SelectMainTitle_FallsBackWhenAllTitlesLookLikeDecoys()
+    {
+        var titles = new[]
+        {
+            new DvdTitleInfo(1, 1, TimeSpan.FromHours(7)),
+            new DvdTitleInfo(2, 2, TimeSpan.FromHours(8))
+        };
+
+        Assert.Equal(2, DvdNavigationWalker.SelectMainTitle(titles).TitleNumber);
+    }
+
+    [Theory]
+    [InlineData(1, true, 1)]
+    [InlineData(4, true, 1)]
+    [InlineData(5, true, 2)]
+    [InlineData(12, true, 2)]
+    [InlineData(13, true, 4)]
+    [InlineData(28, true, 4)]
+    [InlineData(29, true, 8)]
+    [InlineData(60, true, 8)]
+    [InlineData(61, true, 16)]
+    [InlineData(500, true, 16)]
+    [InlineData(100, false, 1)]
+    public void ComputeAdaptiveSkipStep_EscalatesUpToOneDvdEccBlock(int consecutiveErrors, bool enabled, int expectedStep)
+    {
+        Assert.Equal(expectedStep, DvdNavigationWalker.ComputeAdaptiveSkipStep(consecutiveErrors, enabled));
+    }
+
+    [Fact]
     public void BuildFfmpegArguments_AppliesDisableTrimAndPreWalkedStreamFlags()
     {
         var info = new DvdVideoInfo(

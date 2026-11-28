@@ -96,6 +96,22 @@ public sealed class DiscGrabberResilienceTests
     }
 
     [Fact]
+    public void BadSectorTracker_RecordBadRange_CoalescesAdjacentAndOverlappingRanges()
+    {
+        var tracker = new BadSectorTracker();
+        tracker.RecordBadSector(100);
+        tracker.RecordBadRange(101, 116); // Adjacent 16-sector ECC block
+        tracker.RecordBadRange(200, 215);
+        tracker.RecordBadRange(216, 231); // Adjacent ECC block
+
+        Assert.Equal(49, tracker.BadSectorCount);
+        Assert.Equal(2, tracker.Ranges.Count);
+        Assert.Equal(new LbaRange(100, 116), tracker.Ranges[0]);
+        Assert.Equal(new LbaRange(200, 231), tracker.Ranges[1]);
+        Assert.Equal("LBA 100..116 (17), LBA 200..231 (32)", tracker.FormatSummary());
+    }
+
+    [Fact]
     public void BuildDisabledEcModeSelectBuffer_ParsesModePage01AndPreservesRestoreState()
     {
         // Construct a realistic MODE SENSE (10) response:
