@@ -359,7 +359,8 @@ public sealed partial class DvdToMp4Page : Page
             DvdInfoText.Text = titleNumber > 0
                 ? $"Reading DVD-Video title {titleNumber}..."
                 : "Reading DVD-Video structure...";
-            var info = await DvdVideoConverter.ProbeAsync(source, titleNumber, cts.Token);
+            bool useMenuVmProbe = AppServices.Current.Settings.Current.DvdMenuProbeTitleDetection;
+            var info = await DvdVideoConverter.ProbeAsync(source, titleNumber, cts.Token, useMenuVmProbe);
             if (cts.IsCancellationRequested || !ReferenceEquals(_probeCts, cts)) return null;
 
             _info = info;

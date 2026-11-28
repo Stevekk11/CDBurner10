@@ -56,6 +56,7 @@ public sealed partial class SettingsPage : Page
         RememberLastProjectToggle.IsOn = s.StartLastUsedProjectType;
         AskHowToBurnDataToggle.IsOn = s.DataAskForSettings;
         ExitToTrayToggle.IsOn = s.ExitToNotify;
+        DvdMenuProbeToggle.IsOn = s.DvdMenuProbeTitleDetection;
         UseCustomTempToggle.IsOn = s.UseCustomTempFolder;
         CustomTempFolderBox.Text = s.CustomTempFolder;
         CustomTempFolderBox.IsEnabled = s.UseCustomTempFolder;
@@ -100,6 +101,7 @@ public sealed partial class SettingsPage : Page
         s.StartLastUsedProjectType = RememberLastProjectToggle.IsOn;
         s.DataAskForSettings = AskHowToBurnDataToggle.IsOn;
         s.ExitToNotify = ExitToTrayToggle.IsOn;
+        s.DvdMenuProbeTitleDetection = DvdMenuProbeToggle.IsOn;
         s.UseCustomTempFolder = UseCustomTempToggle.IsOn;
         s.CustomTempFolder = CustomTempFolderBox.Text?.Trim() ?? string.Empty;
         CustomTempFolderBox.IsEnabled = s.UseCustomTempFolder;

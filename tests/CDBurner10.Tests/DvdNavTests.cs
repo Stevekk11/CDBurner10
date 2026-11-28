@@ -93,6 +93,38 @@ public sealed class DvdNavTests
     }
 
     [Fact]
+    public void IsFeatureTitleCandidate_RejectsShortIntrosAndDecoys_AcceptsMainFeature()
+    {
+        var all = new[]
+        {
+            new DvdTitleInfo(1, 1, TimeSpan.FromSeconds(30)),        // FBI warning / intro
+            new DvdTitleInfo(2, 16, TimeSpan.FromMinutes(98)),       // Real movie
+            new DvdTitleInfo(3, 99, TimeSpan.FromHours(12))          // Fake-duration decoy
+        };
+
+        Assert.False(DvdNavigationWalker.IsFeatureTitleCandidate(all[0], all));
+        Assert.True(DvdNavigationWalker.IsFeatureTitleCandidate(all[1], all));
+        Assert.False(DvdNavigationWalker.IsFeatureTitleCandidate(all[2], all));
+
+        // Short home DVD where main title is 12 minutes
+        var shortDisc = new[]
+        {
+            new DvdTitleInfo(1, 1, TimeSpan.FromSeconds(10)),
+            new DvdTitleInfo(2, 3, TimeSpan.FromMinutes(12))
+        };
+        Assert.False(DvdNavigationWalker.IsFeatureTitleCandidate(shortDisc[0], shortDisc));
+        Assert.True(DvdNavigationWalker.IsFeatureTitleCandidate(shortDisc[1], shortDisc));
+    }
+
+    [Fact]
+    public void MenuVmTitleProbe_IsOptInAndDisabledByDefault()
+    {
+        Assert.False(new CDBurner10.Core.Settings.AppSettings().DvdMenuProbeTitleDetection);
+        Assert.False(new DvdWalkOptions().EnableMenuVmTitleProbe);
+        Assert.False(new GrabOptions { Drive = null!, TargetPath = "out.mpg" }.EnableMenuVmTitleProbe);
+    }
+
+    [Fact]
     public void BuildFfmpegArguments_AppliesDisableTrimAndPreWalkedStreamFlags()
     {
         var info = new DvdVideoInfo(

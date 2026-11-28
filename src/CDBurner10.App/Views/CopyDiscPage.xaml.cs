@@ -132,10 +132,12 @@ public sealed partial class CopyDiscPage : Page
             return;
         }
 
+        bool useMenuVmProbe = AppServices.Current.Settings.Current.DvdMenuProbeTitleDetection;
         var probe = await Task.Run(() =>
         {
             bool isDvdVideo = DvdNavigationWalker.IsDvdVideoDrive(drive);
             IReadOnlyList<DvdTitleInfo> titles = [];
+            int? vmVerifiedTitle = null;
             UnfinalizedDvdScanResult? unfinalized = null;
 
             if (isDvdVideo && DvdNavigationWalker.IsAvailable && !string.IsNullOrWhiteSpace(drive.Letter))
@@ -143,6 +145,8 @@ public sealed partial class CopyDiscPage : Page
                 try
                 {
                     titles = DvdNavigationWalker.EnumerateTitles(drive.Letter);
+                    if (useMenuVmProbe && titles.Count > 0)
+                        vmVerifiedTitle = DvdNavigationWalker.ProbeMainTitleViaMenuVm(drive.Letter, titles);
                 }
                 catch
                 {
@@ -161,7 +165,7 @@ public sealed partial class CopyDiscPage : Page
                 }
             }
 
-            return (isDvdVideo, titles, unfinalized);
+            return (isDvdVideo, titles, vmVerifiedTitle, unfinalized);
         });
 
         if (scanVersion != _sourceScanVersion) return;
@@ -182,7 +186,7 @@ public sealed partial class CopyDiscPage : Page
             $"{info.DiscTypeDescription} • {FormatHelper.FormatBytes(info.UsedSizeBytes)} used • " +
             $"{info.Sessions.Count} session(s), {trackCount} track(s){protection}{dvdBadge}";
 
-        UpdateDvdAndTargetUi(probe.titles);
+        UpdateDvdAndTargetUi(probe.titles, probe.vmVerifiedTitle);
 
         if (_sourceIsUnfinalizedDvd)
         {
@@ -197,18 +201,24 @@ public sealed partial class CopyDiscPage : Page
         }
     }
 
-    private void UpdateDvdAndTargetUi(IReadOnlyList<DvdTitleInfo> titles)
+    private void UpdateDvdAndTargetUi(IReadOnlyList<DvdTitleInfo> titles, int? vmVerifiedTitle = null)
     {
         if (DvdReadModePanel is null || DvdTitleComboBox is null || TargetImagePathBox is null || HardDiscHintText is null)
             return;
 
         DvdReadModePanel.Visibility = _sourceIsDvdVideo ? Visibility.Visible : Visibility.Collapsed;
 
-        var mainTitle = titles.Count > 0 ? DvdNavigationWalker.SelectMainTitle(titles) : null;
+        var mainTitle = titles.Count > 0
+            ? (vmVerifiedTitle.HasValue
+                ? titles.FirstOrDefault(t => t.TitleNumber == vmVerifiedTitle.Value) ?? DvdNavigationWalker.SelectMainTitle(titles)
+                : DvdNavigationWalker.SelectMainTitle(titles))
+            : null;
         var titleChoices = new List<DvdTitleChoice>
         {
             new(0, mainTitle is not null
-                ? $"Auto — Main Feature (Title {mainTitle.TitleNumber})"
+                ? (vmVerifiedTitle.HasValue && mainTitle.TitleNumber == vmVerifiedTitle.Value
+                    ? $"Auto — Menu VM Verified (Title {mainTitle.TitleNumber})"
+                    : $"Auto — Main Feature (Title {mainTitle.TitleNumber})")
                 : "Auto (Main Feature)")
         };
         foreach (var t in titles)
@@ -551,6 +561,7 @@ public sealed partial class CopyDiscPage : Page
                             ? DiscReadMode.Navigated
                             : DiscReadMode.Linear,
                     TargetTitle = selectedTitle,
+                    EnableMenuVmTitleProbe = s.DvdMenuProbeTitleDetection,
                     AllowUnfinalizedRecovery = unfinalizedMpg,
                     ForceUnfinalizedRecovery = unfinalizedMpg
                 };

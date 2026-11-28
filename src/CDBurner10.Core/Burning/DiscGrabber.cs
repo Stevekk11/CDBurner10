@@ -56,9 +56,14 @@ public sealed class GrabOptions
     public DiscReadMode? ReadMode { get; init; }
 
     /// <summary>
-    /// Target DVD title number for Navigated mode (0 = automatically select longest title).
+    /// Target DVD title number for Navigated mode (0 = automatically select main title).
     /// </summary>
     public int TargetTitle { get; init; } = 0;
+
+    /// <summary>
+    /// Opt-in PathPlayer-style DVD menu VM probe when TargetTitle == 0. Disabled by default.
+    /// </summary>
+    public bool EnableMenuVmTitleProbe { get; init; } = false;
 
     /// <summary>
     /// Allows automatic fallback to raw MPEG-2 sector recovery when an unfinalized DVD is detected.
@@ -159,7 +164,8 @@ public sealed class DiscGrabber
                             IgnoreBadBlocks = options.IgnoreBadBlocks,
                             NumberOfReadRetries = Math.Max(0, options.NumberOfReadRetries),
                             DisableHardwareErrorCorrection = options.DisableHardwareErrorCorrection,
-                            EnableAdaptiveSkip = true
+                            EnableAdaptiveSkip = true,
+                            EnableMenuVmTitleProbe = options.EnableMenuVmTitleProbe
                         };
 
                         var walkResult = DvdNavigationWalker.WalkTitleToFile(

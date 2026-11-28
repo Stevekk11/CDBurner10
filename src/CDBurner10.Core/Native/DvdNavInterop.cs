@@ -147,6 +147,27 @@ public static class DvdNavInterop
     public static extern sbyte dvdnav_is_domain_vts(IntPtr self);
 
     [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern sbyte dvdnav_is_domain_fp(IntPtr self);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern sbyte dvdnav_is_domain_vmgm(IntPtr self);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern sbyte dvdnav_is_domain_vtsm(IntPtr self);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int dvdnav_get_current_highlight(IntPtr self, out int button);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern IntPtr dvdnav_get_current_nav_pci(IntPtr self);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int dvdnav_button_activate(IntPtr self, IntPtr pci);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int dvdnav_button_select_and_activate(IntPtr self, IntPtr pci, int button);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern long dvdnav_get_current_time(IntPtr self);
 
     // =========================================================================

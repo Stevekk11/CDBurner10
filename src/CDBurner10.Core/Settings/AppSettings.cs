@@ -57,6 +57,7 @@ public class AppSettings
     public bool CopyDisableHardwareEC { get; set; } = false;
     public bool CopyIgnoreUnreadableData { get; set; } = false;
     public int CopyReadRetries { get; set; } = 3;
+    public bool DvdMenuProbeTitleDetection { get; set; } = false;
     public int CopyImageType { get; set; } = 0;
     public bool CopyEjectDisc { get; set; } = false;
     public bool CopyFinaliseDisc { get; set; } = true;

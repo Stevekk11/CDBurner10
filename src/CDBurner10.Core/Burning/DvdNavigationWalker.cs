@@ -42,6 +42,12 @@ public sealed class DvdWalkOptions
     /// Guard against malformed/protected DVD VM infinite loops (consecutive non-block events without progress).
     /// </summary>
     public int MaxLoopStallEvents { get; init; } = 2000;
+
+    /// <summary>
+    /// Opt-in PathPlayer-style First-Play / menu button VM probe to detect the genuine main title
+    /// on 99-title decoy discs when targetTitle &lt;= 0. Disabled by default.
+    /// </summary>
+    public bool EnableMenuVmTitleProbe { get; init; } = false;
 }
 
 public sealed record DvdWalkResult(
@@ -146,11 +152,22 @@ public static class DvdNavigationWalker
             if (titles.Count == 0)
                 throw new InvalidOperationException("No playable DVD titles were found on the disc.");
 
-            DvdTitleInfo selected = targetTitle > 0
-                ? titles.FirstOrDefault(t => t.TitleNumber == targetTitle)
-                  ?? throw new InvalidOperationException(
-                      $"DVD title {targetTitle} does not exist (disc has {titles.Count} title(s)).")
-                : SelectMainTitle(titles);
+            DvdTitleInfo selected;
+            if (targetTitle > 0)
+            {
+                selected = titles.FirstOrDefault(t => t.TitleNumber == targetTitle)
+                    ?? throw new InvalidOperationException(
+                        $"DVD title {targetTitle} does not exist (disc has {titles.Count} title(s)).");
+            }
+            else
+            {
+                int? vmTitle = opts.EnableMenuVmTitleProbe
+                    ? ProbeMainTitleViaMenuVm(driveOrPath, titles, ct: ct)
+                    : null;
+                selected = vmTitle.HasValue
+                    ? titles.FirstOrDefault(t => t.TitleNumber == vmTitle.Value) ?? SelectMainTitle(titles)
+                    : SelectMainTitle(titles);
+            }
 
             if (DvdNavInterop.dvdnav_title_play(dvd, selected.TitleNumber) != DvdNavInterop.DVDNAV_STATUS_OK)
                 ThrowNavError(dvd, $"Failed to start DVD title {selected.TitleNumber}");
@@ -479,6 +496,175 @@ public static class DvdNavigationWalker
             .ThenByDescending(t => t.Parts)
             .ThenBy(t => t.TitleNumber)
             .First();
+    }
+
+    /// <summary>
+    /// Returns true when <paramref name="candidate"/> looks like the disc's genuine main feature
+    /// rather than a short intro, FBI warning, or decoy title.
+    /// </summary>
+    public static bool IsFeatureTitleCandidate(DvdTitleInfo candidate, IReadOnlyList<DvdTitleInfo> allTitles)
+    {
+        if (IsLikelyDecoyTitle(candidate))
+            return false;
+
+        if (candidate.Duration >= TimeSpan.FromMinutes(20))
+            return true;
+
+        var playable = FilterPlayableTitles(allTitles);
+        TimeSpan maxPlayable = playable.Count > 0 ? playable.Max(t => t.Duration) : candidate.Duration;
+        return maxPlayable > TimeSpan.Zero && candidate.Duration.TotalSeconds >= maxPlayable.TotalSeconds * 0.5;
+    }
+
+    /// <summary>
+    /// Opt-in PathPlayer-style First-Play / menu VM probe: opens the disc at First-Play, steps
+    /// through libdvdnav's VM, activates the default highlighted button on menus (up to
+    /// <paramref name="maxMenuHops"/> hops), and returns the title number if a genuine feature title
+    /// is reached within the step/time budget; otherwise returns null so callers fall back to
+    /// <see cref="SelectMainTitle"/>.
+    /// </summary>
+    public static int? ProbeMainTitleViaMenuVm(
+        string driveOrPath,
+        IReadOnlyList<DvdTitleInfo>? knownTitles = null,
+        int maxSteps = 1200,
+        int maxMenuHops = 4,
+        CancellationToken ct = default)
+    {
+        if (!IsAvailable)
+            return null;
+
+        IntPtr dvd = IntPtr.Zero;
+        try
+        {
+            dvd = OpenConfiguredHandle(driveOrPath);
+            var titles = knownTitles is { Count: > 0 } ? knownTitles : EnumerateTitlesInternal(dvd);
+            if (titles.Count == 0)
+                return null;
+
+            var byNumber = titles.ToDictionary(t => t.TitleNumber);
+            var buffer = new byte[BlockSize];
+            var sw = Stopwatch.StartNew();
+            int menuHops = 0;
+            bool menuReadyForClick = false;
+            int lastClickedButton = -1;
+            int blocksInShortTitle = 0;
+
+            for (int step = 0; step < maxSteps && sw.ElapsedMilliseconds < 4000; step++)
+            {
+                ct.ThrowIfCancellationRequested();
+
+                int status = DvdNavInterop.dvdnav_get_next_block(dvd, buffer, out int evt, out _);
+                if (status != DvdNavInterop.DVDNAV_STATUS_OK)
+                    break;
+
+                bool inMenu = DvdNavInterop.dvdnav_is_domain_vmgm(dvd) != 0 ||
+                              DvdNavInterop.dvdnav_is_domain_vtsm(dvd) != 0;
+                bool inTitle = DvdNavInterop.dvdnav_is_domain_vts(dvd) != 0;
+
+                if (inTitle &&
+                    DvdNavInterop.dvdnav_current_title_info(dvd, out int curTitle, out _) == DvdNavInterop.DVDNAV_STATUS_OK &&
+                    byNumber.TryGetValue(curTitle, out var info))
+                {
+                    if (IsFeatureTitleCandidate(info, titles))
+                        return curTitle;
+
+                    // Short intro / FBI warning / trailer before the main menu: skip to next program.
+                    if (evt == DvdNavInterop.DVDNAV_BLOCK_OK && ++blocksInShortTitle >= 16)
+                    {
+                        blocksInShortTitle = 0;
+                        DvdNavInterop.dvdnav_next_pg_search(dvd);
+                    }
+                    continue;
+                }
+
+                blocksInShortTitle = 0;
+
+                switch (evt)
+                {
+                    case DvdNavInterop.DVDNAV_STOP:
+                        return null;
+
+                    case DvdNavInterop.DVDNAV_STILL_FRAME:
+                        if (inMenu && menuHops < maxMenuHops)
+                        {
+                            if (TryActivateMenuButton(dvd, ref lastClickedButton))
+                            {
+                                menuHops++;
+                                menuReadyForClick = false;
+                                break;
+                            }
+                        }
+                        if (DvdNavInterop.dvdnav_still_skip(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
+                            return null;
+                        break;
+
+                    case DvdNavInterop.DVDNAV_WAIT:
+                        if (DvdNavInterop.dvdnav_wait_skip(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
+                            return null;
+                        break;
+
+                    case DvdNavInterop.DVDNAV_HIGHLIGHT:
+                        if (inMenu)
+                            menuReadyForClick = true;
+                        break;
+
+                    case DvdNavInterop.DVDNAV_NAV_PACKET:
+                        if (inMenu && menuReadyForClick && menuHops < maxMenuHops)
+                        {
+                            if (TryActivateMenuButton(dvd, ref lastClickedButton))
+                            {
+                                menuHops++;
+                                menuReadyForClick = false;
+                            }
+                        }
+                        break;
+
+                    case DvdNavInterop.DVDNAV_VTS_CHANGE:
+                    case DvdNavInterop.DVDNAV_CELL_CHANGE:
+                        lastClickedButton = -1;
+                        break;
+                }
+            }
+
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (dvd != IntPtr.Zero)
+                DvdNavInterop.dvdnav_close(dvd);
+        }
+    }
+
+    private static bool TryActivateMenuButton(IntPtr dvd, ref int lastClickedButton)
+    {
+        IntPtr pci = DvdNavInterop.dvdnav_get_current_nav_pci(dvd);
+        if (pci == IntPtr.Zero)
+            return false;
+
+        int button = 1;
+        if (DvdNavInterop.dvdnav_get_current_highlight(dvd, out int highlighted) == DvdNavInterop.DVDNAV_STATUS_OK &&
+            highlighted > 0)
+        {
+            button = highlighted;
+        }
+
+        if (button == lastClickedButton)
+            return false;
+
+        if (DvdNavInterop.dvdnav_button_select_and_activate(dvd, pci, button) == DvdNavInterop.DVDNAV_STATUS_OK)
+        {
+            lastClickedButton = button;
+            return true;
+        }
+
+        return false;
     }
 
     private static IntPtr OpenConfiguredHandle(string driveOrPath)

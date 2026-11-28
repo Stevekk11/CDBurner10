@@ -92,6 +92,7 @@
                     <ToggleSwitch x:Name="RememberLastProjectToggle" Header="Remember last used project type on startup" Toggled="SettingControl_Changed" />
                     <ToggleSwitch x:Name="AskHowToBurnDataToggle" Header="Ask how to burn data disc before starting" Toggled="SettingControl_Changed" />
                     <ToggleSwitch x:Name="ExitToTrayToggle" Header="Minimize / exit to notification tray" Toggled="SettingControl_Changed" />
+                    <ToggleSwitch x:Name="DvdMenuProbeToggle" Header="Simulate DVD menu navigation (PathPlayer-style) to detect main title on 99-title decoy discs" Toggled="SettingControl_Changed" />
 
                     <!-- Custom Temp Folder -->
                     <StackPanel Spacing="8">

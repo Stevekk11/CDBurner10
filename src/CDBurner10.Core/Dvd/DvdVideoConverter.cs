@@ -475,7 +475,7 @@ public static class DvdVideoConverter
                ext.Equals(".m2p", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static async Task<DvdVideoInfo> ProbeAsync(string source, int titleNumber, CancellationToken ct = default)
+    public static async Task<DvdVideoInfo> ProbeAsync(string source, int titleNumber, CancellationToken ct = default, bool enableMenuVmProbe = false)
     {
         if (string.IsNullOrWhiteSpace(source))
             throw new InvalidOperationException(
@@ -541,7 +541,10 @@ public static class DvdVideoConverter
                 navTitles = await Task.Run(() => DvdNavigationWalker.EnumerateTitles(normalized), ct);
                 if (navTitles.Count > 0 && resolvedTitle <= 0)
                 {
-                    resolvedTitle = DvdNavigationWalker.SelectMainTitle(navTitles).TitleNumber;
+                    int? vmTitle = enableMenuVmProbe
+                        ? await Task.Run(() => DvdNavigationWalker.ProbeMainTitleViaMenuVm(normalized, navTitles, ct: ct), ct)
+                        : null;
+                    resolvedTitle = vmTitle ?? DvdNavigationWalker.SelectMainTitle(navTitles).TitleNumber;
                 }
             }
             catch
