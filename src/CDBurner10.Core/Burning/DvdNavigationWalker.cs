@@ -546,11 +546,15 @@ public static class DvdNavigationWalker
             int menuHops = 0;
             bool menuReadyForClick = false;
             int lastClickedButton = -1;
-            int blocksInShortTitle = 0;
+            uint lastMenuPos = uint.MaxValue;
+            int stillFramesInRow = 0;
+            int shortTitleSkipCount = 0;
+            var visitedMenuButtons = new HashSet<(uint Pos, int Button)>();
 
             for (int step = 0; step < maxSteps && sw.ElapsedMilliseconds < 4000; step++)
             {
-                ct.ThrowIfCancellationRequested();
+                if (ct.IsCancellationRequested)
+                    return null;
 
                 int status = DvdNavInterop.dvdnav_get_next_block(dvd, buffer, out int evt, out _);
                 if (status != DvdNavInterop.DVDNAV_STATUS_OK)
@@ -567,16 +571,22 @@ public static class DvdNavigationWalker
                     if (IsFeatureTitleCandidate(info, titles))
                         return curTitle;
 
-                    // Short intro / FBI warning / trailer before the main menu: skip to next program.
-                    if (evt == DvdNavInterop.DVDNAV_BLOCK_OK && ++blocksInShortTitle >= 16)
+                    // Short intro / FBI warning / trailer before the main menu: skip immediately to next program.
+                    if (evt == DvdNavInterop.DVDNAV_BLOCK_OK)
                     {
-                        blocksInShortTitle = 0;
-                        DvdNavInterop.dvdnav_next_pg_search(dvd);
+                        if (++shortTitleSkipCount > 8)
+                            return null;
+                        if (DvdNavInterop.dvdnav_next_pg_search(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
+                            return null;
                     }
                     continue;
                 }
 
-                blocksInShortTitle = 0;
+                uint curPos = 0;
+                if (inMenu)
+                {
+                    DvdNavInterop.dvdnav_get_position(dvd, out curPos, out _);
+                }
 
                 switch (evt)
                 {
@@ -584,9 +594,10 @@ public static class DvdNavigationWalker
                         return null;
 
                     case DvdNavInterop.DVDNAV_STILL_FRAME:
-                        if (inMenu && menuHops < maxMenuHops)
+                        stillFramesInRow++;
+                        if (inMenu && menuHops < maxMenuHops && stillFramesInRow == 1)
                         {
-                            if (TryActivateMenuButton(dvd, ref lastClickedButton))
+                            if (TryActivateMenuButton(dvd, curPos, visitedMenuButtons, ref lastClickedButton, ref lastMenuPos))
                             {
                                 menuHops++;
                                 menuReadyForClick = false;
@@ -608,9 +619,10 @@ public static class DvdNavigationWalker
                         break;
 
                     case DvdNavInterop.DVDNAV_NAV_PACKET:
+                        stillFramesInRow = 0;
                         if (inMenu && menuReadyForClick && menuHops < maxMenuHops)
                         {
-                            if (TryActivateMenuButton(dvd, ref lastClickedButton))
+                            if (TryActivateMenuButton(dvd, curPos, visitedMenuButtons, ref lastClickedButton, ref lastMenuPos))
                             {
                                 menuHops++;
                                 menuReadyForClick = false;
@@ -621,15 +633,12 @@ public static class DvdNavigationWalker
                     case DvdNavInterop.DVDNAV_VTS_CHANGE:
                     case DvdNavInterop.DVDNAV_CELL_CHANGE:
                         lastClickedButton = -1;
+                        stillFramesInRow = 0;
                         break;
                 }
             }
 
             return null;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
         }
         catch
         {
@@ -642,7 +651,12 @@ public static class DvdNavigationWalker
         }
     }
 
-    private static bool TryActivateMenuButton(IntPtr dvd, ref int lastClickedButton)
+    private static bool TryActivateMenuButton(
+        IntPtr dvd,
+        uint curPos,
+        HashSet<(uint Pos, int Button)> visitedMenuButtons,
+        ref int lastClickedButton,
+        ref uint lastMenuPos)
     {
         IntPtr pci = DvdNavInterop.dvdnav_get_current_nav_pci(dvd);
         if (pci == IntPtr.Zero)
@@ -655,12 +669,16 @@ public static class DvdNavigationWalker
             button = highlighted;
         }
 
-        if (button == lastClickedButton)
+        if (button == lastClickedButton && curPos == lastMenuPos)
+            return false;
+
+        if (!visitedMenuButtons.Add((curPos, button)))
             return false;
 
         if (DvdNavInterop.dvdnav_button_select_and_activate(dvd, pci, button) == DvdNavInterop.DVDNAV_STATUS_OK)
         {
             lastClickedButton = button;
+            lastMenuPos = curPos;
             return true;
         }
 

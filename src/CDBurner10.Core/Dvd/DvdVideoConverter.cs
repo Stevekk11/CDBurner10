@@ -541,9 +541,16 @@ public static class DvdVideoConverter
                 navTitles = await Task.Run(() => DvdNavigationWalker.EnumerateTitles(normalized), ct);
                 if (navTitles.Count > 0 && resolvedTitle <= 0)
                 {
-                    int? vmTitle = enableMenuVmProbe
-                        ? await Task.Run(() => DvdNavigationWalker.ProbeMainTitleViaMenuVm(normalized, navTitles, ct: ct), ct)
-                        : null;
+                    int? vmTitle = null;
+                    if (enableMenuVmProbe)
+                    {
+                        using var vmTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        vmTimeoutCts.CancelAfter(TimeSpan.FromMilliseconds(4500));
+                        var vmTask = Task.Run(() => DvdNavigationWalker.ProbeMainTitleViaMenuVm(normalized, navTitles, ct: vmTimeoutCts.Token), CancellationToken.None);
+                        var completed = await Task.WhenAny(vmTask, Task.Delay(4500, ct));
+                        if (completed == vmTask)
+                            vmTitle = await vmTask;
+                    }
                     resolvedTitle = vmTitle ?? DvdNavigationWalker.SelectMainTitle(navTitles).TitleNumber;
                 }
             }
