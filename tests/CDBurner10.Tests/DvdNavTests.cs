@@ -125,6 +125,36 @@ public sealed class DvdNavTests
     }
 
     [Fact]
+    public void ComputePlayableCellDuration_IgnoresDummyPaddingAndCorruptSpikes()
+    {
+        const ulong Sec = 90_000;
+        // 3 real chapters (10 min, 20 min, 15 min) + 0.1s dummy padding + corrupt 6-hour spike
+        ulong c1 = 10 * 60 * Sec;
+        ulong pad = c1 + 9_000;                 // 0.1s dummy cell (< 0.5s -> ignored)
+        ulong c2 = pad + 20 * 60 * Sec;         // 20 min real cell
+        ulong spike = c2 + 6UL * 3600 * Sec;    // 6-hour corrupt/spoofed spike (> 4h -> ignored)
+        ulong c3 = spike + 15 * 60 * Sec;       // 15 min real cell
+
+        var verified = DvdNavigationWalker.ComputePlayableCellDuration([c1, pad, c2, spike, c3]);
+        Assert.Equal(TimeSpan.FromMinutes(45), verified);
+    }
+
+    [Fact]
+    public void SelectBestVmCandidate_RanksByPlayableCellDurationThenBlocksThenParts()
+    {
+        var candidates = new[]
+        {
+            new VmTitleCandidate(1, 12, TimeSpan.FromMinutes(42), 500_000),
+            new VmTitleCandidate(4, 18, TimeSpan.FromMinutes(105), 1_200_000),
+            new VmTitleCandidate(7, 16, TimeSpan.FromMinutes(105), 1_500_000)
+        };
+
+        var best = DvdNavigationWalker.SelectBestVmCandidate(candidates);
+        Assert.NotNull(best);
+        Assert.Equal(7, best.TitleNumber);
+    }
+
+    [Fact]
     public void BuildFfmpegArguments_AppliesDisableTrimAndPreWalkedStreamFlags()
     {
         var info = new DvdVideoInfo(

@@ -8,6 +8,12 @@ public sealed record DvdTitleInfo(
     int Parts,
     TimeSpan Duration);
 
+public sealed record VmTitleCandidate(
+    int TitleNumber,
+    int Parts,
+    TimeSpan PlayableCellDuration,
+    uint PlayableBlocks);
+
 public sealed class DvdWalkOptions
 {
     /// <summary>
@@ -516,11 +522,58 @@ public static class DvdNavigationWalker
     }
 
     /// <summary>
-    /// Opt-in PathPlayer-style First-Play / menu VM probe: opens the disc at First-Play, steps
-    /// through libdvdnav's VM, activates the default highlighted button on menus (up to
-    /// <paramref name="maxMenuHops"/> hops), and returns the title number if a genuine feature title
-    /// is reached within the step/time budget; otherwise returns null so callers fall back to
-    /// <see cref="SelectMainTitle"/>.
+    /// Computes the verified playable-cell duration from libdvdnav's cumulative 90 kHz chapter
+    /// end-timestamp array, ignoring zero/sub-0.5s dummy padding cells and implausible (>4h)
+    /// single-cell timestamp spikes used by structural-protection decoys.
+    /// </summary>
+    public static TimeSpan ComputePlayableCellDuration(ReadOnlySpan<ulong> chapterEndTicks90k)
+    {
+        const ulong MinPlayableCellTicks = 45_000;        // 0.5 seconds at 90 kHz
+        const ulong MaxSingleCellTicks = 4UL * 3600 * 90_000; // 4 hours at 90 kHz
+
+        ulong prev = 0;
+        ulong playableTicks = 0;
+        for (int i = 0; i < chapterEndTicks90k.Length; i++)
+        {
+            ulong cur = chapterEndTicks90k[i];
+            if (cur <= prev)
+                continue;
+
+            ulong delta = cur - prev;
+            prev = cur;
+
+            if (delta < MinPlayableCellTicks || delta > MaxSingleCellTicks)
+                continue;
+
+            playableTicks += delta;
+        }
+
+        return TimeSpan.FromSeconds(playableTicks / 90000.0);
+    }
+
+    /// <summary>
+    /// Ranks VM-discovered title candidates by verified playable-cell duration (descending),
+    /// then readable block count, chapter count, and lowest title number.
+    /// </summary>
+    public static VmTitleCandidate? SelectBestVmCandidate(IReadOnlyList<VmTitleCandidate> candidates)
+    {
+        if (candidates.Count == 0)
+            return null;
+
+        return candidates
+            .OrderByDescending(c => c.PlayableCellDuration)
+            .ThenByDescending(c => c.PlayableBlocks)
+            .ThenByDescending(c => c.Parts)
+            .ThenBy(c => c.TitleNumber)
+            .First();
+    }
+
+    /// <summary>
+    /// Opt-in PathPlayer-style First-Play / multi-button menu VM probe: opens the disc at First-Play,
+    /// explores the default highlighted button first and then alternative menu buttons (1..6) via
+    /// dvdnav_reset if needed, verifies reached titles using playable-cell duration summing and
+    /// readable block count, and returns the best genuine feature title within the step/time budget;
+    /// otherwise returns null so callers fall back to <see cref="SelectMainTitle"/>.
     /// </summary>
     public static int? ProbeMainTitleViaMenuVm(
         string driveOrPath,
@@ -543,102 +596,159 @@ public static class DvdNavigationWalker
             var byNumber = titles.ToDictionary(t => t.TitleNumber);
             var buffer = new byte[BlockSize];
             var sw = Stopwatch.StartNew();
-            int menuHops = 0;
-            bool menuReadyForClick = false;
-            int lastClickedButton = -1;
-            uint lastMenuPos = uint.MaxValue;
-            int stillFramesInRow = 0;
-            int shortTitleSkipCount = 0;
-            var visitedMenuButtons = new HashSet<(uint Pos, int Button)>();
+            const long TotalBudgetMs = 4000;
+            const int MaxBranchButtons = 6;
 
-            for (int step = 0; step < maxSteps && sw.ElapsedMilliseconds < 4000; step++)
+            var discoveredCandidates = new Dictionary<int, VmTitleCandidate>();
+            var globalVisitedFirstMenuButtons = new HashSet<(uint Pos, int Button)>();
+
+            // Branch 0 = default highlighted button at each menu (fast path for normal discs).
+            // Branches 1..6 = explicit alternative buttons on the first menu if default didn't
+            // lead to a verified feature title (e.g., default highlight was "Setup" or a decoy).
+            for (int branch = 0; branch <= MaxBranchButtons && sw.ElapsedMilliseconds < TotalBudgetMs; branch++)
             {
                 if (ct.IsCancellationRequested)
                     return null;
 
-                int status = DvdNavInterop.dvdnav_get_next_block(dvd, buffer, out int evt, out _);
-                if (status != DvdNavInterop.DVDNAV_STATUS_OK)
-                    break;
-
-                bool inMenu = DvdNavInterop.dvdnav_is_domain_vmgm(dvd) != 0 ||
-                              DvdNavInterop.dvdnav_is_domain_vtsm(dvd) != 0;
-                bool inTitle = DvdNavInterop.dvdnav_is_domain_vts(dvd) != 0;
-
-                if (inTitle &&
-                    DvdNavInterop.dvdnav_current_title_info(dvd, out int curTitle, out _) == DvdNavInterop.DVDNAV_STATUS_OK &&
-                    byNumber.TryGetValue(curTitle, out var info))
+                if (branch > 0)
                 {
-                    if (IsFeatureTitleCandidate(info, titles))
-                        return curTitle;
-
-                    // Short intro / FBI warning / trailer before the main menu: skip immediately to next program.
-                    if (evt == DvdNavInterop.DVDNAV_BLOCK_OK)
-                    {
-                        if (++shortTitleSkipCount > 8)
-                            return null;
-                        if (DvdNavInterop.dvdnav_next_pg_search(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
-                            return null;
-                    }
-                    continue;
+                    if (DvdNavInterop.dvdnav_reset(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
+                        break;
                 }
 
-                uint curPos = 0;
-                if (inMenu)
-                {
-                    DvdNavInterop.dvdnav_get_position(dvd, out curPos, out _);
-                }
+                int? forcedFirstMenuButton = branch == 0 ? null : branch;
+                int menuHops = 0;
+                bool menuReadyForClick = false;
+                int lastClickedButton = -1;
+                uint lastMenuPos = uint.MaxValue;
+                int stillFramesInRow = 0;
+                int shortTitleSkipCount = 0;
+                var visitedMenuButtons = new HashSet<(uint Pos, int Button)>();
+                int branchSteps = branch == 0 ? maxSteps : Math.Min(maxSteps, 400);
 
-                switch (evt)
+                for (int step = 0; step < branchSteps && sw.ElapsedMilliseconds < TotalBudgetMs; step++)
                 {
-                    case DvdNavInterop.DVDNAV_STOP:
+                    if (ct.IsCancellationRequested)
                         return null;
 
-                    case DvdNavInterop.DVDNAV_STILL_FRAME:
-                        stillFramesInRow++;
-                        if (inMenu && menuHops < maxMenuHops && stillFramesInRow == 1)
+                    int status = DvdNavInterop.dvdnav_get_next_block(dvd, buffer, out int evt, out _);
+                    if (status != DvdNavInterop.DVDNAV_STATUS_OK)
+                        break;
+
+                    bool inMenu = DvdNavInterop.dvdnav_is_domain_vmgm(dvd) != 0 ||
+                                  DvdNavInterop.dvdnav_is_domain_vtsm(dvd) != 0;
+                    bool inTitle = DvdNavInterop.dvdnav_is_domain_vts(dvd) != 0;
+
+                    if (inTitle &&
+                        DvdNavInterop.dvdnav_current_title_info(dvd, out int curTitle, out _) == DvdNavInterop.DVDNAV_STATUS_OK &&
+                        byNumber.TryGetValue(curTitle, out var info))
+                    {
+                        TimeSpan verifiedDuration = GetPlayableCellDurationForTitle(dvd, curTitle, info.Duration);
+                        var verifiedInfo = info with { Duration = verifiedDuration };
+
+                        uint playableBlocks = 0;
+                        DvdNavInterop.dvdnav_get_position(dvd, out _, out playableBlocks);
+
+                        bool hasValidBlocks = playableBlocks == 0 ||
+                                              playableBlocks >= 2048 ||
+                                              verifiedDuration < TimeSpan.FromMinutes(20);
+
+                        if (hasValidBlocks && IsFeatureTitleCandidate(verifiedInfo, titles))
                         {
-                            if (TryActivateMenuButton(dvd, curPos, visitedMenuButtons, ref lastClickedButton, ref lastMenuPos))
+                            var cand = new VmTitleCandidate(curTitle, info.Parts, verifiedDuration, playableBlocks);
+                            if (!discoveredCandidates.TryGetValue(curTitle, out var existing) ||
+                                cand.PlayableCellDuration > existing.PlayableCellDuration)
                             {
-                                menuHops++;
-                                menuReadyForClick = false;
+                                discoveredCandidates[curTitle] = cand;
+                            }
+
+                            // Fast-path: if the default highlighted button immediately reached a
+                            // verified feature title (>= 38 min, matching PathPlayer's threshold),
+                            // return right away without spending time on alternative menu branches.
+                            if (branch == 0 && verifiedDuration >= TimeSpan.FromMinutes(38))
+                                return curTitle;
+
+                            break;
+                        }
+
+                        // Short intro / FBI warning / trailer before the main menu: skip immediately to next program.
+                        if (evt == DvdNavInterop.DVDNAV_BLOCK_OK)
+                        {
+                            if (++shortTitleSkipCount > 8)
                                 break;
-                            }
+                            if (DvdNavInterop.dvdnav_next_pg_search(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
+                                break;
                         }
-                        if (DvdNavInterop.dvdnav_still_skip(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
-                            return null;
-                        break;
+                        continue;
+                    }
 
-                    case DvdNavInterop.DVDNAV_WAIT:
-                        if (DvdNavInterop.dvdnav_wait_skip(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
-                            return null;
-                        break;
+                    uint curPos = 0;
+                    if (inMenu)
+                    {
+                        DvdNavInterop.dvdnav_get_position(dvd, out curPos, out _);
+                    }
 
-                    case DvdNavInterop.DVDNAV_HIGHLIGHT:
-                        if (inMenu)
-                            menuReadyForClick = true;
-                        break;
+                    switch (evt)
+                    {
+                        case DvdNavInterop.DVDNAV_STOP:
+                            step = branchSteps; // end this branch
+                            break;
 
-                    case DvdNavInterop.DVDNAV_NAV_PACKET:
-                        stillFramesInRow = 0;
-                        if (inMenu && menuReadyForClick && menuHops < maxMenuHops)
-                        {
-                            if (TryActivateMenuButton(dvd, curPos, visitedMenuButtons, ref lastClickedButton, ref lastMenuPos))
+                        case DvdNavInterop.DVDNAV_STILL_FRAME:
+                            stillFramesInRow++;
+                            if (inMenu && menuHops < maxMenuHops && stillFramesInRow == 1)
                             {
-                                menuHops++;
-                                menuReadyForClick = false;
+                                int? overrideBtn = menuHops == 0 ? forcedFirstMenuButton : null;
+                                if (TryActivateMenuButton(
+                                        dvd, curPos, overrideBtn,
+                                        menuHops == 0 ? globalVisitedFirstMenuButtons : null,
+                                        visitedMenuButtons, ref lastClickedButton, ref lastMenuPos))
+                                {
+                                    menuHops++;
+                                    menuReadyForClick = false;
+                                    break;
+                                }
                             }
-                        }
-                        break;
+                            if (DvdNavInterop.dvdnav_still_skip(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
+                                step = branchSteps;
+                            break;
 
-                    case DvdNavInterop.DVDNAV_VTS_CHANGE:
-                    case DvdNavInterop.DVDNAV_CELL_CHANGE:
-                        lastClickedButton = -1;
-                        stillFramesInRow = 0;
-                        break;
+                        case DvdNavInterop.DVDNAV_WAIT:
+                            if (DvdNavInterop.dvdnav_wait_skip(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
+                                step = branchSteps;
+                            break;
+
+                        case DvdNavInterop.DVDNAV_HIGHLIGHT:
+                            if (inMenu)
+                                menuReadyForClick = true;
+                            break;
+
+                        case DvdNavInterop.DVDNAV_NAV_PACKET:
+                            stillFramesInRow = 0;
+                            if (inMenu && menuReadyForClick && menuHops < maxMenuHops)
+                            {
+                                int? overrideBtn = menuHops == 0 ? forcedFirstMenuButton : null;
+                                if (TryActivateMenuButton(
+                                        dvd, curPos, overrideBtn,
+                                        menuHops == 0 ? globalVisitedFirstMenuButtons : null,
+                                        visitedMenuButtons, ref lastClickedButton, ref lastMenuPos))
+                                {
+                                    menuHops++;
+                                    menuReadyForClick = false;
+                                }
+                            }
+                            break;
+
+                        case DvdNavInterop.DVDNAV_VTS_CHANGE:
+                        case DvdNavInterop.DVDNAV_CELL_CHANGE:
+                            lastClickedButton = -1;
+                            stillFramesInRow = 0;
+                            break;
+                    }
                 }
             }
 
-            return null;
+            return SelectBestVmCandidate(discoveredCandidates.Values.ToList())?.TitleNumber;
         }
         catch
         {
@@ -651,9 +761,40 @@ public static class DvdNavigationWalker
         }
     }
 
+    private static TimeSpan GetPlayableCellDurationForTitle(IntPtr dvd, int titleNumber, TimeSpan fallbackDuration)
+    {
+        IntPtr timesPtr = IntPtr.Zero;
+        try
+        {
+            uint chapterCount = DvdNavInterop.dvdnav_describe_title_chapters(dvd, titleNumber, out timesPtr, out _);
+            if (chapterCount == 0 || timesPtr == IntPtr.Zero || chapterCount > 1024)
+                return fallbackDuration;
+
+            var chapterEndTicks = new ulong[chapterCount];
+            for (int i = 0; i < chapterCount; i++)
+            {
+                chapterEndTicks[i] = (ulong)System.Runtime.InteropServices.Marshal.ReadInt64(timesPtr, i * sizeof(ulong));
+            }
+
+            TimeSpan computed = ComputePlayableCellDuration(chapterEndTicks);
+            return computed > TimeSpan.Zero ? computed : fallbackDuration;
+        }
+        catch
+        {
+            return fallbackDuration;
+        }
+        finally
+        {
+            if (timesPtr != IntPtr.Zero)
+                DvdNavInterop.CrtFree(timesPtr);
+        }
+    }
+
     private static bool TryActivateMenuButton(
         IntPtr dvd,
         uint curPos,
+        int? forcedButton,
+        HashSet<(uint Pos, int Button)>? globalFirstMenuVisited,
         HashSet<(uint Pos, int Button)> visitedMenuButtons,
         ref int lastClickedButton,
         ref uint lastMenuPos)
@@ -662,14 +803,25 @@ public static class DvdNavigationWalker
         if (pci == IntPtr.Zero)
             return false;
 
-        int button = 1;
-        if (DvdNavInterop.dvdnav_get_current_highlight(dvd, out int highlighted) == DvdNavInterop.DVDNAV_STATUS_OK &&
-            highlighted > 0)
+        int button;
+        if (forcedButton.HasValue && forcedButton.Value > 0)
         {
-            button = highlighted;
+            button = forcedButton.Value;
+        }
+        else
+        {
+            button = 1;
+            if (DvdNavInterop.dvdnav_get_current_highlight(dvd, out int highlighted) == DvdNavInterop.DVDNAV_STATUS_OK &&
+                highlighted > 0)
+            {
+                button = highlighted;
+            }
         }
 
         if (button == lastClickedButton && curPos == lastMenuPos)
+            return false;
+
+        if (globalFirstMenuVisited is not null && !globalFirstMenuVisited.Add((curPos, button)))
             return false;
 
         if (!visitedMenuButtons.Add((curPos, button)))
