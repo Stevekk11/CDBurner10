@@ -24,6 +24,7 @@ public sealed partial class DvdToMp4Page : Page
     private int _autoResolvedAngle = 1;
     private bool _autoAngleResolvedByVm;
     private bool _updatingAngleUi;
+    private bool _populatingTracks;
     private bool _isBusy;
     private bool _initialized;
     private bool _navigatedWithFile;
@@ -413,15 +414,24 @@ public sealed partial class DvdToMp4Page : Page
 
     private void PopulateTracks(DvdVideoInfo info)
     {
-        AudioComboBox.ItemsSource = info.AudioTracks;
-        AudioComboBox.DisplayMemberPath = nameof(DvdAudioTrack.DisplayName);
-        AudioComboBox.SelectedIndex = info.AudioTracks.Count > 0 ? 0 : -1;
+        _angleCts?.Cancel();
+        _populatingTracks = true;
+        try
+        {
+            AudioComboBox.ItemsSource = info.AudioTracks;
+            AudioComboBox.DisplayMemberPath = nameof(DvdAudioTrack.DisplayName);
+            AudioComboBox.SelectedIndex = info.AudioTracks.Count > 0 ? 0 : -1;
 
-        var subtitleChoices = new List<DvdSubtitleChoice> { new(null, "None (no subtitles)") };
-        subtitleChoices.AddRange(info.SubtitleTracks.Select(s => new DvdSubtitleChoice(s.Ordinal, s.DisplayName)));
-        SubtitleComboBox.ItemsSource = subtitleChoices;
-        SubtitleComboBox.DisplayMemberPath = nameof(DvdSubtitleChoice.DisplayName);
-        SubtitleComboBox.SelectedIndex = 0;
+            var subtitleChoices = new List<DvdSubtitleChoice> { new(null, "None (no subtitles)") };
+            subtitleChoices.AddRange(info.SubtitleTracks.Select(s => new DvdSubtitleChoice(s.Ordinal, s.DisplayName)));
+            SubtitleComboBox.ItemsSource = subtitleChoices;
+            SubtitleComboBox.DisplayMemberPath = nameof(DvdSubtitleChoice.DisplayName);
+            SubtitleComboBox.SelectedIndex = 0;
+        }
+        finally
+        {
+            _populatingTracks = false;
+        }
 
         _autoResolvedAngle = 1;
         _autoAngleResolvedByVm = false;
@@ -441,7 +451,7 @@ public sealed partial class DvdToMp4Page : Page
 
     private void AudioComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_info is { AngleCount: > 1 } && !_isBusy)
+        if (!_populatingTracks && _info is { AngleCount: > 1 } && !_isBusy)
         {
             _ = RefreshAngleForSelectedAudioAsync();
         }
@@ -566,6 +576,7 @@ public sealed partial class DvdToMp4Page : Page
 
     private void ResetInfo()
     {
+        _angleCts?.Cancel();
         _info = null;
         ResetTrackLists();
         DvdInfoText.Text = "Insert a DVD-Video disc or choose an ISO / VIDEO_TS folder to detect movie length and tracks.";

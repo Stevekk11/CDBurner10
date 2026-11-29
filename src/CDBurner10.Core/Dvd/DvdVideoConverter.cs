@@ -553,9 +553,16 @@ public static class DvdVideoConverter
                         using var vmTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                         vmTimeoutCts.CancelAfter(TimeSpan.FromMilliseconds(4500));
                         var vmTask = Task.Run(() => DvdNavigationWalker.ProbeMainTitleViaMenuVm(normalized, navTitles, ct: vmTimeoutCts.Token), CancellationToken.None);
-                        var completed = await Task.WhenAny(vmTask, Task.Delay(4500, ct));
+                        var completed = await Task.WhenAny(vmTask, Task.Delay(3200, ct));
                         if (completed == vmTask)
+                        {
                             vmTitle = await vmTask;
+                        }
+                        else
+                        {
+                            vmTimeoutCts.Cancel();
+                            await Task.WhenAny(vmTask, Task.Delay(500, ct));
+                        }
                     }
                     resolvedTitle = vmTitle ?? DvdNavigationWalker.SelectMainTitle(navTitles).TitleNumber;
                 }
@@ -846,7 +853,7 @@ public static class DvdVideoConverter
                     args.Add("-title");
                     args.Add(Math.Clamp(effectiveTitle, 1, 99).ToString(CultureInfo.InvariantCulture));
                 }
-                if (options.AngleNumber > 1 || (options.AngleNumber >= 1 && info.AngleCount > 1))
+                if (options.AngleNumber > 1)
                 {
                     args.Add("-angle");
                     args.Add(Math.Clamp(options.AngleNumber, 1, 9).ToString(CultureInfo.InvariantCulture));

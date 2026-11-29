@@ -625,15 +625,16 @@ public static class DvdNavigationWalker
             var byNumber = titles.ToDictionary(t => t.TitleNumber);
             var buffer = new byte[BlockSize];
             var sw = Stopwatch.StartNew();
-            const long TotalBudgetMs = 4000;
-            const int MaxBranchButtons = 6;
+            const long TotalBudgetMs = 2500;
+            const int MaxBranchButtons = 3;
 
             var discoveredCandidates = new Dictionary<int, VmTitleCandidate>();
+            var verifiedDurationCache = new Dictionary<int, TimeSpan>();
             var globalVisitedFirstMenuButtons = new HashSet<(uint Pos, int Button)>();
 
             // Branch 0 = default highlighted button at each menu (fast path for normal discs).
-            // Branches 1..6 = explicit alternative buttons on the first menu if default didn't
-            // lead to a verified feature title (e.g., default highlight was "Setup" or a decoy).
+            // Branches 1..3 = alternative buttons on the first menu ONLY if branch 0 hit a menu
+            // and did not reach any valid feature title.
             for (int branch = 0; branch <= MaxBranchButtons && sw.ElapsedMilliseconds < TotalBudgetMs; branch++)
             {
                 if (ct.IsCancellationRequested)
@@ -641,6 +642,8 @@ public static class DvdNavigationWalker
 
                 if (branch > 0)
                 {
+                    if (discoveredCandidates.Count > 0 || globalVisitedFirstMenuButtons.Count == 0)
+                        break;
                     if (DvdNavInterop.dvdnav_reset(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
                         break;
                 }
@@ -653,7 +656,7 @@ public static class DvdNavigationWalker
                 int stillFramesInRow = 0;
                 int shortTitleSkipCount = 0;
                 var visitedMenuButtons = new HashSet<(uint Pos, int Button)>();
-                int branchSteps = branch == 0 ? maxSteps : Math.Min(maxSteps, 400);
+                int branchSteps = branch == 0 ? Math.Min(maxSteps, 600) : Math.Min(maxSteps, 250);
 
                 for (int step = 0; step < branchSteps && sw.ElapsedMilliseconds < TotalBudgetMs; step++)
                 {
@@ -672,7 +675,11 @@ public static class DvdNavigationWalker
                         DvdNavInterop.dvdnav_current_title_info(dvd, out int curTitle, out _) == DvdNavInterop.DVDNAV_STATUS_OK &&
                         byNumber.TryGetValue(curTitle, out var info))
                     {
-                        TimeSpan verifiedDuration = GetPlayableCellDurationForTitle(dvd, curTitle, info.Duration);
+                        if (!verifiedDurationCache.TryGetValue(curTitle, out TimeSpan verifiedDuration))
+                        {
+                            verifiedDuration = GetPlayableCellDurationForTitle(dvd, curTitle, info.Duration);
+                            verifiedDurationCache[curTitle] = verifiedDuration;
+                        }
                         var verifiedInfo = info with { Duration = verifiedDuration };
 
                         uint playableBlocks = 0;
@@ -691,13 +698,8 @@ public static class DvdNavigationWalker
                                 discoveredCandidates[curTitle] = cand;
                             }
 
-                            // Fast-path: if the default highlighted button immediately reached a
-                            // verified feature title (>= 38 min, matching PathPlayer's threshold),
-                            // return right away without spending time on alternative menu branches.
-                            if (branch == 0 && verifiedDuration >= TimeSpan.FromMinutes(38))
-                                return curTitle;
-
-                            break;
+                            // Found a verified feature title — stop immediately to avoid extra seeks.
+                            return curTitle;
                         }
 
                         // Short intro / FBI warning / trailer before the main menu: skip immediately to next program.
@@ -1034,27 +1036,10 @@ public static class DvdNavigationWalker
 
             ApplyPreferredLanguage(dvd, lang2);
 
+            // dvdnav_title_play executes the title's PGC pre-commands in memory from the IFOs
+            // without reading VOB sectors from the optical drive (avoids drive seeking/thrashing).
             if (DvdNavInterop.dvdnav_title_play(dvd, titleNumber) != DvdNavInterop.DVDNAV_STATUS_OK)
                 return new DvdAngleResolution(1, totalAngles, lang2, ResolvedByVm: false);
-
-            var buf = new byte[BlockSize];
-            var sw = Stopwatch.StartNew();
-            for (int step = 0; step < 64 && sw.ElapsedMilliseconds < 600; step++)
-            {
-                if (ct.IsCancellationRequested)
-                    break;
-
-                int status = DvdNavInterop.dvdnav_get_next_block(dvd, buf, out int evt, out _);
-                if (status != DvdNavInterop.DVDNAV_STATUS_OK)
-                    break;
-
-                if (evt == DvdNavInterop.DVDNAV_STILL_FRAME)
-                    DvdNavInterop.dvdnav_still_skip(dvd);
-                else if (evt == DvdNavInterop.DVDNAV_WAIT)
-                    DvdNavInterop.dvdnav_wait_skip(dvd);
-                else if (evt == DvdNavInterop.DVDNAV_BLOCK_OK || evt == DvdNavInterop.DVDNAV_NAV_PACKET)
-                    break;
-            }
 
             if (DvdNavInterop.dvdnav_get_angle_info(dvd, out int vmAngle, out int vmCount) == DvdNavInterop.DVDNAV_STATUS_OK &&
                 vmCount > 1 && vmAngle >= 1 && vmAngle <= vmCount)
