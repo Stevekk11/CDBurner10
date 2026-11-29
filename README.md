@@ -15,11 +15,22 @@ Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces agi
 - ✅ **Burn & Rip Audio CDs** — Gapless DAO-96 (with CD-Text) or TAO burning, ReplayGain, crossfading, `CUE`/`M3U`/`WPL`/`NRA` playlists, and CD-DA track ripping.
 - ✅ **Author Video DVDs** — Create PAL/NTSC Video DVDs from `VIDEO_TS` folders or MP4/MKV files with embedded or external `.srt` subtitles.
 - ✅ **Convert DVDs to MP4** — Single-pass DVD → MP4 from discs, `.iso`, or `VIDEO_TS` with GPU H.264 encoding, deinterlacing, and optional burned-in subtitles.
-- ✅ **Read Scratched & Protected DVDs** — Resilient `libdvdnav`/`libdvdread`/`libdvdcss` reading for damaged sectors and 99-title discs.
+- ✅ **Read Scratched & Protected DVDs** — Resilient `libdvdnav`/`libdvdread`/`libdvdcss` reading for damaged sectors and 99-title discs and ARccOS protected disks.
 - ✅ **Recover Unfinalized DVDs** — Extract video directly from open `DVD-R`, `DVD+R`, and `DVD-RW` camcorder/recorder discs.
 - ✅ **Covers, Automation & Upscaling** — Built-in Cover & Label Designer, `cdbxpcmd.exe` CLI, `.dxp`/`.axp` & `UserSettings.ini` import, portable mode, and companion 2×/4× GPU video upscaler.
 
 ---
+
+ - Supported as of now:
+ - ✅ Data, ISO & Bootable Discs
+ - ✅ Audio CDs & Ripping
+ - ✅ Video DVDs & MP4 Conversion
+ - ✅ Covers, Automation & Upscaling
+ - --
+- Not supported:
+- ⛔ Blu-ray ripping (better use MakeMKV)
+- --
+
 
 ## Features
 
