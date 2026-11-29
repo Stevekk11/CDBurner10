@@ -551,9 +551,9 @@ public static class DvdVideoConverter
                     if (enableMenuVmProbe)
                     {
                         using var vmTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                        vmTimeoutCts.CancelAfter(TimeSpan.FromMilliseconds(4500));
+                        vmTimeoutCts.CancelAfter(TimeSpan.FromMilliseconds(11000));
                         var vmTask = Task.Run(() => DvdNavigationWalker.ProbeMainTitleViaMenuVm(normalized, navTitles, ct: vmTimeoutCts.Token), CancellationToken.None);
-                        var completed = await Task.WhenAny(vmTask, Task.Delay(3200, ct));
+                        var completed = await Task.WhenAny(vmTask, Task.Delay(11000, ct));
                         if (completed == vmTask)
                         {
                             vmTitle = await vmTask;

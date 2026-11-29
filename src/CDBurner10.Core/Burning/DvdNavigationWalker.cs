@@ -622,8 +622,8 @@ public static class DvdNavigationWalker
     public static int? ProbeMainTitleViaMenuVm(
         string driveOrPath,
         IReadOnlyList<DvdTitleInfo>? knownTitles = null,
-        int maxSteps = 1200,
-        int maxMenuHops = 4,
+        int maxSteps = 2000,
+        int maxMenuHops = 10,
         CancellationToken ct = default)
     {
         if (!IsAvailable)
@@ -640,12 +640,12 @@ public static class DvdNavigationWalker
             var byNumber = titles.ToDictionary(t => t.TitleNumber);
             var buffer = new byte[BlockSize];
             var sw = Stopwatch.StartNew();
-            const long TotalBudgetMs = 2500;
+            const long TotalBudgetMs = 10000;
             const int MaxBranchButtons = 3;
 
             var discoveredCandidates = new Dictionary<int, VmTitleCandidate>();
             var verifiedDurationCache = new Dictionary<int, TimeSpan>();
-            var globalVisitedFirstMenuButtons = new HashSet<(uint Pos, int Button)>();
+            var globalVisitedFirstMenuButtons = new HashSet<(int Domain, uint Pos, int Button)>();
 
             // Branch 0 = default highlighted button at each menu (fast path for normal discs).
             // Branches 1..3 = alternative buttons on the first menu ONLY if branch 0 hit a menu
@@ -668,10 +668,11 @@ public static class DvdNavigationWalker
                 bool menuReadyForClick = false;
                 int lastClickedButton = -1;
                 uint lastMenuPos = uint.MaxValue;
+                int lastMenuDomain = -1;
                 int stillFramesInRow = 0;
                 int shortTitleSkipCount = 0;
-                var visitedMenuButtons = new HashSet<(uint Pos, int Button)>();
-                int branchSteps = branch == 0 ? Math.Min(maxSteps, 600) : Math.Min(maxSteps, 250);
+                var visitedMenuButtons = new HashSet<(int Domain, uint Pos, int Button)>();
+                int branchSteps = branch == 0 ? maxSteps : Math.Min(maxSteps, 400);
 
                 for (int step = 0; step < branchSteps && sw.ElapsedMilliseconds < TotalBudgetMs; step++)
                 {
@@ -682,8 +683,9 @@ public static class DvdNavigationWalker
                     if (status != DvdNavInterop.DVDNAV_STATUS_OK)
                         break;
 
-                    bool inMenu = DvdNavInterop.dvdnav_is_domain_vmgm(dvd) != 0 ||
-                                  DvdNavInterop.dvdnav_is_domain_vtsm(dvd) != 0;
+                    int menuDomain = DvdNavInterop.dvdnav_is_domain_vtsm(dvd) != 0 ? 2
+                        : DvdNavInterop.dvdnav_is_domain_vmgm(dvd) != 0 ? 1 : 0;
+                    bool inMenu = menuDomain != 0;
                     bool inTitle = DvdNavInterop.dvdnav_is_domain_vts(dvd) != 0;
 
                     if (inTitle &&
@@ -720,7 +722,7 @@ public static class DvdNavigationWalker
                         // Short intro / FBI warning / trailer before the main menu: skip immediately to next program.
                         if (evt == DvdNavInterop.DVDNAV_BLOCK_OK)
                         {
-                            if (++shortTitleSkipCount > 8)
+                            if (++shortTitleSkipCount > 20)
                                 break;
                             if (DvdNavInterop.dvdnav_next_pg_search(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
                                 break;
@@ -746,9 +748,9 @@ public static class DvdNavigationWalker
                             {
                                 int? overrideBtn = menuHops == 0 ? forcedFirstMenuButton : null;
                                 if (TryActivateMenuButton(
-                                        dvd, curPos, overrideBtn,
+                                        dvd, menuDomain, curPos, overrideBtn,
                                         menuHops == 0 ? globalVisitedFirstMenuButtons : null,
-                                        visitedMenuButtons, ref lastClickedButton, ref lastMenuPos))
+                                        visitedMenuButtons, ref lastClickedButton, ref lastMenuPos, ref lastMenuDomain))
                                 {
                                     menuHops++;
                                     menuReadyForClick = false;
@@ -775,9 +777,9 @@ public static class DvdNavigationWalker
                             {
                                 int? overrideBtn = menuHops == 0 ? forcedFirstMenuButton : null;
                                 if (TryActivateMenuButton(
-                                        dvd, curPos, overrideBtn,
+                                        dvd, menuDomain, curPos, overrideBtn,
                                         menuHops == 0 ? globalVisitedFirstMenuButtons : null,
-                                        visitedMenuButtons, ref lastClickedButton, ref lastMenuPos))
+                                        visitedMenuButtons, ref lastClickedButton, ref lastMenuPos, ref lastMenuDomain))
                                 {
                                     menuHops++;
                                     menuReadyForClick = false;
@@ -838,12 +840,14 @@ public static class DvdNavigationWalker
 
     private static bool TryActivateMenuButton(
         IntPtr dvd,
+        int menuDomain,
         uint curPos,
         int? forcedButton,
-        HashSet<(uint Pos, int Button)>? globalFirstMenuVisited,
-        HashSet<(uint Pos, int Button)> visitedMenuButtons,
+        HashSet<(int Domain, uint Pos, int Button)>? globalFirstMenuVisited,
+        HashSet<(int Domain, uint Pos, int Button)> visitedMenuButtons,
         ref int lastClickedButton,
-        ref uint lastMenuPos)
+        ref uint lastMenuPos,
+        ref int lastMenuDomain)
     {
         IntPtr pci = DvdNavInterop.dvdnav_get_current_nav_pci(dvd);
         if (pci == IntPtr.Zero)
@@ -864,19 +868,20 @@ public static class DvdNavigationWalker
             }
         }
 
-        if (button == lastClickedButton && curPos == lastMenuPos)
+        if (button == lastClickedButton && curPos == lastMenuPos && menuDomain == lastMenuDomain)
             return false;
 
-        if (globalFirstMenuVisited is not null && !globalFirstMenuVisited.Add((curPos, button)))
+        if (globalFirstMenuVisited is not null && !globalFirstMenuVisited.Add((menuDomain, curPos, button)))
             return false;
 
-        if (!visitedMenuButtons.Add((curPos, button)))
+        if (!visitedMenuButtons.Add((menuDomain, curPos, button)))
             return false;
 
         if (DvdNavInterop.dvdnav_button_select_and_activate(dvd, pci, button) == DvdNavInterop.DVDNAV_STATUS_OK)
         {
             lastClickedButton = button;
             lastMenuPos = curPos;
+            lastMenuDomain = menuDomain;
             return true;
         }
 
