@@ -190,6 +190,75 @@ public sealed class DvdNavTests
     }
 
     [Fact]
+    public void IsLikelyDecoyTitle_RejectsTinyVobFakeDurationDecoys()
+    {
+        // Classic Disney X-Project 32 KB (16-sector) decoy claiming 1h40m duration
+        var disneyDecoy = new DvdTitleInfo(2, 1, TimeSpan.FromMinutes(100), Angles: 1, Sectors: 16);
+        var realMovie = new DvdTitleInfo(4, 33, TimeSpan.FromMinutes(99), Angles: 2, Sectors: 3_200_000);
+
+        Assert.True(DvdNavigationWalker.IsLikelyDecoyTitle(disneyDecoy));
+        Assert.False(DvdNavigationWalker.IsLikelyDecoyTitle(realMovie));
+        Assert.Equal(4, DvdNavigationWalker.SelectMainTitle([disneyDecoy, realMovie]).TitleNumber);
+    }
+
+    [Fact]
+    public void ParseTitlesFromIfoBuffers_ExtractsDurationAnglesAndCellSectors()
+    {
+        // Build minimal VIDEO_TS.IFO (sector 0 = VMGI_MAT, sector 1 = TT_SRPT with 1 title)
+        var vmg = new byte[4096];
+        vmg[0xC4 + 3] = 1; // TT_SRPT at sector 1
+        int ttOff = 2048;
+        vmg[ttOff + 1] = 1; // 1 title
+        int e = ttOff + 8;
+        vmg[e + 1] = 2;     // 2 angles
+        vmg[e + 3] = 12;    // 12 parts
+        vmg[e + 6] = 1;     // VTS_01
+        vmg[e + 7] = 1;     // TTN 1
+
+        // Build minimal VTS_01_0.IFO (sector 0 = VTSI_MAT, sector 1 = VTS_PTT_SRPT, sector 2 = VTS_PGCIT)
+        var vts = new byte[6144];
+        vts[0xC8 + 3] = 1; // VTS_PTT_SRPT at sector 1
+        vts[0xCC + 3] = 2; // VTS_PGCIT at sector 2
+
+        int pttOff = 2048;
+        vts[pttOff + 1] = 1; // 1 title
+        vts[pttOff + 8 + 3] = 12; // offset 12 -> pttOff + 12
+        vts[pttOff + 12 + 1] = 1; // pgcn = 1
+
+        int pgcitOff = 4096;
+        vts[pgcitOff + 1] = 1; // 1 PGC
+        vts[pgcitOff + 8 + 4 + 3] = 16; // PGC offset 16 -> pgcitOff + 16
+
+        int pgcOff = pgcitOff + 16;
+        vts[pgcOff + 3] = 2; // 2 cells (1 normal + 1 duplicate angle cell)
+        // BCD playback time: 01:30:00 @ 25fps (0x01, 0x30, 0x00, 0x40)
+        vts[pgcOff + 4] = 0x01;
+        vts[pgcOff + 5] = 0x30;
+        vts[pgcOff + 6] = 0x00;
+        vts[pgcOff + 7] = 0x40;
+        vts[pgcOff + 0xE8 + 1] = 0xEC; // cell playback table at pgcOff + 0xEC
+
+        int c0 = pgcOff + 0xEC;
+        vts[c0] = 0x40; // first angle cell (blockMode = 1 -> counted)
+        vts[c0 + 8 + 3] = 0;      // first_sector = 0
+        vts[c0 + 20 + 2] = 0x0F;  // last_sector = 0x0FFF (4096 sectors)
+        vts[c0 + 20 + 3] = 0xFF;
+
+        int c1 = c0 + 24;
+        vts[c1] = 0xC0; // last angle cell (blockMode = 3 -> skipped!)
+        vts[c1 + 20 + 2] = 0x0F;
+        vts[c1 + 20 + 3] = 0xFF;
+
+        var parsed = DvdNavigationWalker.ParseTitlesFromIfoBuffers(vmg, new Dictionary<int, byte[]> { [1] = vts });
+        Assert.Single(parsed);
+        Assert.Equal(1, parsed[0].TitleNumber);
+        Assert.Equal(12, parsed[0].Parts);
+        Assert.Equal(2, parsed[0].Angles);
+        Assert.Equal(TimeSpan.FromMinutes(90), parsed[0].Duration);
+        Assert.Equal(4096, parsed[0].Sectors);
+    }
+
+    [Fact]
     public void BuildFfmpegArguments_AppliesDisableTrimAndPreWalkedStreamFlags()
     {
         var info = new DvdVideoInfo(

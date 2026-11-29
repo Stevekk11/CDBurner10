@@ -7,7 +7,8 @@ public sealed record DvdTitleInfo(
     int TitleNumber,
     int Parts,
     TimeSpan Duration,
-    int Angles = 1);
+    int Angles = 1,
+    long Sectors = 0);
 
 public sealed record DvdAngleResolution(
     int AngleNumber,
@@ -131,11 +132,16 @@ public static class DvdNavigationWalker
     }
 
     /// <summary>
-    /// Enumerates all titles on the DVD via dvdnav_get_number_of_titles,
-    /// dvdnav_get_number_of_parts, and dvdnav_describe_title_chapters.
+    /// Enumerates all titles on the DVD. For optical drives and VIDEO_TS folders, reads
+    /// VIDEO_TS.IFO and each unique VTS_xx_0.IFO once (with a per-file timeout and .BUP fallback)
+    /// to avoid libdvdnav's O(N_titles) uncached IFO re-reads on 99-title discs; falls back to
+    /// libdvdnav for .iso images or when direct IFO parsing is unavailable.
     /// </summary>
     public static IReadOnlyList<DvdTitleInfo> EnumerateTitles(string driveOrPath)
     {
+        if (TryEnumerateTitlesFromIfoFiles(driveOrPath, out var ifoTitles) && ifoTitles.Count > 0)
+            return ifoTitles;
+
         IntPtr dvd = OpenConfiguredHandle(driveOrPath);
         try
         {
@@ -171,8 +177,14 @@ public static class DvdNavigationWalker
         IntPtr dvd = IntPtr.Zero;
         try
         {
+            IReadOnlyList<DvdTitleInfo> titles =
+                TryEnumerateTitlesFromIfoFiles(driveOrPath, out var ifoTitles) && ifoTitles.Count > 0
+                    ? ifoTitles
+                    : Array.Empty<DvdTitleInfo>();
+
             dvd = OpenConfiguredHandle(driveOrPath);
-            var titles = EnumerateTitlesInternal(dvd);
+            if (titles.Count == 0)
+                titles = EnumerateTitlesInternal(dvd);
             if (titles.Count == 0)
                 throw new InvalidOperationException("No playable DVD titles were found on the disc.");
 
@@ -495,7 +507,8 @@ public static class DvdNavigationWalker
 
     /// <summary>
     /// PathPlayer-inspired heuristic identifying bogus, empty, or structural-protection decoy titles
-    /// (zero duration, implausibly long > 6 hour fake duration, or > 99 chapters with sub-5s average length).
+    /// (zero duration, implausibly long > 6 hour fake duration, > 99 chapters with sub-5s average length,
+    /// or fake-duration tiny-VOB decoys claiming >= 10 minutes with fewer than 2,048 sectors / 4 MB).
     /// </summary>
     public static bool IsLikelyDecoyTitle(DvdTitleInfo title)
     {
@@ -504,6 +517,8 @@ public static class DvdNavigationWalker
         if (title.Duration > TimeSpan.FromHours(6))
             return true;
         if (title.Parts > 99 && title.Duration.TotalSeconds / Math.Max(1, title.Parts) < 5.0)
+            return true;
+        if (title.Sectors > 0 && title.Duration >= TimeSpan.FromMinutes(10) && title.Sectors < 2048)
             return true;
         return false;
     }
@@ -950,6 +965,230 @@ public static class DvdNavigationWalker
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Fast, cached pure-C# DVD-Video IFO title enumerator. Reads VIDEO_TS.IFO and each unique
+    /// VTS_xx_0.IFO (with .BUP fallback and per-file timeout) at most once, avoiding libdvdnav's
+    /// uncached O(N_titles) drive seeks on 99-title discs and extracting cell sector counts to
+    /// catch 32 KB fake-duration decoy titles.
+    /// </summary>
+    public static bool TryEnumerateTitlesFromIfoFiles(
+        string driveOrPath,
+        out List<DvdTitleInfo> titles,
+        int perIfoTimeoutMs = 3000)
+    {
+        titles = [];
+        if (string.IsNullOrWhiteSpace(driveOrPath))
+            return false;
+
+        string? videoTsDir = ResolveVideoTsDirectory(driveOrPath);
+        if (string.IsNullOrEmpty(videoTsDir))
+            return false;
+
+        byte[]? vmg = ReadIfoWithBupFallback(videoTsDir, "VIDEO_TS.IFO", "VIDEO_TS.BUP", perIfoTimeoutMs);
+        if (vmg is null || vmg.Length < 2048)
+            return false;
+
+        uint ttSrptSector = ReadBeU32(vmg, 0xC4);
+        long ttOff = (long)ttSrptSector * 2048;
+        if (ttSrptSector == 0 || ttOff + 8 > vmg.Length)
+            return false;
+
+        int nrTitles = Math.Min(99, (int)ReadBeU16(vmg, (int)ttOff));
+        if (nrTitles <= 0 || ttOff + 8 + nrTitles * 12 > vmg.Length)
+            return false;
+
+        // Collect unique VTS numbers referenced by TT_SRPT and read each VTS_xx_0.IFO once.
+        var uniqueVts = new HashSet<int>();
+        for (int i = 0; i < nrTitles; i++)
+        {
+            int entryOff = (int)ttOff + 8 + i * 12;
+            int vts = vmg[entryOff + 6];
+            if (vts >= 1 && vts <= 99)
+                uniqueVts.Add(vts);
+        }
+
+        var vtsCache = new Dictionary<int, byte[]>();
+        foreach (int vts in uniqueVts)
+        {
+            string ifoName = $"VTS_{vts:D2}_0.IFO";
+            string bupName = $"VTS_{vts:D2}_0.BUP";
+            byte[]? data = ReadIfoWithBupFallback(videoTsDir, ifoName, bupName, perIfoTimeoutMs);
+            if (data is { Length: >= 2048 })
+                vtsCache[vts] = data;
+        }
+
+        titles = ParseTitlesFromIfoBuffers(vmg, vtsCache);
+        return titles.Count > 0;
+    }
+
+    /// <summary>
+    /// Pure in-memory parser for DVD-Video VIDEO_TS.IFO (TT_SRPT) + cached VTS_xx_0.IFO buffers
+    /// (VTS_PTT_SRPT + VTS_PGCIT + cell playback sector table).
+    /// </summary>
+    public static List<DvdTitleInfo> ParseTitlesFromIfoBuffers(
+        byte[] vmgIfo,
+        IReadOnlyDictionary<int, byte[]> vtsIfos)
+    {
+        var result = new List<DvdTitleInfo>();
+        if (vmgIfo.Length < 2048)
+            return result;
+
+        uint ttSrptSector = ReadBeU32(vmgIfo, 0xC4);
+        long ttOffLong = (long)ttSrptSector * 2048;
+        if (ttSrptSector == 0 || ttOffLong + 8 > vmgIfo.Length)
+            return result;
+
+        int ttOff = (int)ttOffLong;
+        int nrTitles = Math.Min(99, (int)ReadBeU16(vmgIfo, ttOff));
+        if (nrTitles <= 0 || ttOff + 8 + nrTitles * 12 > vmgIfo.Length)
+            return result;
+
+        for (int i = 0; i < nrTitles; i++)
+        {
+            int e = ttOff + 8 + i * 12;
+            int angles = Math.Max(1, (int)vmgIfo[e + 1]);
+            int parts = ReadBeU16(vmgIfo, e + 2);
+            int vts = vmgIfo[e + 6];
+            int vtsTtn = vmgIfo[e + 7];
+
+            TimeSpan duration = TimeSpan.Zero;
+            long sectors = 0;
+
+            if (vtsIfos.TryGetValue(vts, out byte[]? ifo) && ifo.Length >= 2048)
+            {
+                long pttOffLong = (long)ReadBeU32(ifo, 0xC8) * 2048;
+                long pgcitOffLong = (long)ReadBeU32(ifo, 0xCC) * 2048;
+                if (pttOffLong > 0 && pttOffLong + 8 <= ifo.Length &&
+                    pgcitOffLong > 0 && pgcitOffLong + 8 <= ifo.Length)
+                {
+                    int pttOff = (int)pttOffLong;
+                    int pgcitOff = (int)pgcitOffLong;
+                    int nrPttSrpts = ReadBeU16(ifo, pttOff);
+                    if (vtsTtn >= 1 && vtsTtn <= nrPttSrpts && pttOff + 8 + vtsTtn * 4 <= ifo.Length)
+                    {
+                        uint relPtt = ReadBeU32(ifo, pttOff + 8 + (vtsTtn - 1) * 4);
+                        long pttEntryLong = pttOffLong + relPtt;
+                        if (pttEntryLong + 4 <= ifo.Length)
+                        {
+                            int pgcn = ReadBeU16(ifo, (int)pttEntryLong);
+                            int nrPgcs = ReadBeU16(ifo, pgcitOff);
+                            if (pgcn >= 1 && pgcn <= nrPgcs && pgcitOff + 8 + pgcn * 8 <= ifo.Length)
+                            {
+                                uint relPgc = ReadBeU32(ifo, pgcitOff + 8 + (pgcn - 1) * 8 + 4);
+                                long pgcOffLong = pgcitOffLong + relPgc;
+                                if (pgcOffLong + 0xEC <= ifo.Length)
+                                {
+                                    int pgcOff = (int)pgcOffLong;
+                                    duration = ParseDvdBcdTime(ifo, pgcOff + 4);
+                                    int nrCells = ifo[pgcOff + 3];
+                                    int cellTblRel = ReadBeU16(ifo, pgcOff + 0xE8);
+                                    if (cellTblRel > 0 && nrCells > 0 && pgcOff + cellTblRel + nrCells * 24 <= ifo.Length)
+                                    {
+                                        int cOff = pgcOff + cellTblRel;
+                                        for (int c = 0; c < nrCells; c++)
+                                        {
+                                            int ce = cOff + c * 24;
+                                            int blockMode = (ifo[ce] >> 6) & 0x03;
+                                            // 00 = normal cell, 01 = first angle cell; skip 10/11 duplicate angle cells.
+                                            if (blockMode is 2 or 3)
+                                                continue;
+                                            uint firstSec = ReadBeU32(ifo, ce + 8);
+                                            uint lastSec = ReadBeU32(ifo, ce + 20);
+                                            if (lastSec >= firstSec)
+                                                sectors += (long)(lastSec - firstSec) + 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            result.Add(new DvdTitleInfo(i + 1, parts, duration, angles, sectors));
+        }
+
+        return result;
+    }
+
+    private static string? ResolveVideoTsDirectory(string driveOrPath)
+    {
+        try
+        {
+            if (TryExtractDriveLetter(driveOrPath, out char letter))
+            {
+                string dir = $@"{letter}:\VIDEO_TS";
+                return Directory.Exists(dir) ? dir : null;
+            }
+
+            string full = Path.GetFullPath(driveOrPath.Trim());
+            if (!Directory.Exists(full))
+                return null;
+
+            if (File.Exists(Path.Combine(full, "VIDEO_TS.IFO")) || File.Exists(Path.Combine(full, "VIDEO_TS.BUP")))
+                return full;
+
+            string sub = Path.Combine(full, "VIDEO_TS");
+            if (Directory.Exists(sub) &&
+                (File.Exists(Path.Combine(sub, "VIDEO_TS.IFO")) || File.Exists(Path.Combine(sub, "VIDEO_TS.BUP"))))
+                return sub;
+
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static byte[]? ReadIfoWithBupFallback(string videoTsDir, string ifoName, string bupName, int timeoutMs)
+    {
+        string ifoPath = Path.Combine(videoTsDir, ifoName);
+        byte[]? data = ReadFileWithTimeout(ifoPath, timeoutMs);
+        if (data is { Length: >= 2048 })
+            return data;
+
+        string bupPath = Path.Combine(videoTsDir, bupName);
+        return ReadFileWithTimeout(bupPath, timeoutMs);
+    }
+
+    private static byte[]? ReadFileWithTimeout(string path, int timeoutMs)
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+
+            var readTask = Task.Run(() => File.ReadAllBytes(path));
+            if (readTask.Wait(Math.Max(250, timeoutMs)))
+                return readTask.Result;
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static ushort ReadBeU16(byte[] buf, int off) =>
+        (ushort)((buf[off] << 8) | buf[off + 1]);
+
+    private static uint ReadBeU32(byte[] buf, int off) =>
+        ((uint)buf[off] << 24) | ((uint)buf[off + 1] << 16) | ((uint)buf[off + 2] << 8) | buf[off + 3];
+
+    private static int FromBcd(byte b) => ((b >> 4) * 10) + (b & 0x0F);
+
+    private static TimeSpan ParseDvdBcdTime(byte[] buf, int off)
+    {
+        int h = FromBcd(buf[off]);
+        int m = FromBcd(buf[off + 1]);
+        int s = FromBcd(buf[off + 2]);
+        int frames = FromBcd((byte)(buf[off + 3] & 0x3F));
+        double fps = (buf[off + 3] & 0xC0) == 0xC0 ? 30.0 : 25.0;
+        double totalSec = h * 3600.0 + m * 60.0 + s + (frames / fps);
+        return totalSec > 0 ? TimeSpan.FromSeconds(totalSec) : TimeSpan.Zero;
     }
 
     private static readonly Dictionary<string, string> Iso639ThreeToTwo = new(StringComparer.OrdinalIgnoreCase)
