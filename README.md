@@ -26,9 +26,14 @@ Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces agi
  - ✅ Audio CDs & Ripping
  - ✅ Video DVDs & MP4 Conversion
  - ✅ Covers, Automation & Upscaling
+ - ✅ CSS protection
+ - ✅ ARccOS protection
+ - ✅ RipGuard protection
+ - ✅ Fake title protection
  - --
 - Not supported:
 - ⛔ Blu-ray ripping (better use MakeMKV)
+- ⛔ Blu-ray authoring 
 - --
 
 
