@@ -215,6 +215,10 @@ public sealed partial class DvdToMp4Page : Page
             string driveSource = DvdVideoConverter.GetDriveSourcePath(drive.Letter);
             UpdateDefaultDestination();
             var probed = await ProbeSourceAsync(driveSource);
+            if (probed is { IsXProjectProtected: true } && IsOpticalMode)
+            {
+                DriveStatusText.Text = $"{baseDriveStatus} • X-Project 99-title protection";
+            }
             if (probed is { IsUnfinalizedRaw: true } && IsOpticalMode)
             {
                 long firstSec = probed.UnfinalizedScan?.FirstMpegSector ?? 0;

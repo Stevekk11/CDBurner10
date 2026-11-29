@@ -176,6 +176,8 @@ public sealed partial class CopyDiscPage : Page
 
         int trackCount = info.Sessions.Sum(s => s.Tracks.Count);
         string protection = info.IsCssProtected ? " • CSS protected" : string.Empty;
+        if (_sourceIsDvdVideo && DvdNavigationWalker.IsXProject99TitleProtected(probe.titles))
+            protection += " • X-Project 99-title protection";
         string dvdBadge = _sourceIsDvdVideo
             ? (probe.titles.Count > 0 ? $" • DVD-Video ({probe.titles.Count} title(s))" : " • DVD-Video")
             : _sourceIsUnfinalizedDvd

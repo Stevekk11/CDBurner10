@@ -259,6 +259,20 @@ public sealed class DvdNavTests
     }
 
     [Fact]
+    public void IsXProject99TitleProtected_Detects99TitleMultiFeatureDiscs()
+    {
+        var normal = new[] { new DvdTitleInfo(1, 16, TimeSpan.FromMinutes(100), 1, 2_500_000) };
+        Assert.False(DvdNavigationWalker.IsXProject99TitleProtected(normal));
+
+        var xProject = Enumerable.Range(1, 99)
+            .Select(i => i <= 37
+                ? new DvdTitleInfo(i, 33, TimeSpan.FromMinutes(99), 2, 3_200_000)
+                : new DvdTitleInfo(i, 1, TimeSpan.FromSeconds(15), 1, 500))
+            .ToList();
+        Assert.True(DvdNavigationWalker.IsXProject99TitleProtected(xProject));
+    }
+
+    [Fact]
     public void BuildFfmpegArguments_AppliesDisableTrimAndPreWalkedStreamFlags()
     {
         var info = new DvdVideoInfo(

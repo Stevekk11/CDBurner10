@@ -44,6 +44,9 @@ public sealed record DvdVideoInfo(
     /// <summary>Number of video angles available for the resolved title (1 = standard single-angle).</summary>
     public int AngleCount { get; init; } = 1;
 
+    /// <summary>True when the disc exhibits Disney X-Project 99-title structural protection.</summary>
+    public bool IsXProjectProtected { get; init; }
+
     /// <summary>True when ffmpeg's dvdvideo demuxer needed -trim 0 (padding cells in PGC).</summary>
     public bool DisableTrim { get; init; }
 
@@ -575,6 +578,7 @@ public static class DvdVideoConverter
 
         int totalTitles = navTitles?.Count ?? 0;
         int resolvedAngleCount = navTitles?.FirstOrDefault(t => t.TitleNumber == (resolvedTitle > 0 ? resolvedTitle : 1))?.Angles ?? 1;
+        bool isXProject = DvdNavigationWalker.IsXProject99TitleProtected(navTitles);
         var result = await RunFfprobeDvdAsync(ffprobe, normalized, resolvedTitle, disableTrim: false, ct);
         if (result.ExitCode == 0)
         {
@@ -582,7 +586,8 @@ public static class DvdVideoConverter
             {
                 TitleNumber = resolvedTitle > 0 ? resolvedTitle : 1,
                 TotalTitles = totalTitles,
-                AngleCount = Math.Max(1, resolvedAngleCount)
+                AngleCount = Math.Max(1, resolvedAngleCount),
+                IsXProjectProtected = isXProject
             };
         }
 
@@ -597,6 +602,7 @@ public static class DvdVideoConverter
                     TitleNumber = resolvedTitle > 0 ? resolvedTitle : 1,
                     TotalTitles = totalTitles,
                     AngleCount = Math.Max(1, resolvedAngleCount),
+                    IsXProjectProtected = isXProject,
                     DisableTrim = true
                 };
             }
@@ -621,6 +627,7 @@ public static class DvdVideoConverter
                 TitleNumber = selected.TitleNumber,
                 TotalTitles = totalTitles,
                 AngleCount = Math.Max(1, selected.Angles),
+                IsXProjectProtected = isXProject,
                 UseNavigatedWalker = true
             };
         }

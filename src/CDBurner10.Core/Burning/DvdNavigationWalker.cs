@@ -535,6 +535,19 @@ public static class DvdNavigationWalker
         return playable.Count > 0 ? playable : titles;
     }
 
+    /// <summary>
+    /// Detects Disney X-Project / 99-title structural protection (99 titles with multiple feature-length
+    /// playlists, or >= 90 titles with >= 5 feature-length playlists).
+    /// </summary>
+    public static bool IsXProject99TitleProtected(IReadOnlyList<DvdTitleInfo>? titles)
+    {
+        if (titles is null || titles.Count < 90)
+            return false;
+
+        int featureLengthCount = titles.Count(t => !IsLikelyDecoyTitle(t) && t.Duration >= TimeSpan.FromMinutes(30));
+        return (titles.Count == 99 && featureLengthCount >= 2) || featureLengthCount >= 5;
+    }
+
     public static DvdTitleInfo SelectMainTitle(IReadOnlyList<DvdTitleInfo> titles)
     {
         if (titles.Count == 0)
