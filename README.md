@@ -8,6 +8,17 @@ Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces agi
 
 ![CDBurner10 Home Screen](docs/assets/screenshot-home.jpg)
 
+## At a Glance
+
+- ✅ **Burn Data Discs** — CD, DVD, and Blu-ray (ISO9660/Joliet & UDF 1.02–2.60), multi-session import, disc spanning, and El Torito bootable discs.
+- ✅ **Burn & Convert Images** — Burn and verify `.iso` images, convert `BIN` / `NRG` / `B5I` to `.iso`, and quick/full-erase rewritable media.
+- ✅ **Burn & Rip Audio CDs** — Gapless DAO-96 (with CD-Text) or TAO burning, ReplayGain, crossfading, `CUE`/`M3U`/`WPL`/`NRA` playlists, and CD-DA track ripping.
+- ✅ **Author Video DVDs** — Create PAL/NTSC Video DVDs from `VIDEO_TS` folders or MP4/MKV files with embedded or external `.srt` subtitles.
+- ✅ **Convert DVDs to MP4** — Single-pass DVD → MP4 from discs, `.iso`, or `VIDEO_TS` with GPU H.264 encoding, deinterlacing, and optional burned-in subtitles.
+- ✅ **Read Scratched & Protected DVDs** — Resilient `libdvdnav`/`libdvdread`/`libdvdcss` reading for damaged sectors and 99-title discs.
+- ✅ **Recover Unfinalized DVDs** — Extract video directly from open `DVD-R`, `DVD+R`, and `DVD-RW` camcorder/recorder discs.
+- ✅ **Covers, Automation & Upscaling** — Built-in Cover & Label Designer, `cdbxpcmd.exe` CLI, `.dxp`/`.axp` & `UserSettings.ini` import, portable mode, and companion 2×/4× GPU video upscaler.
+
 ---
 
 ## Features
