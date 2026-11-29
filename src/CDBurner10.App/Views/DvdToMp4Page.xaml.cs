@@ -13,12 +13,17 @@ using Windows.Storage;
 namespace CDBurner10.App.Views;
 
 public sealed record DvdSubtitleChoice(int? Ordinal, string DisplayName);
+public sealed record DvdAngleChoice(int AngleNumber, string DisplayName);
 
 public sealed partial class DvdToMp4Page : Page
 {
     private CancellationTokenSource? _cts;
     private CancellationTokenSource? _probeCts;
+    private CancellationTokenSource? _angleCts;
     private DvdVideoInfo? _info;
+    private int _autoResolvedAngle = 1;
+    private bool _autoAngleResolvedByVm;
+    private bool _updatingAngleUi;
     private bool _isBusy;
     private bool _initialized;
     private bool _navigatedWithFile;
@@ -376,9 +381,10 @@ public sealed partial class DvdToMp4Page : Page
                             ? $"Main title (Title {info.TitleNumber} of {info.TotalTitles})"
                             : $"Main title (Title {info.TitleNumber})";
             string durPrefix = info.IsUnfinalizedRaw ? "~" : string.Empty;
+            string angleBadge = info.AngleCount > 1 ? $" • {info.AngleCount} angles" : string.Empty;
             DvdInfoText.Text =
                 $"{titleLabel}: {durPrefix}{FormatHelper.FormatDuration(info.Duration)} • {info.Width}×{info.Height} • " +
-                $"{info.AudioTracks.Count} audio track(s) • {info.SubtitleTracks.Count} subtitle track(s)";
+                $"{info.AudioTracks.Count} audio track(s) • {info.SubtitleTracks.Count} subtitle track(s){angleBadge}";
             if (StatusInfoBar.Title == "Cannot Read DVD")
                 StatusInfoBar.IsOpen = false;
             return info;
@@ -416,6 +422,146 @@ public sealed partial class DvdToMp4Page : Page
         SubtitleComboBox.ItemsSource = subtitleChoices;
         SubtitleComboBox.DisplayMemberPath = nameof(DvdSubtitleChoice.DisplayName);
         SubtitleComboBox.SelectedIndex = 0;
+
+        _autoResolvedAngle = 1;
+        _autoAngleResolvedByVm = false;
+        if (info.AngleCount > 1)
+        {
+            AnglePanel.Visibility = Visibility.Visible;
+            PopulateAngleChoices(info.AngleCount, 1, null, resolvedByVm: false, preserveManualSelection: false);
+            _ = RefreshAngleForSelectedAudioAsync();
+        }
+        else
+        {
+            AnglePanel.Visibility = Visibility.Collapsed;
+            AngleComboBox.ItemsSource = null;
+            AngleInfoText.Text = string.Empty;
+        }
+    }
+
+    private void AudioComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_info is { AngleCount: > 1 } && !_isBusy)
+        {
+            _ = RefreshAngleForSelectedAudioAsync();
+        }
+    }
+
+    private void AngleComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingAngleUi || _info is not { AngleCount: > 1 })
+            return;
+        UpdateAngleInfoText();
+    }
+
+    private async Task RefreshAngleForSelectedAudioAsync()
+    {
+        var info = _info;
+        if (info is null || info.AngleCount <= 1)
+            return;
+
+        string source = GetActiveSourcePath();
+        if (string.IsNullOrWhiteSpace(source))
+            return;
+
+        var selectedAudio = AudioComboBox.SelectedItem as DvdAudioTrack;
+        string? langCode = selectedAudio?.Language;
+        string langLabel = DvdVideoConverter.GetLanguageName(langCode);
+
+        var cts = new CancellationTokenSource();
+        var prev = _angleCts;
+        _angleCts = cts;
+        prev?.Cancel();
+
+        try
+        {
+            var resolution = await Task.Run(
+                () => DvdNavigationWalker.ResolveAngleForLanguage(source, info.TitleNumber, langCode, info.AngleCount, cts.Token),
+                cts.Token);
+            if (cts.IsCancellationRequested || !ReferenceEquals(_angleCts, cts) || !ReferenceEquals(_info, info))
+                return;
+
+            _autoResolvedAngle = resolution.AngleNumber;
+            _autoAngleResolvedByVm = resolution.ResolvedByVm;
+            PopulateAngleChoices(resolution.TotalAngles, resolution.AngleNumber, langLabel, resolution.ResolvedByVm, preserveManualSelection: true);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+            if (ReferenceEquals(_angleCts, cts) && ReferenceEquals(_info, info))
+            {
+                _autoResolvedAngle = 1;
+                _autoAngleResolvedByVm = false;
+                PopulateAngleChoices(info.AngleCount, 1, langLabel, resolvedByVm: false, preserveManualSelection: true);
+            }
+        }
+    }
+
+    private void PopulateAngleChoices(int totalAngles, int autoAngle, string? languageLabel, bool resolvedByVm, bool preserveManualSelection)
+    {
+        int prevSelected = preserveManualSelection && AngleComboBox.SelectedItem is DvdAngleChoice c ? c.AngleNumber : 0;
+
+        string langSuffix = !string.IsNullOrWhiteSpace(languageLabel) ? $" ({languageLabel})" : string.Empty;
+        var choices = new List<DvdAngleChoice>
+        {
+            new(0, $"Auto — Angle {autoAngle}{langSuffix}")
+        };
+        for (int a = 1; a <= totalAngles; a++)
+        {
+            choices.Add(new DvdAngleChoice(a, $"Angle {a}"));
+        }
+
+        _updatingAngleUi = true;
+        try
+        {
+            AngleComboBox.ItemsSource = choices;
+            AngleComboBox.DisplayMemberPath = nameof(DvdAngleChoice.DisplayName);
+            AngleComboBox.SelectedItem = choices.FirstOrDefault(x => x.AngleNumber == prevSelected) ?? choices[0];
+        }
+        finally
+        {
+            _updatingAngleUi = false;
+        }
+
+        UpdateAngleInfoText();
+    }
+
+    private void UpdateAngleInfoText()
+    {
+        var info = _info;
+        if (info is null || info.AngleCount <= 1)
+        {
+            AngleInfoText.Text = string.Empty;
+            return;
+        }
+
+        var selectedAudio = AudioComboBox.SelectedItem as DvdAudioTrack;
+        string langName = DvdVideoConverter.GetLanguageName(selectedAudio?.Language);
+        int chosen = (AngleComboBox.SelectedItem as DvdAngleChoice)?.AngleNumber ?? 0;
+
+        if (chosen > 0)
+        {
+            AngleInfoText.Text = $"Manual override: Angle {chosen} of {info.AngleCount} will be used (Auto for {langName} is Angle {_autoResolvedAngle}).";
+        }
+        else if (_autoAngleResolvedByVm)
+        {
+            AngleInfoText.Text = $"Multi-angle DVD ({info.AngleCount} angles): Angle {_autoResolvedAngle} selected automatically for {langName} audio (via disc VM).";
+        }
+        else
+        {
+            AngleInfoText.Text = $"Multi-angle DVD ({info.AngleCount} angles): Angle {_autoResolvedAngle} selected for {langName} audio (default).";
+        }
+    }
+
+    private int GetSelectedAngleNumber()
+    {
+        if (_info is not { AngleCount: > 1 })
+            return 0;
+
+        int chosen = (AngleComboBox.SelectedItem as DvdAngleChoice)?.AngleNumber ?? 0;
+        return chosen > 0 ? chosen : _autoResolvedAngle;
     }
 
     private void ResetInfo()
@@ -429,6 +575,9 @@ public sealed partial class DvdToMp4Page : Page
     {
         AudioComboBox.ItemsSource = null;
         SubtitleComboBox.ItemsSource = null;
+        AnglePanel.Visibility = Visibility.Collapsed;
+        AngleComboBox.ItemsSource = null;
+        AngleInfoText.Text = string.Empty;
     }
 
     private void UpdateDefaultDestination()
@@ -568,6 +717,7 @@ public sealed partial class DvdToMp4Page : Page
         var options = new DvdMp4Options
         {
             TitleNumber = GetSelectedTitleNumber(),
+            AngleNumber = GetSelectedAngleNumber(),
             AudioOrdinal = selectedAudio?.Ordinal ?? 0,
             SubtitleOrdinal = selectedSubtitle?.Ordinal,
             Crf = crf,
@@ -739,6 +889,7 @@ public sealed partial class DvdToMp4Page : Page
         BrowseDestButton.IsEnabled = !busy;
         AudioComboBox.IsEnabled = !busy;
         SubtitleComboBox.IsEnabled = !busy;
+        AngleComboBox.IsEnabled = !busy;
         QualityComboBox.IsEnabled = !busy;
         EncoderComboBox.IsEnabled = !busy;
         StereoDownmixCheckBox.IsEnabled = !busy;

@@ -113,6 +113,21 @@ public static class DvdNavInterop
     public static extern int dvdnav_get_number_of_angles(IntPtr self, int title, out int angles);
 
     [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int dvdnav_angle_change(IntPtr self, int angle);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int dvdnav_get_angle_info(IntPtr self, out int current_angle, out int number_of_angles);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int dvdnav_menu_language_select(IntPtr self, [MarshalAs(UnmanagedType.LPUTF8Str)] string code);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int dvdnav_audio_language_select(IntPtr self, [MarshalAs(UnmanagedType.LPUTF8Str)] string code);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int dvdnav_spu_language_select(IntPtr self, [MarshalAs(UnmanagedType.LPUTF8Str)] string code);
+
+    [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int dvdnav_title_play(IntPtr self, int title);
 
     [DllImport(DvdNavDllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

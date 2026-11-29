@@ -150,7 +150,8 @@
                             HorizontalAlignment="Stretch"
                             Header="Audio track"
                             PlaceholderText="Detecting..."
-                            DisplayMemberPath="DisplayName" />
+                            DisplayMemberPath="DisplayName"
+                            SelectionChanged="AudioComboBox_SelectionChanged" />
                         <ComboBox
                             x:Name="SubtitleComboBox"
                             Grid.Column="1"
@@ -226,6 +227,29 @@
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Text="Checking ffmpeg..." />
+                    </Grid>
+
+                    <!-- Multi-Angle DVD Selector (visible only when title has > 1 angle) -->
+                    <Grid x:Name="AnglePanel" ColumnSpacing="14" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="260" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox
+                            x:Name="AngleComboBox"
+                            Grid.Column="0"
+                            HorizontalAlignment="Stretch"
+                            Header="Video angle"
+                            DisplayMemberPath="DisplayName"
+                            SelectionChanged="AngleComboBox_SelectionChanged" />
+                        <TextBlock
+                            x:Name="AngleInfoText"
+                            Grid.Column="1"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,0,8"
+                            TextWrapping="Wrap"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </Grid>
                 </StackPanel>
             </Border>

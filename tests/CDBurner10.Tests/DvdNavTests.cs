@@ -154,6 +154,41 @@ public sealed class DvdNavTests
         Assert.Equal(7, best.TitleNumber);
     }
 
+    [Theory]
+    [InlineData("eng", "en")]
+    [InlineData("ces", "cs")]
+    [InlineData("cze", "cs")]
+    [InlineData("de-DE", "de")]
+    [InlineData("fre", "fr")]
+    [InlineData("en", "en")]
+    [InlineData("und", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void NormalizeIso639TwoLetter_MapsLanguageTagsForLibdvdnav(string? input, string? expected)
+    {
+        Assert.Equal(expected, DvdNavigationWalker.NormalizeIso639TwoLetter(input));
+    }
+
+    [Fact]
+    public void BuildFfmpegArguments_IncludesAngleOnlyWhenMultiAngleOrExplicit()
+    {
+        var singleAngleInfo = new DvdVideoInfo(
+            TimeSpan.FromMinutes(90), 720, 576,
+            [new DvdAudioTrack(1, 0, "ac3", 2, "eng", null)],
+            [])
+        { AngleCount = 1 };
+
+        var defaultArgs = DvdVideoConverter.BuildFfmpegArguments(
+            "E:", @"C:\out.mp4", singleAngleInfo, new DvdMp4Options { Encoder = DvdVideoEncoder.Software }, "libx264");
+        Assert.DoesNotContain("-angle", defaultArgs);
+
+        var multiAngleInfo = singleAngleInfo with { AngleCount = 3 };
+        var angleArgs = DvdVideoConverter.BuildFfmpegArguments(
+            "E:", @"C:\out.mp4", multiAngleInfo, new DvdMp4Options { Encoder = DvdVideoEncoder.Software, AngleNumber = 2 }, "libx264");
+        Assert.Contains("-angle", angleArgs);
+        Assert.Equal("2", angleArgs[angleArgs.IndexOf("-angle") + 1]);
+    }
+
     [Fact]
     public void BuildFfmpegArguments_AppliesDisableTrimAndPreWalkedStreamFlags()
     {

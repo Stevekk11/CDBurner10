@@ -6,7 +6,14 @@ namespace CDBurner10.Core.Burning;
 public sealed record DvdTitleInfo(
     int TitleNumber,
     int Parts,
-    TimeSpan Duration);
+    TimeSpan Duration,
+    int Angles = 1);
+
+public sealed record DvdAngleResolution(
+    int AngleNumber,
+    int TotalAngles,
+    string? LanguageCode,
+    bool ResolvedByVm);
 
 public sealed record VmTitleCandidate(
     int TitleNumber,
@@ -54,6 +61,17 @@ public sealed class DvdWalkOptions
     /// on 99-title decoy discs when targetTitle &lt;= 0. Disabled by default.
     /// </summary>
     public bool EnableMenuVmTitleProbe { get; init; } = false;
+
+    /// <summary>
+    /// Target DVD angle (0 = auto/VM default, 1..9 = explicit angle).
+    /// </summary>
+    public int TargetAngle { get; init; } = 0;
+
+    /// <summary>
+    /// Optional preferred ISO-639 language code (e.g. "eng", "en", "ces", "cs") passed to libdvdnav's
+    /// menu/audio/SPU language SPRMs before playback starts so localized angles select automatically.
+    /// </summary>
+    public string? PreferredLanguage { get; init; }
 }
 
 public sealed record DvdWalkResult(
@@ -175,13 +193,24 @@ public static class DvdNavigationWalker
                     : SelectMainTitle(titles);
             }
 
+            ApplyPreferredLanguage(dvd, opts.PreferredLanguage);
+
             if (DvdNavInterop.dvdnav_title_play(dvd, selected.TitleNumber) != DvdNavInterop.DVDNAV_STATUS_OK)
                 ThrowNavError(dvd, $"Failed to start DVD title {selected.TitleNumber}");
 
+            if (opts.TargetAngle > 0 && selected.Angles > 1)
+            {
+                int clampedAngle = Math.Clamp(opts.TargetAngle, 1, selected.Angles);
+                DvdNavInterop.dvdnav_angle_change(dvd, clampedAngle);
+            }
+
+            string angleNote = opts.TargetAngle > 0 && selected.Angles > 1
+                ? $", Angle {Math.Clamp(opts.TargetAngle, 1, selected.Angles)}/{selected.Angles}"
+                : string.Empty;
             progress?.Report(new BurnProgress(
                 BurnPhase.Grabbing,
                 0,
-                Message: $"Reading DVD title {selected.TitleNumber} ({selected.Parts} chapter(s)) via libdvdnav..."));
+                Message: $"Reading DVD title {selected.TitleNumber} ({selected.Parts} chapter(s){angleNote}) via libdvdnav..."));
 
             var blockBuffer = new byte[BlockSize];
             var zeroBlock = opts.ZeroFillSkippedBlocks ? new byte[BlockSize] : null;
@@ -911,10 +940,139 @@ public static class DvdNavigationWalker
                     DvdNavInterop.CrtFree(timesPtr);
             }
 
-            result.Add(new DvdTitleInfo(title, parts, duration));
+            int angles = 1;
+            if (DvdNavInterop.dvdnav_get_number_of_angles(dvd, title, out int a) == DvdNavInterop.DVDNAV_STATUS_OK && a > 0)
+                angles = a;
+
+            result.Add(new DvdTitleInfo(title, parts, duration, angles));
         }
 
         return result;
+    }
+
+    private static readonly Dictionary<string, string> Iso639ThreeToTwo = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["eng"] = "en", ["ces"] = "cs", ["cze"] = "cs", ["deu"] = "de", ["ger"] = "de",
+        ["fra"] = "fr", ["fre"] = "fr", ["spa"] = "es", ["ita"] = "it", ["pol"] = "pl",
+        ["slk"] = "sk", ["slo"] = "sk", ["jpn"] = "ja", ["rus"] = "ru", ["por"] = "pt",
+        ["nld"] = "nl", ["dut"] = "nl", ["zho"] = "zh", ["chi"] = "zh", ["kor"] = "ko",
+        ["hun"] = "hu", ["swe"] = "sv", ["nor"] = "no", ["dan"] = "da", ["fin"] = "fi",
+        ["tur"] = "tr", ["ara"] = "ar", ["ukr"] = "uk", ["ell"] = "el", ["gre"] = "el",
+        ["heb"] = "he", ["ron"] = "ro", ["rum"] = "ro", ["hrv"] = "hr", ["srp"] = "sr",
+        ["bul"] = "bg", ["tha"] = "th", ["vie"] = "vi", ["hin"] = "hi", ["ind"] = "id"
+    };
+
+    /// <summary>
+    /// Converts a 2-letter, 3-letter ISO-639, or BCP-47 locale tag (e.g. "eng", "ces", "de-DE")
+    /// into the lowercase 2-letter ISO-639-1 code expected by libdvdnav (e.g. "en", "cs", "de").
+    /// </summary>
+    public static string? NormalizeIso639TwoLetter(string? languageCode)
+    {
+        if (string.IsNullOrWhiteSpace(languageCode))
+            return null;
+
+        string s = languageCode.Trim();
+        int sep = s.IndexOfAny(['-', '_']);
+        if (sep > 0)
+            s = s[..sep];
+
+        if (s.Equals("und", StringComparison.OrdinalIgnoreCase) ||
+            s.Equals("unknown", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (s.Length == 2 && char.IsAsciiLetter(s[0]) && char.IsAsciiLetter(s[1]))
+            return s.ToLowerInvariant();
+
+        if (s.Length == 3 && Iso639ThreeToTwo.TryGetValue(s, out string? mapped))
+            return mapped;
+
+        return null;
+    }
+
+    private static void ApplyPreferredLanguage(IntPtr dvd, string? languageCode)
+    {
+        string? twoLetter = NormalizeIso639TwoLetter(languageCode);
+        if (string.IsNullOrEmpty(twoLetter))
+            return;
+
+        DvdNavInterop.dvdnav_menu_language_select(dvd, twoLetter);
+        DvdNavInterop.dvdnav_audio_language_select(dvd, twoLetter);
+        DvdNavInterop.dvdnav_spu_language_select(dvd, twoLetter);
+    }
+
+    /// <summary>
+    /// Resolves which DVD angle the disc's VM selects for <paramref name="languageCode"/> by
+    /// setting libdvdnav's menu/audio/SPU language SPRMs, starting <paramref name="titleNumber"/>
+    /// so its PGC pre-commands execute, and reading SPRM 3 via dvdnav_get_angle_info.
+    /// Falls back to Angle 1 if the disc does not switch angles automatically.
+    /// </summary>
+    public static DvdAngleResolution ResolveAngleForLanguage(
+        string driveOrPath,
+        int titleNumber,
+        string? languageCode,
+        int angleCount = 0,
+        CancellationToken ct = default)
+    {
+        string? lang2 = NormalizeIso639TwoLetter(languageCode);
+        if (!IsAvailable || titleNumber <= 0 || (angleCount > 0 && angleCount <= 1))
+            return new DvdAngleResolution(1, Math.Max(1, angleCount), lang2, ResolvedByVm: false);
+
+        IntPtr dvd = IntPtr.Zero;
+        try
+        {
+            dvd = OpenConfiguredHandle(driveOrPath);
+            int totalAngles = angleCount;
+            if (totalAngles <= 0 &&
+                DvdNavInterop.dvdnav_get_number_of_angles(dvd, titleNumber, out int queried) == DvdNavInterop.DVDNAV_STATUS_OK &&
+                queried > 0)
+            {
+                totalAngles = queried;
+            }
+
+            if (totalAngles <= 1)
+                return new DvdAngleResolution(1, 1, lang2, ResolvedByVm: false);
+
+            ApplyPreferredLanguage(dvd, lang2);
+
+            if (DvdNavInterop.dvdnav_title_play(dvd, titleNumber) != DvdNavInterop.DVDNAV_STATUS_OK)
+                return new DvdAngleResolution(1, totalAngles, lang2, ResolvedByVm: false);
+
+            var buf = new byte[BlockSize];
+            var sw = Stopwatch.StartNew();
+            for (int step = 0; step < 64 && sw.ElapsedMilliseconds < 600; step++)
+            {
+                if (ct.IsCancellationRequested)
+                    break;
+
+                int status = DvdNavInterop.dvdnav_get_next_block(dvd, buf, out int evt, out _);
+                if (status != DvdNavInterop.DVDNAV_STATUS_OK)
+                    break;
+
+                if (evt == DvdNavInterop.DVDNAV_STILL_FRAME)
+                    DvdNavInterop.dvdnav_still_skip(dvd);
+                else if (evt == DvdNavInterop.DVDNAV_WAIT)
+                    DvdNavInterop.dvdnav_wait_skip(dvd);
+                else if (evt == DvdNavInterop.DVDNAV_BLOCK_OK || evt == DvdNavInterop.DVDNAV_NAV_PACKET)
+                    break;
+            }
+
+            if (DvdNavInterop.dvdnav_get_angle_info(dvd, out int vmAngle, out int vmCount) == DvdNavInterop.DVDNAV_STATUS_OK &&
+                vmCount > 1 && vmAngle >= 1 && vmAngle <= vmCount)
+            {
+                return new DvdAngleResolution(vmAngle, vmCount, lang2, ResolvedByVm: true);
+            }
+
+            return new DvdAngleResolution(1, totalAngles, lang2, ResolvedByVm: false);
+        }
+        catch
+        {
+            return new DvdAngleResolution(1, Math.Max(1, angleCount), lang2, ResolvedByVm: false);
+        }
+        finally
+        {
+            if (dvd != IntPtr.Zero)
+                DvdNavInterop.dvdnav_close(dvd);
+        }
     }
 
     private static void ReportPosition(

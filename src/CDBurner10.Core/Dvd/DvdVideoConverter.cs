@@ -41,6 +41,9 @@ public sealed record DvdVideoInfo(
     /// <summary>Total number of titles detected on the disc (0 if unknown).</summary>
     public int TotalTitles { get; init; }
 
+    /// <summary>Number of video angles available for the resolved title (1 = standard single-angle).</summary>
+    public int AngleCount { get; init; } = 1;
+
     /// <summary>True when ffmpeg's dvdvideo demuxer needed -trim 0 (padding cells in PGC).</summary>
     public bool DisableTrim { get; init; }
 
@@ -82,6 +85,9 @@ public sealed record DvdMp4Options
 {
     /// <summary>DVD title number (0 = auto-select longest title, 1..99 = specific title).</summary>
     public int TitleNumber { get; init; }
+
+    /// <summary>DVD video angle (0 = auto/default Angle 1, 1..9 = explicit angle).</summary>
+    public int AngleNumber { get; init; }
 
     /// <summary>Zero-based audio track ordinal (0 = first track).</summary>
     public int AudioOrdinal { get; init; }
@@ -561,13 +567,15 @@ public static class DvdVideoConverter
         }
 
         int totalTitles = navTitles?.Count ?? 0;
+        int resolvedAngleCount = navTitles?.FirstOrDefault(t => t.TitleNumber == (resolvedTitle > 0 ? resolvedTitle : 1))?.Angles ?? 1;
         var result = await RunFfprobeDvdAsync(ffprobe, normalized, resolvedTitle, disableTrim: false, ct);
         if (result.ExitCode == 0)
         {
             return ParseProbeJson(result.StdOut) with
             {
                 TitleNumber = resolvedTitle > 0 ? resolvedTitle : 1,
-                TotalTitles = totalTitles
+                TotalTitles = totalTitles,
+                AngleCount = Math.Max(1, resolvedAngleCount)
             };
         }
 
@@ -581,6 +589,7 @@ public static class DvdVideoConverter
                 {
                     TitleNumber = resolvedTitle > 0 ? resolvedTitle : 1,
                     TotalTitles = totalTitles,
+                    AngleCount = Math.Max(1, resolvedAngleCount),
                     DisableTrim = true
                 };
             }
@@ -604,6 +613,7 @@ public static class DvdVideoConverter
             {
                 TitleNumber = selected.TitleNumber,
                 TotalTitles = totalTitles,
+                AngleCount = Math.Max(1, selected.Angles),
                 UseNavigatedWalker = true
             };
         }
@@ -836,6 +846,11 @@ public static class DvdVideoConverter
                     args.Add("-title");
                     args.Add(Math.Clamp(effectiveTitle, 1, 99).ToString(CultureInfo.InvariantCulture));
                 }
+                if (options.AngleNumber > 1 || (options.AngleNumber >= 1 && info.AngleCount > 1))
+                {
+                    args.Add("-angle");
+                    args.Add(Math.Clamp(options.AngleNumber, 1, 9).ToString(CultureInfo.InvariantCulture));
+                }
             }
 
             args.AddRange(new[] { "-i", normalizedSource });
@@ -1045,11 +1060,16 @@ public static class DvdVideoConverter
                 });
 
                 int walkTitle = options.TitleNumber > 0 ? options.TitleNumber : info.TitleNumber;
+                string? selectedAudioLang = options.AudioOrdinal >= 0 && options.AudioOrdinal < info.AudioTracks.Count
+                    ? info.AudioTracks[options.AudioOrdinal].Language
+                    : null;
                 var walkOpts = new DvdWalkOptions
                 {
                     IgnoreBadBlocks = true,
                     NumberOfReadRetries = 2,
-                    EnableAdaptiveSkip = true
+                    EnableAdaptiveSkip = true,
+                    TargetAngle = options.AngleNumber,
+                    PreferredLanguage = selectedAudioLang
                 };
                 await Task.Run(() =>
                         DvdNavigationWalker.WalkTitleToFile(normalizedSource, tempWalkedMpg, walkTitle, walkProgress,
