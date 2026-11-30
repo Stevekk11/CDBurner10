@@ -179,6 +179,8 @@ public sealed partial class CopyDiscPage : Page
         string protection = info.IsCssProtected ? " • CSS protected" : string.Empty;
         if (_sourceIsDvdVideo && DvdNavigationWalker.IsXProject99TitleProtected(probe.titles))
             protection += " • X-Project 99-title protection";
+        else if (_sourceIsDvdVideo && DvdNavigationWalker.HasMultipleSameDurationFeatureTitles(probe.titles))
+            protection += " • Multiple language editions";
         string dvdBadge = _sourceIsDvdVideo
             ? (probe.titles.Count > 0 ? $" • DVD-Video ({probe.titles.Count} title(s))" : " • DVD-Video")
             : _sourceIsUnfinalizedDvd
@@ -224,13 +226,18 @@ public sealed partial class CopyDiscPage : Page
                     : $"Auto — Main Feature (Title {mainTitle.TitleNumber})")
                 : "Auto (Main Feature)")
         };
+        var sameLengthEditions = DvdNavigationWalker.HasMultipleSameDurationFeatureTitles(titles)
+            ? DvdNavigationWalker.GetSameDurationFeatureTitles(titles).Select(x => x.TitleNumber).ToHashSet()
+            : [];
         foreach (var t in titles)
         {
             string tag = mainTitle is not null && t.TitleNumber == mainTitle.TitleNumber
                 ? " ★"
-                : DvdNavigationWalker.IsLikelyDecoyTitle(t)
-                    ? " [suspected decoy]"
-                    : string.Empty;
+                : sameLengthEditions.Contains(t.TitleNumber)
+                    ? " [edition]"
+                    : DvdNavigationWalker.IsLikelyDecoyTitle(t)
+                        ? " [suspected decoy]"
+                        : string.Empty;
             titleChoices.Add(new DvdTitleChoice(
                 t.TitleNumber,
                 $"Title {t.TitleNumber} — {FormatHelper.FormatDuration(t.Duration)} ({t.Parts} ch){tag}"));

@@ -47,6 +47,9 @@ public sealed record DvdVideoInfo(
     /// <summary>True when the disc exhibits Disney X-Project 99-title structural protection.</summary>
     public bool IsXProjectProtected { get; init; }
 
+    /// <summary>Feature title numbers sharing the longest duration on multi-edition / multi-language discs.</summary>
+    public IReadOnlyList<int> AlternateEditionTitles { get; init; } = [];
+
     /// <summary>True when ffmpeg's dvdvideo demuxer needed -trim 0 (padding cells in PGC).</summary>
     public bool DisableTrim { get; init; }
 
@@ -484,7 +487,7 @@ public static class DvdVideoConverter
                ext.Equals(".m2p", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static async Task<DvdVideoInfo> ProbeAsync(string source, int titleNumber, CancellationToken ct = default, bool enableMenuVmProbe = false)
+    public static async Task<DvdVideoInfo> ProbeAsync(string source, int titleNumber, CancellationToken ct = default, bool enableMenuVmProbe = false, string? preferredLanguage = null)
     {
         if (string.IsNullOrWhiteSpace(source))
             throw new InvalidOperationException(
@@ -555,7 +558,7 @@ public static class DvdVideoConverter
                     {
                         using var vmTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                         vmTimeoutCts.CancelAfter(TimeSpan.FromMilliseconds(11000));
-                        var vmTask = Task.Run(() => DvdNavigationWalker.ProbeMainTitleViaMenuVm(normalized, navTitles, ct: vmTimeoutCts.Token), CancellationToken.None);
+                        var vmTask = Task.Run(() => DvdNavigationWalker.ProbeMainTitleViaMenuVm(normalized, navTitles, ct: vmTimeoutCts.Token, preferredLanguage: preferredLanguage), CancellationToken.None);
                         var completed = await Task.WhenAny(vmTask, Task.Delay(11000, ct));
                         if (completed == vmTask)
                         {
@@ -579,6 +582,9 @@ public static class DvdVideoConverter
         int totalTitles = navTitles?.Count ?? 0;
         int resolvedAngleCount = navTitles?.FirstOrDefault(t => t.TitleNumber == (resolvedTitle > 0 ? resolvedTitle : 1))?.Angles ?? 1;
         bool isXProject = DvdNavigationWalker.IsXProject99TitleProtected(navTitles);
+        IReadOnlyList<int> editionTitles = DvdNavigationWalker.HasMultipleSameDurationFeatureTitles(navTitles)
+            ? DvdNavigationWalker.GetSameDurationFeatureTitles(navTitles).Select(t => t.TitleNumber).ToArray()
+            : [];
         var result = await RunFfprobeDvdAsync(ffprobe, normalized, resolvedTitle, disableTrim: false, ct);
         if (result.ExitCode == 0)
         {
@@ -587,7 +593,8 @@ public static class DvdVideoConverter
                 TitleNumber = resolvedTitle > 0 ? resolvedTitle : 1,
                 TotalTitles = totalTitles,
                 AngleCount = Math.Max(1, resolvedAngleCount),
-                IsXProjectProtected = isXProject
+                IsXProjectProtected = isXProject,
+                AlternateEditionTitles = editionTitles
             };
         }
 
@@ -603,6 +610,7 @@ public static class DvdVideoConverter
                     TotalTitles = totalTitles,
                     AngleCount = Math.Max(1, resolvedAngleCount),
                     IsXProjectProtected = isXProject,
+                    AlternateEditionTitles = editionTitles,
                     DisableTrim = true
                 };
             }
@@ -628,6 +636,7 @@ public static class DvdVideoConverter
                 TotalTitles = totalTitles,
                 AngleCount = Math.Max(1, selected.Angles),
                 IsXProjectProtected = isXProject,
+                AlternateEditionTitles = editionTitles,
                 UseNavigatedWalker = true
             };
         }

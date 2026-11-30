@@ -219,6 +219,10 @@ public sealed partial class DvdToMp4Page : Page
             {
                 DriveStatusText.Text = $"{baseDriveStatus} • X-Project 99-title protection";
             }
+            else if (probed is { AlternateEditionTitles.Count: > 1 } && IsOpticalMode)
+            {
+                DriveStatusText.Text = $"{baseDriveStatus} • Multiple editions (Titles {string.Join(", ", probed.AlternateEditionTitles)})";
+            }
             if (probed is { IsUnfinalizedRaw: true } && IsOpticalMode)
             {
                 long firstSec = probed.UnfinalizedScan?.FirstMpegSector ?? 0;
@@ -387,9 +391,12 @@ public sealed partial class DvdToMp4Page : Page
                             : $"Main title (Title {info.TitleNumber})";
             string durPrefix = info.IsUnfinalizedRaw ? "~" : string.Empty;
             string angleBadge = info.AngleCount > 1 ? $" • {info.AngleCount} angles" : string.Empty;
+            string editionsBadge = titleNumber == 0 && info.AlternateEditionTitles.Count > 1
+                ? $" • Editions: {string.Join(", ", info.AlternateEditionTitles)}"
+                : string.Empty;
             DvdInfoText.Text =
                 $"{titleLabel}: {durPrefix}{FormatHelper.FormatDuration(info.Duration)} • {info.Width}×{info.Height} • " +
-                $"{info.AudioTracks.Count} audio track(s) • {info.SubtitleTracks.Count} subtitle track(s){angleBadge}";
+                $"{info.AudioTracks.Count} audio track(s) • {info.SubtitleTracks.Count} subtitle track(s){angleBadge}{editionsBadge}";
             if (StatusInfoBar.Title == "Cannot Read DVD")
                 StatusInfoBar.IsOpen = false;
             return info;

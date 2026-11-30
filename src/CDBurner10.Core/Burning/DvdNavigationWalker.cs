@@ -198,7 +198,7 @@ public static class DvdNavigationWalker
             else
             {
                 int? vmTitle = opts.EnableMenuVmTitleProbe
-                    ? ProbeMainTitleViaMenuVm(driveOrPath, titles, ct: ct)
+                    ? ProbeMainTitleViaMenuVm(driveOrPath, titles, ct: ct, preferredLanguage: opts.PreferredLanguage)
                     : null;
                 selected = vmTitle.HasValue
                     ? titles.FirstOrDefault(t => t.TitleNumber == vmTitle.Value) ?? SelectMainTitle(titles)
@@ -548,6 +548,33 @@ public static class DvdNavigationWalker
         return (titles.Count == 99 && featureLengthCount >= 2) || featureLengthCount >= 5;
     }
 
+    /// <summary>
+    /// Returns all non-decoy feature-length titles (&gt;= 20 min) whose duration matches the longest
+    /// playable title within 2 seconds (common on multi-language / multi-edition seamless-branching DVDs).
+    /// </summary>
+    public static IReadOnlyList<DvdTitleInfo> GetSameDurationFeatureTitles(IReadOnlyList<DvdTitleInfo>? titles)
+    {
+        if (titles is null || titles.Count < 2)
+            return [];
+
+        var playable = FilterPlayableTitles(titles);
+        TimeSpan maxDur = playable.Count > 0 ? playable.Max(t => t.Duration) : TimeSpan.Zero;
+        if (maxDur < TimeSpan.FromMinutes(20))
+            return [];
+
+        return playable
+            .Where(t => Math.Abs((maxDur - t.Duration).TotalSeconds) <= 2.0)
+            .OrderBy(t => t.TitleNumber)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Returns true on non-99-title discs that contain multiple identical-length feature editions
+    /// (e.g. localized Disney/Pixar VTS playlists selected by the disc's language menu).
+    /// </summary>
+    public static bool HasMultipleSameDurationFeatureTitles(IReadOnlyList<DvdTitleInfo>? titles) =>
+        !IsXProject99TitleProtected(titles) && GetSameDurationFeatureTitles(titles).Count >= 2;
+
     public static DvdTitleInfo SelectMainTitle(IReadOnlyList<DvdTitleInfo> titles)
     {
         if (titles.Count == 0)
@@ -637,7 +664,8 @@ public static class DvdNavigationWalker
         IReadOnlyList<DvdTitleInfo>? knownTitles = null,
         int maxSteps = 2000,
         int maxMenuHops = 10,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? preferredLanguage = null)
     {
         if (!IsAvailable)
             return null;
@@ -646,6 +674,11 @@ public static class DvdNavigationWalker
         try
         {
             dvd = OpenConfiguredHandle(driveOrPath);
+            string? effectiveLang = NormalizeIso639TwoLetter(preferredLanguage)
+                ?? NormalizeIso639TwoLetter(System.Globalization.CultureInfo.CurrentCulture.Name)
+                ?? NormalizeIso639TwoLetter(System.Globalization.CultureInfo.CurrentUICulture.Name);
+            ApplyPreferredLanguage(dvd, effectiveLang);
+
             var titles = knownTitles is { Count: > 0 } ? knownTitles : EnumerateTitlesInternal(dvd);
             if (titles.Count == 0)
                 return null;
@@ -674,6 +707,7 @@ public static class DvdNavigationWalker
                         break;
                     if (DvdNavInterop.dvdnav_reset(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
                         break;
+                    ApplyPreferredLanguage(dvd, effectiveLang);
                 }
 
                 int? forcedFirstMenuButton = branch == 0 ? null : branch;
@@ -701,41 +735,49 @@ public static class DvdNavigationWalker
                     bool inMenu = menuDomain != 0;
                     bool inTitle = DvdNavInterop.dvdnav_is_domain_vts(dvd) != 0;
 
-                    if (inTitle &&
-                        DvdNavInterop.dvdnav_current_title_info(dvd, out int curTitle, out _) == DvdNavInterop.DVDNAV_STATUS_OK &&
-                        byNumber.TryGetValue(curTitle, out var info))
+                    if (inTitle)
                     {
-                        if (!verifiedDurationCache.TryGetValue(curTitle, out TimeSpan verifiedDuration))
+                        int titleInfoStatus = DvdNavInterop.dvdnav_current_title_info(dvd, out int curTitle, out _);
+                        if (titleInfoStatus == DvdNavInterop.DVDNAV_STATUS_OK && byNumber.TryGetValue(curTitle, out var info))
                         {
-                            verifiedDuration = GetPlayableCellDurationForTitle(dvd, curTitle, info.Duration);
-                            verifiedDurationCache[curTitle] = verifiedDuration;
-                        }
-                        var verifiedInfo = info with { Duration = verifiedDuration };
+                            uint playableBlocks = 0;
+                            DvdNavInterop.dvdnav_get_position(dvd, out _, out playableBlocks);
 
-                        uint playableBlocks = 0;
-                        DvdNavInterop.dvdnav_get_position(dvd, out _, out playableBlocks);
+                            bool hasValidBlocks = playableBlocks == 0 ||
+                                                  playableBlocks >= 2048 ||
+                                                  info.Duration < TimeSpan.FromMinutes(20);
 
-                        bool hasValidBlocks = playableBlocks == 0 ||
-                                              playableBlocks >= 2048 ||
-                                              verifiedDuration < TimeSpan.FromMinutes(20);
-
-                        if (hasValidBlocks && IsFeatureTitleCandidate(verifiedInfo, titles))
-                        {
-                            var cand = new VmTitleCandidate(curTitle, info.Parts, verifiedDuration, playableBlocks);
-                            if (!discoveredCandidates.TryGetValue(curTitle, out var existing) ||
-                                cand.PlayableCellDuration > existing.PlayableCellDuration)
+                            if (hasValidBlocks && IsFeatureTitleCandidate(info, titles))
                             {
-                                discoveredCandidates[curTitle] = cand;
-                            }
+                                // Only verify playable cell duration on candidate feature titles, using an
+                                // isolated handle so dvdnav_describe_title_chapters never mutates the active VM state.
+                                if (!verifiedDurationCache.TryGetValue(curTitle, out TimeSpan verifiedDuration))
+                                {
+                                    verifiedDuration = GetPlayableCellDurationIsolated(driveOrPath, curTitle, info.Duration);
+                                    verifiedDurationCache[curTitle] = verifiedDuration;
+                                }
+                                var verifiedInfo = info with { Duration = verifiedDuration };
 
-                            // Found a verified feature title — stop immediately to avoid extra seeks.
-                            return curTitle;
+                                if (IsFeatureTitleCandidate(verifiedInfo, titles))
+                                {
+                                    var cand = new VmTitleCandidate(curTitle, info.Parts, verifiedDuration, playableBlocks);
+                                    if (!discoveredCandidates.TryGetValue(curTitle, out var existing) ||
+                                        cand.PlayableCellDuration > existing.PlayableCellDuration)
+                                    {
+                                        discoveredCandidates[curTitle] = cand;
+                                    }
+
+                                    // Found a verified feature title — stop immediately to avoid extra seeks.
+                                    return curTitle;
+                                }
+                            }
                         }
 
-                        // Short intro / FBI warning / trailer before the main menu: skip immediately to next program.
+                        // Short intro / FBI warning / trailer OR unindexed VTS transition PGC (curTitle == 0)
+                        // before the main menu: skip immediately to next program.
                         if (evt == DvdNavInterop.DVDNAV_BLOCK_OK)
                         {
-                            if (++shortTitleSkipCount > 20)
+                            if (++shortTitleSkipCount > 30)
                                 break;
                             if (DvdNavInterop.dvdnav_next_pg_search(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
                                 break;
@@ -819,6 +861,25 @@ public static class DvdNavigationWalker
         {
             if (dvd != IntPtr.Zero)
                 DvdNavInterop.dvdnav_close(dvd);
+        }
+    }
+
+    private static TimeSpan GetPlayableCellDurationIsolated(string driveOrPath, int titleNumber, TimeSpan fallbackDuration)
+    {
+        IntPtr isolatedDvd = IntPtr.Zero;
+        try
+        {
+            isolatedDvd = OpenConfiguredHandle(driveOrPath);
+            return GetPlayableCellDurationForTitle(isolatedDvd, titleNumber, fallbackDuration);
+        }
+        catch
+        {
+            return fallbackDuration;
+        }
+        finally
+        {
+            if (isolatedDvd != IntPtr.Zero)
+                DvdNavInterop.dvdnav_close(isolatedDvd);
         }
     }
 

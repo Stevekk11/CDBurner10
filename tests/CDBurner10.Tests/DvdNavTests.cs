@@ -309,4 +309,29 @@ public sealed class DvdNavTests
         Assert.False(UnfinalizedDvdReader.IsMpeg2PackSector([0x00, 0x00, 0x00, 0x00, 0x00, 0x00]));
         Assert.False(UnfinalizedDvdReader.IsMpeg2PackSector([0x00, 0x00, 0x01]));
     }
+
+    [Fact]
+    public void HasMultipleSameDurationFeatureTitles_DetectsLocalizedMultiEditionDiscs()
+    {
+        var toyStoryLayout = new[]
+        {
+            new DvdTitleInfo(1, 35, TimeSpan.FromMinutes(96), 2, 3_079_093),
+            new DvdTitleInfo(2, 35, TimeSpan.FromMinutes(96), 2, 3_080_301),
+            new DvdTitleInfo(3, 35, TimeSpan.FromMinutes(96), 2, 3_082_272),
+            new DvdTitleInfo(5, 1, TimeSpan.FromMinutes(3.5), 1, 87_023),
+            new DvdTitleInfo(16, 35, TimeSpan.FromMinutes(96), 2, 3_084_141),
+        };
+
+        Assert.False(DvdNavigationWalker.IsXProject99TitleProtected(toyStoryLayout));
+        Assert.True(DvdNavigationWalker.HasMultipleSameDurationFeatureTitles(toyStoryLayout));
+        var editions = DvdNavigationWalker.GetSameDurationFeatureTitles(toyStoryLayout);
+        Assert.Equal([1, 2, 3, 16], editions.Select(t => t.TitleNumber).ToArray());
+
+        var singleFeature = new[]
+        {
+            new DvdTitleInfo(1, 20, TimeSpan.FromMinutes(100), 1, 2_500_000),
+            new DvdTitleInfo(2, 1, TimeSpan.FromMinutes(3), 1, 80_000),
+        };
+        Assert.False(DvdNavigationWalker.HasMultipleSameDurationFeatureTitles(singleFeature));
+    }
 }
