@@ -228,7 +228,19 @@ public sealed class AudioBurner
                     using var pcmSlice = new PcmSliceStream(fs, dataOffset, dataLength);
                     using var comStream = new ManagedComStream(pcmSlice, leaveOpen: true);
 
-                    tao.AddAudioTrack(comStream);
+                    try
+                    {
+                        tao.AddAudioTrack(comStream);
+                    }
+                    catch (COMException ex) when (_isCancelled || ct.IsCancellationRequested)
+                    {
+                        throw new OperationCanceledException("Audio burn was cancelled.", ex, ct);
+                    }
+
+                    if (_isCancelled || ct.IsCancellationRequested)
+                    {
+                        throw new OperationCanceledException(ct);
+                    }
                 }
 
                 progress?.Report(new BurnProgress(BurnPhase.ClosingSession, 99, 100, Message: "Closing audio session..."));

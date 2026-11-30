@@ -64,6 +64,7 @@ public sealed partial class VideoFromFilePanel : UserControl
 
     private readonly ObservableCollection<SourceVideoItem> _sources = [];
     private readonly DvdFromFileAuthorer _authorer = new();
+    private readonly BurnCancelCoordinator _cancelGuard = new();
 
     private bool _bluRay;
     private bool _isBusy;
@@ -513,7 +514,8 @@ public sealed partial class VideoFromFilePanel : UserControl
         var options = BuildAuthoringOptions(drive);
         await ExecuteOperationAsync(
             $"Authoring and burning Video DVD to {drive.DisplayName}...",
-            (progress, ct) => _authorer.BurnAsync(options, progress, ct));
+            (progress, ct) => _authorer.BurnAsync(options, progress, ct),
+            targetDrive: drive);
     }
 
     private async void SaveIso_Click(object sender, RoutedEventArgs e)
@@ -536,12 +538,14 @@ public sealed partial class VideoFromFilePanel : UserControl
         var options = BuildAuthoringOptions(null);
         await ExecuteOperationAsync(
             $"Authoring Video DVD ISO to {Path.GetFileName(isoPath)}...",
-            (progress, ct) => _authorer.SaveIsoAsync(options, isoPath, progress, ct));
+            (progress, ct) => _authorer.SaveIsoAsync(options, isoPath, progress, ct),
+            targetDrive: null);
     }
 
     private async Task ExecuteOperationAsync(
         string startMessage,
-        Func<IProgress<BurnProgress>, CancellationToken, Task> work)
+        Func<IProgress<BurnProgress>, CancellationToken, Task> work,
+        DriveModel? targetDrive)
     {
         _isBusy = true;
         SetBusyUi(true);
@@ -563,10 +567,22 @@ public sealed partial class VideoFromFilePanel : UserControl
         _cts = new CancellationTokenSource();
         string lastLoggedMsg = string.Empty;
 
+        _cancelGuard.BeginSession(
+            targetDrive,
+            isTestBurn: targetDrive is null,
+            CancelButton,
+            () => XamlRoot,
+            () =>
+            {
+                _cts?.Cancel();
+                _authorer.Cancel();
+            });
+
         using var op = AppServices.Current.Operations.Begin(Loc.T("Video DVD"), startMessage);
 
         var progress = new Progress<BurnProgress>(p =>
         {
+            _cancelGuard.ReportProgress(p);
             ProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
             ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{p.Phase} ({p.Percent}%)" : p.Message;
             var remText = p.TimeRemaining > TimeSpan.Zero ? $" • Remaining: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
@@ -605,6 +621,7 @@ public sealed partial class VideoFromFilePanel : UserControl
         }
         finally
         {
+            _cancelGuard.EndSession();
             _cts?.Dispose();
             _cts = null;
             _isBusy = false;
@@ -612,11 +629,9 @@ public sealed partial class VideoFromFilePanel : UserControl
         }
     }
 
-    private void CancelButton_Click(object sender, RoutedEventArgs e)
+    private async void CancelButton_Click(object sender, RoutedEventArgs e)
     {
-        _cts?.Cancel();
-        _authorer.Cancel();
-        CancelButton.IsEnabled = false;
+        await _cancelGuard.RequestCancelAsync();
     }
 
     private void SetBusyUi(bool busy)

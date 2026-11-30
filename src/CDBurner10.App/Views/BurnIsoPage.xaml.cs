@@ -13,6 +13,7 @@ namespace CDBurner10.App.Views;
 public sealed partial class BurnIsoPage : Page
 {
     private readonly ImageBurner _burner = new();
+    private readonly BurnCancelCoordinator _cancelGuard = new();
     private CancellationTokenSource? _cts;
     private bool _isBusy;
     private string? _navigatedPath;
@@ -201,12 +202,24 @@ public sealed partial class BurnIsoPage : Page
         _cts = new CancellationTokenSource();
         string lastLogged = string.Empty;
 
+        _cancelGuard.BeginSession(
+            drive,
+            options.TestBurn,
+            CancelButton,
+            () => XamlRoot,
+            () =>
+            {
+                _cts?.Cancel();
+                _burner.Cancel();
+            });
+
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Burn ISO Image"),
             $"Burning '{isoName}' to {drive.DisplayName}...");
 
         var progress = new Progress<BurnProgress>(p =>
         {
+            _cancelGuard.ReportProgress(p);
             BurnProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
             ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{p.Phase} ({p.Percent}%)" : p.Message;
             var rem = p.TimeRemaining > TimeSpan.Zero ? $" • Remaining: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
@@ -246,6 +259,7 @@ public sealed partial class BurnIsoPage : Page
         }
         finally
         {
+            _cancelGuard.EndSession();
             _cts?.Dispose();
             _cts = null;
             _isBusy = false;
@@ -253,11 +267,9 @@ public sealed partial class BurnIsoPage : Page
         }
     }
 
-    private void CancelButton_Click(object sender, RoutedEventArgs e)
+    private async void CancelButton_Click(object sender, RoutedEventArgs e)
     {
-        _cts?.Cancel();
-        _burner.Cancel();
-        CancelButton.IsEnabled = false;
+        await _cancelGuard.RequestCancelAsync();
     }
 
     private void SetBusyUi(bool busy)

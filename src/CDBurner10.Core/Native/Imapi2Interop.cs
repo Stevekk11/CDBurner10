@@ -120,6 +120,32 @@ internal static class Imapi2Interop
         return new ConnectionPointSubscription(cp, cookie);
     }
 
+    /// <summary>
+    /// Invokes <see cref="IDiscFormat2Data.Write"/> and translates IMAPI2 user-abort
+    /// <see cref="COMException"/>s into <see cref="OperationCanceledException"/> when cancelled.
+    /// </summary>
+    public static void WriteWithCancellation(
+        IDiscFormat2Data format,
+        IStream imageStream,
+        Func<bool> isCancelled,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            format.Write(imageStream);
+        }
+        catch (COMException ex) when (isCancelled() || ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("Disc write was cancelled.", ex, ct);
+        }
+
+        if (isCancelled() || ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ct);
+        }
+    }
+
     public static void CopyIStreamToFile(IStream source, string outputPath, long totalBytes, Action<int>? onPercent, CancellationToken ct)
     {
         var dir = Path.GetDirectoryName(outputPath);

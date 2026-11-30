@@ -2,13 +2,15 @@
     x:Class="CDBurner10.App.Views.Dialogs.BurnDataDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CDBurner10.App.Controls"
     Title="Burn Data Disc"
     PrimaryButtonText="Burn Disc"
     CloseButtonText="Close"
     DefaultButton="Primary"
     PrimaryButtonClick="ContentDialog_PrimaryButtonClick"
     Closing="ContentDialog_Closing">
-    <ScrollViewer MaxHeight="560" MinWidth="500">
+    <Grid>
+        <ScrollViewer MaxHeight="560" MinWidth="500">
         <StackPanel Spacing="14" Padding="0,4,12,4">
             <InfoBar x:Name="StatusInfoBar" IsOpen="False" IsClosable="False" />
 
@@ -134,4 +136,6 @@
             </StackPanel>
         </StackPanel>
     </ScrollViewer>
+        <controls:BurnCancelConfirmOverlay x:Name="CancelConfirmOverlay" />
+    </Grid>
 </ContentDialog>

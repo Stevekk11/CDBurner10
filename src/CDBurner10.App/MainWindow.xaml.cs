@@ -355,6 +355,9 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_AppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
+        if (BurnCancelCoordinator.TryInterceptWindowClose(args))
+            return;
+
         if (!_allowClose && AppServices.Current.Settings.Current.ExitToNotify)
         {
             args.Cancel = true;

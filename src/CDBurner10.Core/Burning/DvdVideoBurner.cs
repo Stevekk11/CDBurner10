@@ -170,7 +170,10 @@ public sealed class DvdVideoBurner
             }
 
             long startLba = format.NextWritableAddress;
+            progress?.Report(new BurnProgress(BurnPhase.Preparing, 0, Message: "Preparing DVD-Video image..."));
+            ct.ThrowIfCancellationRequested();
             fsi = BuildDvdVideoImage(options, recorder, openedStreams);
+            ct.ThrowIfCancellationRequested();
             result = fsi.CreateResultImage();
             imageStream = result.ImageStream;
             long totalBytes = (long)result.TotalBlocks * result.BlockSize;
@@ -207,7 +210,7 @@ public sealed class DvdVideoBurner
             _activeFormat = format;
             using (Imapi2Interop.AdviseEventSink(format, typeof(DDiscFormat2DataEvents).GUID, sink))
             {
-                format.Write(imageStream);
+                Imapi2Interop.WriteWithCancellation(format, imageStream, () => _isCancelled, ct);
             }
 
             if (options.VerifyData && !_isCancelled && !string.IsNullOrWhiteSpace(options.Drive.Letter))

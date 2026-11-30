@@ -15,6 +15,7 @@ public sealed partial class CopyDiscPage : Page
 {
     private readonly DiscGrabber _grabber = new();
     private readonly ImageBurner _imageBurner = new();
+    private readonly BurnCancelCoordinator _cancelGuard = new();
     private CancellationTokenSource? _cts;
     private bool _isBusy;
     private int _sourceScanVersion;
@@ -490,6 +491,7 @@ public sealed partial class CopyDiscPage : Page
 
         var progress = new Progress<BurnProgress>(p =>
         {
+            _cancelGuard.ReportProgress(p);
             CopyProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
             ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{p.Phase} ({p.Percent}%)" : p.Message;
             var rem = p.TimeRemaining > TimeSpan.Zero ? $" • Remaining: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
@@ -667,6 +669,17 @@ public sealed partial class CopyDiscPage : Page
                     EjectAfterBurn = EjectCheckBox.IsChecked == true,
                     Copies = Math.Max(1, (int)CopiesBox.Value)
                 };
+                _cancelGuard.BeginSession(
+                    targetDrive,
+                    burnOpts.TestBurn,
+                    CancelButton,
+                    () => XamlRoot,
+                    () =>
+                    {
+                        _cts?.Cancel();
+                        _grabber.Cancel();
+                        _imageBurner.Cancel();
+                    });
                 await _imageBurner.BurnAsync(burnOpts, progress, _cts.Token);
                 AppendLog($"Disc copy completed in {FormatHelper.FormatDuration(sw.Elapsed)}.");
 
@@ -699,6 +712,7 @@ public sealed partial class CopyDiscPage : Page
         }
         finally
         {
+            _cancelGuard.EndSession();
             if (!string.IsNullOrEmpty(tempIso))
                 PathHelper.TryDeleteFile(tempIso);
             _cts?.Dispose();
@@ -714,8 +728,14 @@ public sealed partial class CopyDiscPage : Page
             AppServices.Current.NavigateTo("mp4", _lastGrabbedVideoFile);
     }
 
-    private void CancelButton_Click(object sender, RoutedEventArgs e)
+    private async void CancelButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_cancelGuard.IsBurning)
+        {
+            await _cancelGuard.RequestCancelAsync();
+            return;
+        }
+
         _cts?.Cancel();
         _grabber.Cancel();
         _imageBurner.Cancel();

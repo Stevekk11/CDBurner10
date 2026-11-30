@@ -134,9 +134,10 @@ public sealed class ImageBurner
             });
 
             _activeFormat = format;
+            progress?.Report(new BurnProgress(BurnPhase.Preparing, 0, Message: "Preparing image burn..."));
             using (Imapi2Interop.AdviseEventSink(format, typeof(DDiscFormat2DataEvents).GUID, sink))
             {
-                format.Write(imageStream);
+                Imapi2Interop.WriteWithCancellation(format, imageStream, () => _isCancelled, ct);
             }
 
             if (options.VerifyData && !_isCancelled && !string.IsNullOrWhiteSpace(options.Drive.Letter))

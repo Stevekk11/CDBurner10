@@ -12,6 +12,7 @@ namespace CDBurner10.App.Views.Dialogs;
 public sealed partial class BurnDataDialog : ContentDialog
 {
     private readonly DataCompilation _compilation;
+    private readonly BurnCancelCoordinator _cancelGuard = new();
     private CancellationTokenSource? _cts;
     private bool _isBurning;
 
@@ -148,12 +149,26 @@ public sealed partial class BurnDataDialog : ContentDialog
         _cts = new CancellationTokenSource();
         string lastLogged = string.Empty;
 
+        _cancelGuard.BeginSession(
+            drive,
+            options.TestBurn,
+            CancelBurnButton,
+            () => XamlRoot,
+            () =>
+            {
+                _cts?.Cancel();
+                burner.Cancel();
+            },
+            customConfirmAsync: (title, msg, dismissCt) => CancelConfirmOverlay.ShowConfirmAsync(title, msg, dismissCt),
+            registerForWindowClose: false);
+
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Burn Data Disc"),
             $"Burning '{burner.VolumeName}' ({burner.FileCount} file(s)) to {drive.DisplayName}...");
 
         var progress = new Progress<BurnProgress>(p =>
         {
+            _cancelGuard.ReportProgress(p);
             WriteProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
             WritePercentText.Text = $"Write Progress: {p.Percent}%";
             BufferProgressBar.Value = Math.Clamp(p.BufferPercent, 0, 100);
@@ -205,6 +220,7 @@ public sealed partial class BurnDataDialog : ContentDialog
         }
         finally
         {
+            _cancelGuard.EndSession();
             _cts?.Dispose();
             _cts = null;
             _isBurning = false;
@@ -213,11 +229,9 @@ public sealed partial class BurnDataDialog : ContentDialog
         }
     }
 
-    private void CancelBurnButton_Click(object sender, RoutedEventArgs e)
+    private async void CancelBurnButton_Click(object sender, RoutedEventArgs e)
     {
-        _cts?.Cancel();
-        _compilation.DataBurner.Cancel();
-        CancelBurnButton.IsEnabled = false;
+        await _cancelGuard.RequestCancelAsync();
     }
 
     private void ContentDialog_Closing(ContentDialog sender, ContentDialogClosingEventArgs args)
@@ -225,6 +239,7 @@ public sealed partial class BurnDataDialog : ContentDialog
         if (_isBurning)
         {
             args.Cancel = true;
+            _ = _cancelGuard.RequestCancelAsync();
         }
     }
 }

@@ -437,7 +437,10 @@ public sealed class GenericDataBurner
             }
 
             long startLba = format.NextWritableAddress;
+            progress?.Report(new BurnProgress(BurnPhase.Preparing, 0, Message: "Preparing file system image..."));
+            ct.ThrowIfCancellationRequested();
             fsi = BuildFileSystemImage(label, recorder, format, openedStreams);
+            ct.ThrowIfCancellationRequested();
             result = fsi.CreateResultImage();
             imageStream = result.ImageStream;
             long totalImageBytes = (long)result.TotalBlocks * result.BlockSize;
@@ -484,7 +487,7 @@ public sealed class GenericDataBurner
             _activeFormat = format;
             using (Imapi2Interop.AdviseEventSink(format, typeof(DDiscFormat2DataEvents).GUID, sink))
             {
-                format.Write(imageStream);
+                Imapi2Interop.WriteWithCancellation(format, imageStream, () => _isCancelled, ct);
             }
 
             if (options.VerifyData && !_isCancelled && !string.IsNullOrWhiteSpace(options.Drive.Letter))
