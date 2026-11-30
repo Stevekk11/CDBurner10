@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Version = "10.7.2.0",
     [switch]$SkipPublish
 )
@@ -13,6 +13,39 @@ $iconPath = Join-Path $repoRoot "src\CDBurner10.App\Assets\app.ico"
 $licensePath = Join-Path $PSScriptRoot "License.rtf"
 $shortVer = ($Version -split '\.')[0..2] -join '.'
 $msiPath = Join-Path $outDir "CDBurner10-$shortVer-win-x64.msi"
+
+# Sync version across Directory.Build.props, manifests, About dialog, and localized strings
+$propsPath = Join-Path $repoRoot "Directory.Build.props"
+if (Test-Path $propsPath) {
+    $props = Get-Content -Raw $propsPath
+    $props = [regex]::Replace($props, '<(Version|AssemblyVersion|FileVersion)>[^<]+</\1>', "<`$1>$Version</`$1>")
+    Set-Content -Path $propsPath -Value $props -NoNewline -Encoding UTF8
+}
+
+foreach ($relManifest in @("src\CDBurner10.App\app.manifest", "src\CDBurner10.Cli\app.manifest")) {
+    $manifestPath = Join-Path $repoRoot $relManifest
+    if (Test-Path $manifestPath) {
+        $manifest = Get-Content -Raw $manifestPath
+        $manifest = [regex]::Replace($manifest, '(<assemblyIdentity\b[^>]*\bversion=")[^"]+(")', "`${1}$Version`${2}")
+        Set-Content -Path $manifestPath -Value $manifest -NoNewline -Encoding UTF8
+    }
+}
+
+$aboutPath = Join-Path $repoRoot "src\CDBurner10.App\Views\Dialogs\AboutDialog.xaml"
+if (Test-Path $aboutPath) {
+    $about = Get-Content -Raw $aboutPath
+    $about = [regex]::Replace($about, 'Version\s+[0-9]+\.[0-9]+\.[0-9]+', "Version $shortVer")
+    Set-Content -Path $aboutPath -Value $about -NoNewline -Encoding UTF8
+}
+
+$stringsDir = Join-Path $repoRoot "src\CDBurner10.App\Strings"
+if (Test-Path $stringsDir) {
+    Get-ChildItem (Join-Path $stringsDir "*.json") | ForEach-Object {
+        $json = Get-Content -Raw $_.FullName
+        $json = [regex]::Replace($json, '(Version|Verze|Versión|Wersja|Verzia)\s+[0-9]+\.[0-9]+\.[0-9]+', "`$1 $shortVer")
+        Set-Content -Path $_.FullName -Value $json -NoNewline -Encoding UTF8
+    }
+}
 
 $dotnet = "C:\Users\Monika\.dotnet\dotnet.exe"
 if (-not (Test-Path $dotnet)) { $dotnet = "dotnet" }
