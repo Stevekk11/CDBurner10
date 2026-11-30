@@ -112,11 +112,13 @@ public sealed partial class CopyDiscPage : Page
         if (drive is null)
         {
             _sourceDiscInfo = DiscInfoModel.Empty;
+            TitleProbeProgressBar.Visibility = Visibility.Collapsed;
             SourceDiscStatusText.Text = "No optical drive selected.";
             UpdateDvdAndTargetUi([]);
             return;
         }
 
+        TitleProbeProgressBar.Visibility = Visibility.Visible;
         SourceDiscStatusText.Text = "Checking inserted disc...";
         var info = await drive.RefreshDiscInfoAsync();
         if (scanVersion != _sourceScanVersion) return;
@@ -126,12 +128,19 @@ public sealed partial class CopyDiscPage : Page
 
         if (!info.HasDisc)
         {
+            TitleProbeProgressBar.Visibility = Visibility.Collapsed;
             SourceDiscStatusText.Text = "No disc inserted in source drive.";
             if (StatusInfoBar.Title == "Unfinalized DVD Detected")
                 StatusInfoBar.IsOpen = false;
             UpdateDvdAndTargetUi([]);
             return;
         }
+
+        var statusProgress = new Progress<string>(msg =>
+        {
+            if (scanVersion == _sourceScanVersion)
+                SourceDiscStatusText.Text = msg;
+        });
 
         bool useMenuVmProbe = AppServices.Current.Settings.Current.DvdMenuProbeTitleDetection;
         var probe = await Task.Run(() =>
@@ -145,9 +154,13 @@ public sealed partial class CopyDiscPage : Page
             {
                 try
                 {
+                    ((IProgress<string>)statusProgress).Report("Scanning DVD IFO title table...");
                     titles = DvdNavigationWalker.EnumerateTitles(drive.Letter);
                     if (useMenuVmProbe && titles.Count > 0)
-                        vmVerifiedTitle = DvdNavigationWalker.ProbeMainTitleViaMenuVm(drive.Letter, titles);
+                        vmVerifiedTitle = DvdNavigationWalker.ProbeMainTitleViaMenuVm(
+                            drive.Letter,
+                            titles,
+                            statusProgress: statusProgress);
                 }
                 catch
                 {
@@ -158,6 +171,7 @@ public sealed partial class CopyDiscPage : Page
             {
                 try
                 {
+                    ((IProgress<string>)statusProgress).Report("Scanning disc for raw MPEG-2 video...");
                     UnfinalizedDvdReader.TryScanDrive(drive.Letter, out unfinalized);
                 }
                 catch
@@ -170,6 +184,7 @@ public sealed partial class CopyDiscPage : Page
         });
 
         if (scanVersion != _sourceScanVersion) return;
+        TitleProbeProgressBar.Visibility = Visibility.Collapsed;
 
         _sourceIsDvdVideo = probe.isDvdVideo;
         _sourceIsUnfinalizedDvd = probe.unfinalized is not null;

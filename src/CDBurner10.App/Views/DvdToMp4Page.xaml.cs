@@ -194,12 +194,18 @@ public sealed partial class DvdToMp4Page : Page
         }
 
         DriveStatusText.Text = "Checking inserted disc...";
+        TitleProbeProgressBar.Visibility = Visibility.Visible;
         var info = await drive.RefreshDiscInfoAsync();
-        if (!IsOpticalMode) return;
+        if (!IsOpticalMode)
+        {
+            TitleProbeProgressBar.Visibility = Visibility.Collapsed;
+            return;
+        }
         PopulateReadSpeeds(drive, info.HasDisc ? info.DiscType : OpticalDiscType.DvdRom);
 
         if (!info.HasDisc)
         {
+            TitleProbeProgressBar.Visibility = Visibility.Collapsed;
             DriveStatusText.Text = "No disc inserted in drive. Insert a DVD-Video disc and click Refresh.";
             ResetInfo();
             return;
@@ -236,6 +242,10 @@ public sealed partial class DvdToMp4Page : Page
             {
                 StatusInfoBar.IsOpen = false;
             }
+        }
+        else
+        {
+            TitleProbeProgressBar.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -370,11 +380,22 @@ public sealed partial class DvdToMp4Page : Page
         try
         {
             int titleNumber = GetSelectedTitleNumber();
+            TitleProbeProgressBar.Visibility = Visibility.Visible;
             DvdInfoText.Text = titleNumber > 0
                 ? $"Reading DVD-Video title {titleNumber}..."
                 : "Reading DVD-Video structure...";
+            var statusProgress = new Progress<string>(msg =>
+            {
+                if (!cts.IsCancellationRequested && ReferenceEquals(_probeCts, cts))
+                    DvdInfoText.Text = msg;
+            });
             bool useMenuVmProbe = AppServices.Current.Settings.Current.DvdMenuProbeTitleDetection;
-            var info = await DvdVideoConverter.ProbeAsync(source, titleNumber, cts.Token, useMenuVmProbe);
+            var info = await DvdVideoConverter.ProbeAsync(
+                source,
+                titleNumber,
+                cts.Token,
+                useMenuVmProbe,
+                statusProgress: statusProgress);
             if (cts.IsCancellationRequested || !ReferenceEquals(_probeCts, cts)) return null;
 
             _info = info;
@@ -419,7 +440,10 @@ public sealed partial class DvdToMp4Page : Page
         finally
         {
             if (ReferenceEquals(_probeCts, cts))
+            {
                 _probeCts = null;
+                TitleProbeProgressBar.Visibility = Visibility.Collapsed;
+            }
         }
     }
 

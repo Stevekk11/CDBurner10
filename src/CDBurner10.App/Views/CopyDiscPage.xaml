@@ -54,6 +54,11 @@
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Text="No drive selected." />
+                    <ProgressBar
+                        x:Name="TitleProbeProgressBar"
+                        IsIndeterminate="True"
+                        Visibility="Collapsed"
+                        Margin="0,2,0,0" />
                 </StackPanel>
             </Border>
 

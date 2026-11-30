@@ -487,7 +487,13 @@ public static class DvdVideoConverter
                ext.Equals(".m2p", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static async Task<DvdVideoInfo> ProbeAsync(string source, int titleNumber, CancellationToken ct = default, bool enableMenuVmProbe = false, string? preferredLanguage = null)
+    public static async Task<DvdVideoInfo> ProbeAsync(
+        string source,
+        int titleNumber,
+        CancellationToken ct = default,
+        bool enableMenuVmProbe = false,
+        string? preferredLanguage = null,
+        IProgress<string>? statusProgress = null)
     {
         if (string.IsNullOrWhiteSpace(source))
             throw new InvalidOperationException(
@@ -550,6 +556,7 @@ public static class DvdVideoConverter
         {
             try
             {
+                statusProgress?.Report("Scanning DVD IFO title table...");
                 navTitles = await Task.Run(() => DvdNavigationWalker.EnumerateTitles(normalized), ct);
                 if (navTitles.Count > 0 && resolvedTitle <= 0)
                 {
@@ -558,7 +565,7 @@ public static class DvdVideoConverter
                     {
                         using var vmTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                         vmTimeoutCts.CancelAfter(TimeSpan.FromMilliseconds(11000));
-                        var vmTask = Task.Run(() => DvdNavigationWalker.ProbeMainTitleViaMenuVm(normalized, navTitles, ct: vmTimeoutCts.Token, preferredLanguage: preferredLanguage), CancellationToken.None);
+                        var vmTask = Task.Run(() => DvdNavigationWalker.ProbeMainTitleViaMenuVm(normalized, navTitles, ct: vmTimeoutCts.Token, preferredLanguage: preferredLanguage, statusProgress: statusProgress), CancellationToken.None);
                         var completed = await Task.WhenAny(vmTask, Task.Delay(11000, ct));
                         if (completed == vmTask)
                         {
@@ -585,6 +592,9 @@ public static class DvdVideoConverter
         IReadOnlyList<int> editionTitles = DvdNavigationWalker.HasMultipleSameDurationFeatureTitles(navTitles)
             ? DvdNavigationWalker.GetSameDurationFeatureTitles(navTitles).Select(t => t.TitleNumber).ToArray()
             : [];
+        statusProgress?.Report(resolvedTitle > 0
+            ? $"Inspecting Title {resolvedTitle} streams..."
+            : "Inspecting DVD streams...");
         var result = await RunFfprobeDvdAsync(ffprobe, normalized, resolvedTitle, disableTrim: false, ct);
         if (result.ExitCode == 0)
         {

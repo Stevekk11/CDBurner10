@@ -665,7 +665,8 @@ public static class DvdNavigationWalker
         int maxSteps = 2000,
         int maxMenuHops = 10,
         CancellationToken ct = default,
-        string? preferredLanguage = null)
+        string? preferredLanguage = null,
+        IProgress<string>? statusProgress = null)
     {
         if (!IsAvailable)
             return null;
@@ -673,6 +674,7 @@ public static class DvdNavigationWalker
         IntPtr dvd = IntPtr.Zero;
         try
         {
+            statusProgress?.Report("Navigating DVD menus to detect main title...");
             dvd = OpenConfiguredHandle(driveOrPath);
             string? effectiveLang = NormalizeIso639TwoLetter(preferredLanguage)
                 ?? NormalizeIso639TwoLetter(System.Globalization.CultureInfo.CurrentCulture.Name)
@@ -705,6 +707,7 @@ public static class DvdNavigationWalker
                 {
                     if (discoveredCandidates.Count > 0 || globalVisitedFirstMenuButtons.Count == 0)
                         break;
+                    statusProgress?.Report($"Testing menu button {branch + 1}...");
                     if (DvdNavInterop.dvdnav_reset(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
                         break;
                     ApplyPreferredLanguage(dvd, effectiveLang);
@@ -779,6 +782,8 @@ public static class DvdNavigationWalker
                         {
                             if (++shortTitleSkipCount > 30)
                                 break;
+                            if (titleInfoStatus == DvdNavInterop.DVDNAV_STATUS_OK && curTitle > 0)
+                                statusProgress?.Report($"Navigating DVD menus (skipping pre-menu Title {curTitle})...");
                             if (DvdNavInterop.dvdnav_next_pg_search(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
                                 break;
                         }
