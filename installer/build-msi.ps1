@@ -14,36 +14,45 @@ $licensePath = Join-Path $PSScriptRoot "License.rtf"
 $shortVer = ($Version -split '\.')[0..2] -join '.'
 $msiPath = Join-Path $outDir "CDBurner10-$shortVer-win-x64.msi"
 
-# Sync version across Directory.Build.props, manifests, About dialog, and localized strings
+# Sync version across Directory.Build.props, manifests, About dialog, SettingsPage, and localized strings (UTF-8 safe)
+$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+
 $propsPath = Join-Path $repoRoot "Directory.Build.props"
 if (Test-Path $propsPath) {
-    $props = Get-Content -Raw $propsPath
+    $props = [System.IO.File]::ReadAllText($propsPath, $utf8NoBom)
     $props = [regex]::Replace($props, '<(Version|AssemblyVersion|FileVersion)>[^<]+</\1>', "<`$1>$Version</`$1>")
-    Set-Content -Path $propsPath -Value $props -NoNewline -Encoding UTF8
+    [System.IO.File]::WriteAllText($propsPath, $props, $utf8NoBom)
 }
 
 foreach ($relManifest in @("src\CDBurner10.App\app.manifest", "src\CDBurner10.Cli\app.manifest")) {
     $manifestPath = Join-Path $repoRoot $relManifest
     if (Test-Path $manifestPath) {
-        $manifest = Get-Content -Raw $manifestPath
+        $manifest = [System.IO.File]::ReadAllText($manifestPath, $utf8NoBom)
         $manifest = [regex]::Replace($manifest, '(<assemblyIdentity\b[^>]*\bversion=")[^"]+(")', "`${1}$Version`${2}")
-        Set-Content -Path $manifestPath -Value $manifest -NoNewline -Encoding UTF8
+        [System.IO.File]::WriteAllText($manifestPath, $manifest, $utf8NoBom)
     }
 }
 
 $aboutPath = Join-Path $repoRoot "src\CDBurner10.App\Views\Dialogs\AboutDialog.xaml"
 if (Test-Path $aboutPath) {
-    $about = Get-Content -Raw $aboutPath
-    $about = [regex]::Replace($about, 'Version\s+[0-9]+\.[0-9]+\.[0-9]+', "Version $shortVer")
-    Set-Content -Path $aboutPath -Value $about -NoNewline -Encoding UTF8
+    $about = [System.IO.File]::ReadAllText($aboutPath, $utf8NoBom)
+    $about = [regex]::Replace($about, 'Version\s+[0-9]+\.[0-9]+(\.[0-9]+)?', "Version $shortVer")
+    [System.IO.File]::WriteAllText($aboutPath, $about, $utf8NoBom)
+}
+
+$settingsPath = Join-Path $repoRoot "src\CDBurner10.App\Views\SettingsPage.xaml"
+if (Test-Path $settingsPath) {
+    $settings = [System.IO.File]::ReadAllText($settingsPath, $utf8NoBom)
+    $settings = [regex]::Replace($settings, 'CDBurner10 v[0-9]+\.[0-9]+(\.[0-9]+)?', "CDBurner10 v$shortVer")
+    [System.IO.File]::WriteAllText($settingsPath, $settings, $utf8NoBom)
 }
 
 $stringsDir = Join-Path $repoRoot "src\CDBurner10.App\Strings"
 if (Test-Path $stringsDir) {
     Get-ChildItem (Join-Path $stringsDir "*.json") | ForEach-Object {
-        $json = Get-Content -Raw $_.FullName
-        $json = [regex]::Replace($json, '(Version|Verze|Versión|Wersja|Verzia)\s+[0-9]+\.[0-9]+\.[0-9]+', "`$1 $shortVer")
-        Set-Content -Path $_.FullName -Value $json -NoNewline -Encoding UTF8
+        $json = [System.IO.File]::ReadAllText($_.FullName, $utf8NoBom)
+        $json = [regex]::Replace($json, '(Version|Verze|Versi\u00f3n|Wersja|Verzia)\s+[0-9]+\.[0-9]+(\.[0-9]+)?', "`$1 $shortVer")
+        [System.IO.File]::WriteAllText($_.FullName, $json, $utf8NoBom)
     }
 }
 
