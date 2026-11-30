@@ -56,6 +56,7 @@ public sealed partial class SettingsPage : Page
         RememberLastProjectToggle.IsOn = s.StartLastUsedProjectType;
         AskHowToBurnDataToggle.IsOn = s.DataAskForSettings;
         ExitToTrayToggle.IsOn = s.ExitToNotify;
+        CheckUpdatesToggle.IsOn = s.CheckForUpdates;
         DvdMenuProbeToggle.IsOn = s.DvdMenuProbeTitleDetection;
         UseCustomTempToggle.IsOn = s.UseCustomTempFolder;
         CustomTempFolderBox.Text = s.CustomTempFolder;
@@ -101,6 +102,7 @@ public sealed partial class SettingsPage : Page
         s.StartLastUsedProjectType = RememberLastProjectToggle.IsOn;
         s.DataAskForSettings = AskHowToBurnDataToggle.IsOn;
         s.ExitToNotify = ExitToTrayToggle.IsOn;
+        s.CheckForUpdates = CheckUpdatesToggle.IsOn;
         s.DvdMenuProbeTitleDetection = DvdMenuProbeToggle.IsOn;
         s.UseCustomTempFolder = UseCustomTempToggle.IsOn;
         s.CustomTempFolder = CustomTempFolderBox.Text?.Trim() ?? string.Empty;
@@ -254,6 +256,64 @@ public sealed partial class SettingsPage : Page
         };
         LocalizationService.Current.TranslateTree(dialog);
         await dialog.ShowAsync();
+    }
+
+    private async void CheckUpdatesButton_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesButton.IsEnabled = false;
+        try
+        {
+            var result = await CDBurner10.Core.Utilities.UpdateCheckService.CheckForUpdatesAsync();
+            var activeTheme = (App.MainWindow?.Content as FrameworkElement)?.RequestedTheme ?? ElementTheme.Default;
+
+            if (result is null)
+            {
+                var errDialog = new ContentDialog
+                {
+                    Title = Loc.T("Update Check"),
+                    Content = Loc.T("Could not reach GitHub Releases. Please check your internet connection and try again."),
+                    CloseButtonText = Loc.T("Close"),
+                    XamlRoot = XamlRoot,
+                    RequestedTheme = activeTheme
+                };
+                await errDialog.ShowAsync();
+                return;
+            }
+
+            if (result.IsUpdateAvailable)
+            {
+                var updateDialog = new ContentDialog
+                {
+                    Title = Loc.T("Update Available"),
+                    Content = $"A new version of CDBurner10 is available: v{result.LatestVersion} (installed: v{result.CurrentVersion}).",
+                    PrimaryButtonText = Loc.T("Download"),
+                    CloseButtonText = Loc.T("Later"),
+                    DefaultButton = ContentDialogButton.Primary,
+                    XamlRoot = XamlRoot,
+                    RequestedTheme = activeTheme
+                };
+                if (await updateDialog.ShowAsync() == ContentDialogResult.Primary)
+                {
+                    OpenExternalUrl(result.ReleaseUrl);
+                }
+            }
+            else
+            {
+                var okDialog = new ContentDialog
+                {
+                    Title = Loc.T("Up to Date"),
+                    Content = $"You are running the latest version of CDBurner10 (v{result.CurrentVersion}).",
+                    CloseButtonText = Loc.T("Close"),
+                    XamlRoot = XamlRoot,
+                    RequestedTheme = activeTheme
+                };
+                await okDialog.ShowAsync();
+            }
+        }
+        finally
+        {
+            CheckUpdatesButton.IsEnabled = true;
+        }
     }
 
     internal static void OpenExternalUrl(string url)

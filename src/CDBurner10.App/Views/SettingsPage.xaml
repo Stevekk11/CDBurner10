@@ -92,6 +92,7 @@
                     <ToggleSwitch x:Name="RememberLastProjectToggle" Header="Remember last used project type on startup" Toggled="SettingControl_Changed" />
                     <ToggleSwitch x:Name="AskHowToBurnDataToggle" Header="Ask how to burn data disc before starting" Toggled="SettingControl_Changed" />
                     <ToggleSwitch x:Name="ExitToTrayToggle" Header="Minimize / exit to notification tray" Toggled="SettingControl_Changed" />
+                    <ToggleSwitch x:Name="CheckUpdatesToggle" Header="Check for new versions on startup (GitHub Releases)" Toggled="SettingControl_Changed" />
                     <ToggleSwitch x:Name="DvdMenuProbeToggle" Header="Simulate DVD menu navigation to detect main title (especially on Disney DVDs)" Toggled="SettingControl_Changed" />
 
                     <!-- Custom Temp Folder -->
@@ -270,6 +271,10 @@
                                 <TextBlock Text="GitHub" />
                             </StackPanel>
                         </Button>
+                        <Button
+                            x:Name="CheckUpdatesButton"
+                            Content="Check for Updates"
+                            Click="CheckUpdatesButton_Click" />
                         <Button
                             Content="About CDBurner10..."
                             Click="AboutButton_Click" />

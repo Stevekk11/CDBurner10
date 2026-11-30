@@ -12,6 +12,7 @@ public class AppSettings
     // [General]
     public string AppLanguage { get; set; } = string.Empty;
     public bool ExitToNotify { get; set; } = false;
+    public bool CheckForUpdates { get; set; } = true;
     public bool ShowNotifications { get; set; } = true;
     public bool ShowProgressNotifications { get; set; } = true;
     public int ToolbarDisplayStyle { get; set; } = 2;

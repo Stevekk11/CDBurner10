@@ -229,6 +229,7 @@ public sealed class SettingsService
         // [General]
         settings.AppLanguage = GetStr("General", "AppLanguage", settings.AppLanguage);
         settings.ExitToNotify = GetBool("General", "ExitToNotify", settings.ExitToNotify);
+        settings.CheckForUpdates = GetBool("General", "CheckForUpdates", settings.CheckForUpdates);
         settings.ToolbarDisplayStyle = GetInt("General", "ToolbarDisplayStyle", settings.ToolbarDisplayStyle);
         settings.OnlyUseSingleUnit = GetBool("General", "OnlyUseSingleUnit", settings.OnlyUseSingleUnit);
         settings.StartLastUsedProjectType = GetBool("General", "StartLastUsedProjectType", settings.StartLastUsedProjectType);

@@ -18,6 +18,7 @@ public sealed partial class MainWindow : Window
     private TrayIconService? _trayService;
     private AppWindow? _appWindow;
     private bool _allowClose;
+    private string _pendingUpdateUrl = CDBurner10.Core.Utilities.UpdateCheckService.ReleasesPageUrl;
     private DropBoxWindow? _dropBoxWindow;
     private bool _suppressDriveSelectionChanged;
 
@@ -69,6 +70,7 @@ public sealed partial class MainWindow : Window
         Closed += MainWindow_Closed;
 
         _ = InitializeAndNavigateAsync();
+        _ = CheckForUpdatesOnStartupAsync();
     }
 
     private void ConfigureWindowChrome()
@@ -95,6 +97,29 @@ public sealed partial class MainWindow : Window
         });
 
         AppServices.Current.Operations.AttachWindow(hwnd, DispatcherQueue, _trayService);
+    }
+
+    private async Task CheckForUpdatesOnStartupAsync()
+    {
+        if (!AppServices.Current.Settings.Current.CheckForUpdates)
+            return;
+
+        var result = await CDBurner10.Core.Utilities.UpdateCheckService.CheckForUpdatesAsync();
+        if (result is not { IsUpdateAvailable: true })
+            return;
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _pendingUpdateUrl = result.ReleaseUrl;
+            UpdateInfoBar.Title = $"CDBurner10 v{result.LatestVersion} is available";
+            UpdateInfoBar.Message = $"You are running v{result.CurrentVersion}. Download the latest release from GitHub.";
+            UpdateInfoBar.IsOpen = true;
+        });
+    }
+
+    private void UpdateDownloadButton_Click(object sender, RoutedEventArgs e)
+    {
+        Views.SettingsPage.OpenExternalUrl(_pendingUpdateUrl);
     }
 
     private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
