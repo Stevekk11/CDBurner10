@@ -72,7 +72,7 @@ public sealed class DvdVideoConverterTests
             { "index": 0, "codec_type": "video", "codec_name": "mpeg2video", "width": 720, "height": 576 },
             { "index": 1, "codec_type": "audio", "codec_name": "ac3", "channels": 6, "tags": { "language": "eng" } },
             { "index": 2, "codec_type": "audio", "codec_name": "ac3", "channels": 2, "tags": { "language": "cze" } },
-            { "index": 3, "codec_type": "subtitle", "codec_name": "dvd_subtitle", "tags": { "language": "cze" } }
+            { "index": 3, "id": "0x23", "codec_type": "subtitle", "codec_name": "dvd_subtitle", "tags": { "language": "cze" } }
           ]
         }
         """;
@@ -87,6 +87,7 @@ public sealed class DvdVideoConverterTests
         Assert.Equal("Czech • Stereo AC3", info.AudioTracks[1].DisplayName);
         Assert.Single(info.SubtitleTracks);
         Assert.Equal("Czech (DVD subtitles)", info.SubtitleTracks[0].DisplayName);
+        Assert.Equal(0x23, info.SubtitleTracks[0].StreamId);
     }
 
     [Fact]
@@ -106,7 +107,7 @@ public sealed class DvdVideoConverterTests
     }
 
     [Fact]
-    public void BuildFfmpegArguments_DeinterlacesAndOverlaysSubtitlesSafely()
+    public void BuildFfmpegArguments_BurnsOcrSubtitleWithDeinterlaceAndAspectRatio()
     {
         var info = new DvdVideoInfo(
             TimeSpan.FromMinutes(90),
@@ -124,15 +125,20 @@ public sealed class DvdVideoConverterTests
             Preset = "slow",
             StereoDownmix = false,
             Deinterlace = true,
+            AspectRatio = DvdMp4AspectRatio.Standard4x3,
             MaxDuration = TimeSpan.FromSeconds(30)
         };
 
-        var args = DvdVideoConverter.BuildFfmpegArguments(@"C:\movie.iso", @"C:\movie.mp4", info, options);
+        var args = DvdVideoConverter.BuildFfmpegArguments(
+            @"C:\movie.iso", @"C:\movie.mp4", info, options,
+            subtitleSrtPath: @"C:\temp\subtitles.srt");
 
         Assert.Contains("-title", args);
         Assert.Equal("2", args[args.IndexOf("-title") + 1]);
-        Assert.Contains("-filter_complex", args);
-        Assert.Equal("[0:v]bwdif=0:-1:1[v0];[v0][0:s:0]overlay=eof_action=pass[v]", args[args.IndexOf("-filter_complex") + 1]);
+        Assert.Equal(
+            "bwdif=0:-1:1,subtitles='C\\:/temp/subtitles.srt',setdar=4/3",
+            args[args.IndexOf("-vf") + 1]);
+        Assert.Equal("4:3", args[args.IndexOf("-aspect") + 1]);
         Assert.Equal("384k", args[args.IndexOf("-b:a") + 1]);
         Assert.DoesNotContain("-ac", args);
         Assert.Equal("30", args[args.IndexOf("-t") + 1]);
@@ -161,6 +167,107 @@ public sealed class DvdVideoConverterTests
         Assert.Equal("bwdif=0:-1:1", args[args.IndexOf("-vf") + 1]);
         Assert.Equal("192k", args[args.IndexOf("-b:a") + 1]);
         Assert.Equal("2", args[args.IndexOf("-ac") + 1]);
+    }
+
+    [Fact]
+    public void BuildFfmpegArguments_MapsSelectableOcrSubtitleAsMovText()
+    {
+        var info = new DvdVideoInfo(
+            TimeSpan.FromMinutes(90),
+            720,
+            576,
+            [new DvdAudioTrack(1, 0, "ac3", 2, "eng", null)],
+            [new DvdSubtitleTrack(3, 0, "dvd_subtitle", "eng", 0x24)]);
+        var options = new DvdMp4Options
+        {
+            SubtitleOrdinal = 0,
+            SubtitleOutputMode = DvdMp4SubtitleOutputMode.SelectableTrack
+        };
+
+        var args = DvdVideoConverter.BuildFfmpegArguments(
+            @"C:\movie.mpg", @"C:\movie.mp4", info, options,
+            isPreWalkedMpegStream: true,
+            subtitleSrtPath: @"C:\temp\subtitles.srt");
+
+        Assert.Equal(@"C:\temp\subtitles.srt", args[args.IndexOf("-i", args.IndexOf("-i") + 1) + 1]);
+        Assert.Contains("1:s:0", args);
+        Assert.Equal("mov_text", args[args.IndexOf("-c:s") + 1]);
+        Assert.Equal("language=eng", args[args.IndexOf("-metadata:s:s:0") + 1]);
+    }
+
+    [Fact]
+    public void CreateSrt_UsesRecognizerAndFormatsOrderedTimestampedCues()
+    {
+        using var recognizer = new FakeTextRecognizer(path => path switch
+        {
+            "later.png" => " first line \r\n second line ",
+            "earlier.png" => "earlier cue",
+            _ => string.Empty
+        });
+        var cues = new[]
+        {
+            new VobSubOcrCue(TimeSpan.FromMilliseconds(1234), TimeSpan.FromMilliseconds(3200), "later.png"),
+            new VobSubOcrCue(TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1), "earlier.png")
+        };
+
+        string srt = VobSubOcr.CreateSrt(cues, recognizer);
+
+        Assert.Equal(
+            "1\r\n00:00:00,500 --> 00:00:01,000\r\nearlier cue\r\n\r\n" +
+            "2\r\n00:00:01,234 --> 00:00:03,200\r\nfirst line\nsecond line\r\n\r\n",
+            srt);
+        Assert.Equal(2, recognizer.CallCount);
+    }
+
+    [Fact]
+    public void CreateSrt_ThrowsWhenRecognizerProducesNoUsableCues()
+    {
+        using var recognizer = new FakeTextRecognizer(_ => " \r\n ");
+        var cues = new[]
+        {
+            new VobSubOcrCue(TimeSpan.Zero, TimeSpan.FromSeconds(1), "empty.png")
+        };
+
+        var error = Assert.Throws<InvalidOperationException>(() => VobSubOcr.CreateSrt(cues, recognizer));
+
+        Assert.Contains("did not recognize any usable text", error.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConvertAsync_CleansVobSubWorkspaceOnFailureOrCancellation(bool cancel)
+    {
+        Assert.True(DvdVideoConverter.IsAvailable);
+        using var source = new TempDirectory();
+        string mpegPath = Path.Combine(source.Path, "test.mpg");
+        File.WriteAllText(mpegPath, "not a real program stream");
+        var info = new DvdVideoInfo(
+            TimeSpan.FromSeconds(10),
+            720,
+            576,
+            [],
+            [new DvdSubtitleTrack(2, 0, "dvd_subtitle", "eng", 0x20)])
+        {
+            IsPreWalkedStream = true
+        };
+        var options = new DvdMp4Options { SubtitleOrdinal = 0 };
+        string[] existingWorkspaces = Directory.GetDirectories(
+            Path.GetTempPath(), "cdburner10_vobsub_*");
+        using var cancellation = new CancellationTokenSource();
+        if (cancel)
+            cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<Exception>(() => DvdVideoConverter.ConvertAsync(
+            mpegPath,
+            Path.Combine(source.Path, "output.mp4"),
+            info,
+            options,
+            ct: cancellation.Token));
+
+        string[] remainingWorkspaces = Directory.GetDirectories(
+            Path.GetTempPath(), "cdburner10_vobsub_*");
+        Assert.Empty(remainingWorkspaces.Except(existingWorkspaces, StringComparer.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -235,5 +342,20 @@ public sealed class DvdVideoConverterTests
         var fallbackDvd = CDBurner10.Core.Burning.DriveModel.BuildReadSpeedPresets(0, CDBurner10.Core.Burning.OpticalDiscType.DvdRom);
         Assert.True(fallbackDvd.Count > 1);
         Assert.Equal(0, new DvdMp4Options().ReadSpeedKBps);
+    }
+
+    private sealed class FakeTextRecognizer(Func<string, string> recognize) : IVobSubTextRecognizer
+    {
+        public int CallCount { get; private set; }
+
+        public string Recognize(string imagePath)
+        {
+            CallCount++;
+            return recognize(imagePath);
+        }
+
+        public void Dispose()
+        {
+        }
     }
 }

@@ -468,6 +468,7 @@ public sealed partial class DvdToMp4Page : Page
             _populatingTracks = false;
         }
 
+        UpdateBitmapSubtitleOptionsUi();
         _autoResolvedAngle = 1;
         _autoAngleResolvedByVm = false;
         if (info.AngleCount > 1)
@@ -490,6 +491,26 @@ public sealed partial class DvdToMp4Page : Page
         {
             _ = RefreshAngleForSelectedAudioAsync();
         }
+    }
+
+    private void SubtitleComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_populatingTracks)
+            UpdateBitmapSubtitleOptionsUi();
+    }
+
+    private void UpdateBitmapSubtitleOptionsUi()
+    {
+        var choice = SubtitleComboBox.SelectedItem as DvdSubtitleChoice;
+        var track = choice?.Ordinal is int ordinal &&
+                    ordinal >= 0 &&
+                    ordinal < (_info?.SubtitleTracks.Count ?? 0)
+            ? _info!.SubtitleTracks[ordinal]
+            : null;
+        BitmapSubtitleOptionsPanel.Visibility =
+            track?.Codec.Equals("dvd_subtitle", StringComparison.OrdinalIgnoreCase) == true
+                ? Visibility.Visible
+                : Visibility.Collapsed;
     }
 
     private void AngleComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -772,7 +793,12 @@ public sealed partial class DvdToMp4Page : Page
             Deinterlace = DeinterlaceCheckBox.IsChecked == true,
             Encoder = encoderPref,
             AspectRatio = aspectRatio,
-            ReadSpeedKBps = readSpeed
+            ReadSpeedKBps = readSpeed,
+            SubtitleOutputMode = (SubtitleOutputModeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() == "track"
+                ? DvdMp4SubtitleOutputMode.SelectableTrack
+                : DvdMp4SubtitleOutputMode.BurnIn,
+            TessdataPath = AppServices.Current.Settings.Current.DvdSubtitleTessdataPath,
+            SubtitleOcrLanguage = AppServices.Current.Settings.Current.DvdSubtitleOcrLanguage
         };
 
         string resolvedEncoder = await Task.Run(() => DvdVideoConverter.ResolveVideoEncoder(encoderPref));

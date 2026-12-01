@@ -95,6 +95,37 @@
                     <ToggleSwitch x:Name="CheckUpdatesToggle" Header="Check for new versions on startup (GitHub Releases)" Toggled="SettingControl_Changed" />
                     <ToggleSwitch x:Name="DvdMenuProbeToggle" Header="Simulate DVD menu navigation to detect main title (especially on Disney DVDs)" Toggled="SettingControl_Changed" />
 
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="DVD bitmap subtitle OCR" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock
+                            Text="English OCR data is bundled with CDBurner10. To use another language, install its .traineddata file in a tessdata folder and enter its language code. Tesseract may also require the Microsoft Visual C++ 2026 x64 Redistributable."
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Name="DvdSubtitleTessdataPathBox"
+                                Grid.Column="0"
+                                Header="Custom tessdata folder (optional)"
+                                PlaceholderText="Leave blank to use bundled English data"
+                                TextChanged="SettingText_Changed" />
+                            <Button
+                                Grid.Column="1"
+                                Content="Browse..."
+                                VerticalAlignment="Bottom"
+                                Click="BrowseDvdTessdataFolderButton_Click" />
+                        </Grid>
+                        <TextBox
+                            x:Name="DvdSubtitleOcrLanguageBox"
+                            Header="OCR language code"
+                            PlaceholderText="eng"
+                            TextChanged="SettingText_Changed" />
+                    </StackPanel>
+
                     <!-- Custom Temp Folder -->
                     <StackPanel Spacing="8">
                         <ToggleSwitch x:Name="UseCustomTempToggle" Header="Use custom temporary folder for image &amp; audio caching" Toggled="SettingControl_Changed" />

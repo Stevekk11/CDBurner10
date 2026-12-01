@@ -22,7 +22,8 @@ public sealed record DvdSubtitleTrack(
     int StreamIndex,
     int Ordinal,
     string Codec,
-    string? Language)
+    string? Language,
+    int? StreamId = null)
 {
     public string DisplayName =>
         $"{DvdVideoConverter.GetLanguageName(Language)} (DVD subtitles)";
@@ -87,6 +88,12 @@ public enum DvdMp4AspectRatio
     Standard4x3
 }
 
+public enum DvdMp4SubtitleOutputMode
+{
+    BurnIn,
+    SelectableTrack
+}
+
 public sealed record DvdMp4Options
 {
     /// <summary>DVD title number (0 = auto-select longest title, 1..99 = specific title).</summary>
@@ -98,8 +105,17 @@ public sealed record DvdMp4Options
     /// <summary>Zero-based audio track ordinal (0 = first track).</summary>
     public int AudioOrdinal { get; init; }
 
-    /// <summary>Zero-based subtitle track ordinal to burn in, or null for none.</summary>
+    /// <summary>Zero-based subtitle track ordinal to process, or null for none.</summary>
     public int? SubtitleOrdinal { get; init; }
+
+    /// <summary>Output mode for OCR'd DVD bitmap subtitles.</summary>
+    public DvdMp4SubtitleOutputMode SubtitleOutputMode { get; init; } = DvdMp4SubtitleOutputMode.BurnIn;
+
+    /// <summary>Optional custom directory containing Tesseract .traineddata files.</summary>
+    public string? TessdataPath { get; init; }
+
+    /// <summary>Tesseract language code or combination, for example "eng" or "eng+deu".</summary>
+    public string SubtitleOcrLanguage { get; init; } = "eng";
 
     public int Crf { get; init; } = 21;
     public string Preset { get; init; } = "medium";
@@ -526,7 +542,7 @@ public static class DvdVideoConverter
             {
                 "-v", "error",
                 "-show_entries",
-                "format=duration:stream=index,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
+                "format=duration:stream=index,id,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
                 "-of", "json",
                 normalized
             };
@@ -678,7 +694,7 @@ public static class DvdVideoConverter
             {
                 "-v", "error",
                 "-show_entries",
-                "format=duration,bit_rate:stream=index,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
+                "format=duration,bit_rate:stream=index,id,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
                 "-of", "json",
                 tempSample
             };
@@ -748,7 +764,7 @@ public static class DvdVideoConverter
         args.AddRange(new[]
         {
             "-show_entries",
-            "format=duration:stream=index,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
+            "format=duration:stream=index,id,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
             "-of", "json",
             normalizedSource
         });
@@ -822,7 +838,7 @@ public static class DvdVideoConverter
                 }
                 else if (type == "subtitle")
                 {
-                    subtitles.Add(new DvdSubtitleTrack(index, subtitles.Count, codec, language));
+                    subtitles.Add(new DvdSubtitleTrack(index, subtitles.Count, codec, language, GetStreamId(stream)));
                 }
             }
         }
@@ -844,6 +860,31 @@ public static class DvdVideoConverter
         return tags.TryGetProperty(name, out var value) ? value.GetString() : null;
     }
 
+    internal static int? GetStreamId(JsonElement stream)
+    {
+        if (!stream.TryGetProperty("id", out var value))
+            return null;
+
+        string? text = value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null
+        };
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
+        text = text.Trim();
+        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            return int.TryParse(text.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int hex)
+                ? hex
+                : null;
+
+        return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number)
+            ? number
+            : null;
+    }
+
     internal static List<string> BuildFfmpegArguments(
         string normalizedSource,
         string destination,
@@ -851,7 +892,8 @@ public static class DvdVideoConverter
         DvdMp4Options options,
         string? videoEncoderOverride = null,
         bool isPreWalkedMpegStream = false,
-        bool isPipedMpegStream = false)
+        bool isPipedMpegStream = false,
+        string? subtitleSrtPath = null)
     {
         var args = new List<string>
         {
@@ -889,8 +931,25 @@ public static class DvdVideoConverter
             args.AddRange(new[] { "-i", normalizedSource });
         }
 
-        bool burnSubtitles = options.SubtitleOrdinal is int subIdx &&
-                             subIdx >= 0 && subIdx < info.SubtitleTracks.Count;
+        if (options.SubtitleOrdinal is int requestedSubtitle &&
+            (requestedSubtitle < 0 || requestedSubtitle >= info.SubtitleTracks.Count))
+            throw new InvalidOperationException("The selected subtitle stream is not available in the probed source.");
+
+        DvdSubtitleTrack? selectedSubtitle = options.SubtitleOrdinal is int subIdx
+            ? info.SubtitleTracks[subIdx]
+            : null;
+        bool selectedVobSub = selectedSubtitle?.Codec.Equals("dvd_subtitle", StringComparison.OrdinalIgnoreCase) == true;
+        if (selectedVobSub && string.IsNullOrWhiteSpace(subtitleSrtPath))
+            throw new InvalidOperationException("The selected DVD bitmap subtitle must be OCR'd before FFmpeg encoding.");
+
+        bool burnSubtitles = selectedSubtitle is not null && !selectedVobSub;
+        bool burnOcrSubtitle = selectedVobSub &&
+                               options.SubtitleOutputMode == DvdMp4SubtitleOutputMode.BurnIn;
+        bool addSelectableOcrSubtitle = selectedVobSub &&
+                                        options.SubtitleOutputMode == DvdMp4SubtitleOutputMode.SelectableTrack;
+
+        if (addSelectableOcrSubtitle)
+            args.AddRange(["-i", subtitleSrtPath!]);
 
         string? darFilter = options.AspectRatio switch
         {
@@ -905,7 +964,16 @@ public static class DvdVideoConverter
             _ => null
         };
 
-        if (burnSubtitles)
+        if (burnOcrSubtitle)
+        {
+            string srtFilter = $"subtitles='{DvdMpeg2Encoder.EscapeSubtitleFilterPath(subtitleSrtPath!)}'";
+            var vfParts = new List<string>(3);
+            if (options.Deinterlace) vfParts.Add("bwdif=0:-1:1");
+            vfParts.Add(srtFilter);
+            if (darFilter is not null) vfParts.Add(darFilter);
+            args.AddRange(["-map", "0:v:0", "-vf", string.Join(",", vfParts)]);
+        }
+        else if (burnSubtitles)
         {
             int subtitleOrdinal = options.SubtitleOrdinal!.Value;
             string postOverlay = darFilter is not null ? $",{darFilter}[v]" : "[v]";
@@ -947,6 +1015,9 @@ public static class DvdVideoConverter
             args.Add("-an");
         }
 
+        if (addSelectableOcrSubtitle)
+            args.AddRange(["-map", "1:s:0"]);
+
         string encoder = !string.IsNullOrWhiteSpace(videoEncoderOverride)
             ? videoEncoderOverride
             : ResolveVideoEncoder(options.Encoder);
@@ -964,6 +1035,13 @@ public static class DvdVideoConverter
             });
             if (options.StereoDownmix)
                 args.AddRange(new[] { "-ac", "2" });
+        }
+
+        if (addSelectableOcrSubtitle)
+        {
+            args.AddRange(["-c:s", "mov_text"]);
+            if (!string.IsNullOrWhiteSpace(selectedSubtitle?.Language))
+                args.AddRange(["-metadata:s:s:0", $"language={selectedSubtitle.Language}"]);
         }
 
         args.AddRange(new[] { "-movflags", "+faststart", "-progress", "pipe:1", "-nostats" });
@@ -1070,14 +1148,96 @@ public static class DvdVideoConverter
         if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
 
         string? tempWalkedMpg = null;
+        string? tempSubtitleWorkspace = null;
+        string? subtitleSrtPath = null;
         string inputForFfmpeg = normalizedSource;
         bool isPreWalked = info.IsPreWalkedStream ||
                            (!TryExtractDriveLetter(normalizedSource, out _) && IsMpegStreamFile(normalizedSource));
         char rawDriveLetter = '\0';
         bool isPipedUnfinalized = info.IsUnfinalizedRaw && TryExtractDriveLetter(normalizedSource, out rawDriveLetter);
+        DvdSubtitleTrack? ocrSubtitle = options.SubtitleOrdinal is int selectedOrdinal &&
+                                       selectedOrdinal >= 0 &&
+                                       selectedOrdinal < info.SubtitleTracks.Count &&
+                                       info.SubtitleTracks[selectedOrdinal].Codec.Equals(
+                                           "dvd_subtitle", StringComparison.OrdinalIgnoreCase)
+            ? info.SubtitleTracks[selectedOrdinal]
+            : null;
 
         try
         {
+            if (options.SubtitleOrdinal is int requestedSubtitle &&
+                (requestedSubtitle < 0 || requestedSubtitle >= info.SubtitleTracks.Count))
+                throw new InvalidOperationException("The selected subtitle stream is not available in the probed source.");
+
+            if (ocrSubtitle is not null)
+            {
+                if (ocrSubtitle.StreamId is not int spuStreamId)
+                    throw new InvalidOperationException(
+                        "ffprobe did not report a DVD subpicture stream ID for the selected subtitle. Re-probe the source or select another track.");
+
+                tempSubtitleWorkspace = Path.Combine(
+                    Path.GetTempPath(), $"cdburner10_vobsub_{Guid.NewGuid():N}");
+                Directory.CreateDirectory(tempSubtitleWorkspace);
+
+                string mpegProgramStreamPath;
+                if (isPreWalked)
+                {
+                    mpegProgramStreamPath = normalizedSource;
+                }
+                else
+                {
+                    if (!DvdNavigationWalker.IsAvailable)
+                        throw new InvalidOperationException(
+                            "VobSub OCR for a DVD drive, ISO, or VIDEO_TS folder requires the bundled DVD navigation reader, which is unavailable.");
+
+                    mpegProgramStreamPath = Path.Combine(tempSubtitleWorkspace, "selected-title.mpg");
+                    progress?.Report(new DvdMp4Progress(
+                        0, 0, 0, TimeSpan.Zero, "Extracting selected DVD title for subtitle OCR..."));
+
+                    var subtitleWalkProgress = new Progress<BurnProgress>(bp =>
+                    {
+                        int mapped = Math.Clamp(bp.Percent / 5, 0, 20);
+                        progress?.Report(new DvdMp4Progress(
+                            mapped, 0, 0, bp.TimeRemaining,
+                            bp.Message ?? $"Extracting DVD stream for OCR... {bp.Percent}%"));
+                    });
+                    int walkTitle = options.TitleNumber > 0 ? options.TitleNumber : info.TitleNumber;
+                    string? selectedAudioLang = options.AudioOrdinal >= 0 && options.AudioOrdinal < info.AudioTracks.Count
+                        ? info.AudioTracks[options.AudioOrdinal].Language
+                        : null;
+                    var walkOptions = new DvdWalkOptions
+                    {
+                        IgnoreBadBlocks = true,
+                        NumberOfReadRetries = 2,
+                        EnableAdaptiveSkip = true,
+                        TargetAngle = options.AngleNumber,
+                        PreferredLanguage = selectedAudioLang
+                    };
+                    await Task.Run(() =>
+                            DvdNavigationWalker.WalkTitleToFile(
+                                normalizedSource, mpegProgramStreamPath, walkTitle,
+                                subtitleWalkProgress, ct, walkOptions),
+                        ct);
+                    if (!File.Exists(mpegProgramStreamPath) || new FileInfo(mpegProgramStreamPath).Length == 0)
+                        throw new InvalidOperationException("DVD navigation did not extract a usable MPEG program stream for subtitle OCR.");
+
+                    inputForFfmpeg = mpegProgramStreamPath;
+                    isPreWalked = true;
+                }
+
+                progress?.Report(new DvdMp4Progress(
+                    20, 0, 0, TimeSpan.Zero, "Extracting and recognizing DVD bitmap subtitles..."));
+                subtitleSrtPath = await Task.Run(() => VobSubOcr.GenerateSrt(
+                    mpegProgramStreamPath,
+                    tempSubtitleWorkspace,
+                    spuStreamId,
+                    info.Height >= 576,
+                    options.TessdataPath,
+                    options.SubtitleOcrLanguage,
+                    progress,
+                    ct), ct);
+            }
+
             if (!isPipedUnfinalized && !isPreWalked && info.UseNavigatedWalker && DvdNavigationWalker.IsAvailable)
             {
                 tempWalkedMpg = Path.Combine(Path.GetTempPath(), $"cdburner10_dvdnav_{Guid.NewGuid():N}.mpg");
@@ -1119,7 +1279,8 @@ public static class DvdVideoConverter
                 info,
                 options,
                 isPreWalkedMpegStream: isPreWalked,
-                isPipedMpegStream: isPipedUnfinalized);
+                isPipedMpegStream: isPipedUnfinalized,
+                subtitleSrtPath: subtitleSrtPath);
 
             var startInfo = new ProcessStartInfo
             {
@@ -1252,9 +1413,11 @@ public static class DvdVideoConverter
                                      out var micros))
                         {
                             double rawPercent = Math.Clamp(micros / (totalMs * 1000.0) * 100.0, 0, 100);
-                            int displayPercent = isPreWalked
-                                ? (int)Math.Clamp(50 + rawPercent * 0.5, 50, 100)
-                                : (int)rawPercent;
+                            int displayPercent = ocrSubtitle is not null
+                                ? (int)Math.Clamp(40 + rawPercent * 0.6, 40, 100)
+                                : isPreWalked
+                                    ? (int)Math.Clamp(50 + rawPercent * 0.5, 50, 100)
+                                    : (int)rawPercent;
                             double remainingSeconds = speed > 0
                                 ? Math.Max(0, (totalMs - micros / 1000.0) / 1000.0 / speed)
                                 : 0;
@@ -1306,6 +1469,8 @@ public static class DvdVideoConverter
         {
             if (!string.IsNullOrEmpty(tempWalkedMpg))
                 TryDelete(tempWalkedMpg);
+            if (!string.IsNullOrEmpty(tempSubtitleWorkspace))
+                TryDeleteDirectory(tempSubtitleWorkspace);
         }
     }
 
@@ -1384,6 +1549,18 @@ public static class DvdVideoConverter
         try
         {
             File.Delete(path);
+        }
+        catch
+        {
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
         }
         catch
         {

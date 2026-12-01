@@ -162,7 +162,8 @@
                             Grid.Column="1"
                             HorizontalAlignment="Stretch"
                             Header="Subtitles"
-                            DisplayMemberPath="DisplayName" />
+                            DisplayMemberPath="DisplayName"
+                            SelectionChanged="SubtitleComboBox_SelectionChanged" />
                         <ComboBox
                             x:Name="QualityComboBox"
                             Grid.Column="2"
@@ -183,6 +184,23 @@
                             <ComboBoxItem Content="CPU (libx264)" Tag="sw" />
                         </ComboBox>
                     </Grid>
+
+                    <StackPanel x:Name="BitmapSubtitleOptionsPanel" Spacing="6" Visibility="Collapsed">
+                        <ComboBox
+                            x:Name="SubtitleOutputModeComboBox"
+                            Header="DVD bitmap subtitle output"
+                            HorizontalAlignment="Left"
+                            MinWidth="280"
+                            SelectedIndex="0">
+                            <ComboBoxItem Content="Burn in (default)" Tag="burn" />
+                            <ComboBoxItem Content="Selectable MP4 subtitle track" Tag="track" />
+                        </ComboBox>
+                        <TextBlock
+                            Text="Bitmap subtitles are OCR'd; recognition can misread stylized or low-resolution text. The temporary SRT is deleted after conversion, so this workflow does not leave an editable sidecar."
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
 
                     <Grid ColumnSpacing="14">
                         <Grid.ColumnDefinitions>

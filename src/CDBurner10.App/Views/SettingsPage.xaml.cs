@@ -58,6 +58,8 @@ public sealed partial class SettingsPage : Page
         ExitToTrayToggle.IsOn = s.ExitToNotify;
         CheckUpdatesToggle.IsOn = s.CheckForUpdates;
         DvdMenuProbeToggle.IsOn = s.DvdMenuProbeTitleDetection;
+        DvdSubtitleTessdataPathBox.Text = s.DvdSubtitleTessdataPath;
+        DvdSubtitleOcrLanguageBox.Text = s.DvdSubtitleOcrLanguage;
         UseCustomTempToggle.IsOn = s.UseCustomTempFolder;
         CustomTempFolderBox.Text = s.CustomTempFolder;
         CustomTempFolderBox.IsEnabled = s.UseCustomTempFolder;
@@ -104,6 +106,10 @@ public sealed partial class SettingsPage : Page
         s.ExitToNotify = ExitToTrayToggle.IsOn;
         s.CheckForUpdates = CheckUpdatesToggle.IsOn;
         s.DvdMenuProbeTitleDetection = DvdMenuProbeToggle.IsOn;
+        s.DvdSubtitleTessdataPath = DvdSubtitleTessdataPathBox.Text?.Trim() ?? string.Empty;
+        s.DvdSubtitleOcrLanguage = string.IsNullOrWhiteSpace(DvdSubtitleOcrLanguageBox.Text)
+            ? "eng"
+            : DvdSubtitleOcrLanguageBox.Text.Trim();
         s.UseCustomTempFolder = UseCustomTempToggle.IsOn;
         s.CustomTempFolder = CustomTempFolderBox.Text?.Trim() ?? string.Empty;
         CustomTempFolderBox.IsEnabled = s.UseCustomTempFolder;
@@ -170,6 +176,16 @@ public sealed partial class SettingsPage : Page
         {
             CustomTempFolderBox.Text = folder;
             UseCustomTempToggle.IsOn = true;
+            SaveUiToSettings();
+        }
+    }
+
+    private async void BrowseDvdTessdataFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = await FilePickerHelper.PickFolderAsync();
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            DvdSubtitleTessdataPathBox.Text = folder;
             SaveUiToSettings();
         }
     }
