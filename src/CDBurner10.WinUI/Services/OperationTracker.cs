@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Native;
 using CDBurner10.Core.Utilities;
 using Microsoft.UI.Dispatching;
 
@@ -28,6 +29,7 @@ public sealed class OperationTracker : IDisposable
     private TaskbarProgressService? _taskbar;
     private NotificationService? _notifications;
     private TrayIconService? _tray;
+    private IDisposable? _sleepPrevention;
     private long _activeOpId;
     private bool _hasActiveOperation;
 
@@ -78,15 +80,19 @@ public sealed class OperationTracker : IDisposable
 
     public void DetachWindow()
     {
+        IDisposable? sleep;
         lock (_lock)
         {
             _hasActiveOperation = false;
+            sleep = _sleepPrevention;
+            _sleepPrevention = null;
             _taskbar?.Dispose();
             _taskbar = null;
             _notifications?.Dispose();
             _notifications = null;
             _tray = null;
         }
+        sleep?.Dispose();
     }
 
     public OperationSession Begin(string operationTitle, string startMessage)
@@ -95,14 +101,20 @@ public sealed class OperationTracker : IDisposable
         TaskbarProgressService? taskbar;
         NotificationService? notifications;
         TrayIconService? tray;
+        IDisposable? previousSleep;
+        var newSleep = SystemPowerHelper.PreventSleep(operationTitle);
 
         lock (_lock)
         {
+            previousSleep = _sleepPrevention;
+            _sleepPrevention = newSleep;
             _hasActiveOperation = true;
             taskbar = _taskbar;
             notifications = _notifications;
             tray = _tray;
         }
+
+        previousSleep?.Dispose();
 
         taskbar?.SetState(TaskbarProgressState.Indeterminate);
         tray?.UpdateTooltip($"{_options.AppDisplayName} — {operationTitle}");
@@ -212,14 +224,18 @@ public sealed class OperationTracker : IDisposable
         TaskbarProgressService? taskbar;
         NotificationService? notifications;
         TrayIconService? tray;
+        IDisposable? sleep;
         lock (_lock)
         {
             _hasActiveOperation = false;
+            sleep = _sleepPrevention;
+            _sleepPrevention = null;
             taskbar = _taskbar;
             notifications = _notifications;
             tray = _tray;
         }
 
+        sleep?.Dispose();
         taskbar?.Clear();
         tray?.UpdateTooltip(_options.AppDisplayName);
         notifications?.ClearProgressNotification();
@@ -249,14 +265,18 @@ public sealed class OperationTracker : IDisposable
         TaskbarProgressService? taskbar;
         NotificationService? notifications;
         TrayIconService? tray;
+        IDisposable? sleep;
         lock (_lock)
         {
             _hasActiveOperation = false;
+            sleep = _sleepPrevention;
+            _sleepPrevention = null;
             taskbar = _taskbar;
             notifications = _notifications;
             tray = _tray;
         }
 
+        sleep?.Dispose();
         taskbar?.Clear();
         tray?.UpdateTooltip(_options.AppDisplayName);
         notifications?.ClearProgressNotification();
@@ -269,14 +289,18 @@ public sealed class OperationTracker : IDisposable
         TaskbarProgressService? taskbar;
         NotificationService? notifications;
         TrayIconService? tray;
+        IDisposable? sleep;
         lock (_lock)
         {
             _hasActiveOperation = false;
+            sleep = _sleepPrevention;
+            _sleepPrevention = null;
             taskbar = _taskbar;
             notifications = _notifications;
             tray = _tray;
         }
 
+        sleep?.Dispose();
         taskbar?.SetError(lastPercent);
         tray?.UpdateTooltip(_options.AppDisplayName);
         notifications?.ClearProgressNotification();

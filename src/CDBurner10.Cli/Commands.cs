@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using CDBurner10.Core.Audio;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Dvd;
+using CDBurner10.Core.Native;
 using CDBurner10.Core.Utilities;
 
 namespace CDBurner10.Cli;
@@ -77,6 +78,7 @@ internal static class Commands
         }
 
         Console.WriteLine("Erasing disc, please wait...");
+        using var _ = SystemPowerHelper.PreventSleep("Erasing disc");
         var service = new DiscEraserService();
         var progress = new Progress<EraseProgress>(p => Console.WriteLine("{0}%", p.Percent));
         service.EraseAsync(drive, fullErase: false, ejectAfterErase: false, progress).GetAwaiter().GetResult();
@@ -112,6 +114,7 @@ internal static class Commands
             if (p.Phase == BurnPhase.Burning) Console.WriteLine("{0}%", p.Percent);
         });
 
+        using var _ = SystemPowerHelper.PreventSleep("Burning ISO image");
         burner.BurnAsync(burnOptions, progress).GetAwaiter().GetResult();
     }
 
@@ -220,6 +223,7 @@ internal static class Commands
             string isoPath = options.Arguments["-iso"].Trim();
             Console.WriteLine("Creating ISO image at {0}, {1} Files, Size: {2}",
                 isoPath, burner.FileCount, FileSizeFormatter.Format(burner.TotalSizeBytes));
+            using var _ = SystemPowerHelper.PreventSleep("Creating ISO image");
             burner.SaveIsoAsync(isoPath, volumeName, progress).GetAwaiter().GetResult();
             return;
         }
@@ -242,6 +246,7 @@ internal static class Commands
 
         Console.WriteLine("Starting to write disc...{0} Files, Size: {1}",
             burner.FileCount, FileSizeFormatter.Format(burner.TotalSizeBytes));
+        using var __ = SystemPowerHelper.PreventSleep("Burning data disc");
         burner.BurnAsync(burnOptions, progress).GetAwaiter().GetResult();
         Console.WriteLine("Burning data disc completed.");
     }
@@ -285,6 +290,7 @@ internal static class Commands
         };
 
         Console.WriteLine("Starting to write disc...{0} tracks", compilation.Tracks.Count);
+        using var _ = SystemPowerHelper.PreventSleep("Burning audio CD");
         var burner = new CDBurner10.Core.Burning.AudioBurner();
         var progress = new Progress<BurnProgress>(p =>
         {
@@ -347,11 +353,13 @@ internal static class Commands
         {
             string isoPath = options.Arguments["-iso"].Trim();
             Console.WriteLine("Creating ISO image at {0}, using folder \"{1}\"", isoPath, videoDir);
+            using var _ = SystemPowerHelper.PreventSleep("Creating Video DVD ISO");
             burner.SaveIsoAsync(burnOptions, isoPath, progress).GetAwaiter().GetResult();
             return;
         }
 
         Console.WriteLine("Starting to write disc using folder \"{0}\"", videoDir);
+        using var __ = SystemPowerHelper.PreventSleep("Burning Video DVD");
         burner.BurnAsync(burnOptions, progress).GetAwaiter().GetResult();
         Console.WriteLine("Burning video disc completed.");
     }
@@ -458,6 +466,7 @@ internal static class Commands
             });
 
             Console.WriteLine("Converting to \"{0}\"...", destination);
+            using var _ = SystemPowerHelper.PreventSleep("Converting DVD to MP4");
             DvdVideoConverter.ConvertAsync(source, destination, info, mp4Options, progress).GetAwaiter().GetResult();
             Console.WriteLine("DVD to MP4 conversion completed.");
             return 0;

@@ -13,6 +13,19 @@ public static class SystemPowerHelper
     private const uint EWX_POWEROFF = 0x00000008;
     private const uint EWX_FORCEIFHUNG = 0x00000010;
     private const uint SHTDN_REASON_MAJOR_APPLICATION = 0x00040000;
+    private const uint POWER_REQUEST_CONTEXT_VERSION = 0;
+    private const uint POWER_REQUEST_CONTEXT_SIMPLE_STRING = 0x00000001;
+    private const int PowerRequestSystemRequired = 1;
+    private static readonly IntPtr InvalidHandleValue = new(-1);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PowerRequestContext
+    {
+        public uint Version;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string SimpleReasonString;
+    }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     private struct TokPriv1Luid
@@ -37,6 +50,91 @@ public static class SystemPowerHelper
 
     [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
     private static extern bool ExitWindowsEx(uint flags, uint reason);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr PowerCreateRequest(ref PowerRequestContext context);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern bool PowerSetRequest(IntPtr powerRequest, int requestType);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern bool PowerClearRequest(IntPtr powerRequest, int requestType);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    /// <summary>
+    /// Prevents the PC from entering idle sleep until the returned scope is disposed.
+    /// Safe to dispose from any thread and safe to nest.
+    /// </summary>
+    public static IDisposable PreventSleep(string? reason = null)
+    {
+        try
+        {
+            var context = new PowerRequestContext
+            {
+                Version = POWER_REQUEST_CONTEXT_VERSION,
+                Flags = POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+                SimpleReasonString = string.IsNullOrWhiteSpace(reason)
+                    ? "CDBurner10 operation in progress"
+                    : reason
+            };
+
+            IntPtr handle = PowerCreateRequest(ref context);
+            if (handle != IntPtr.Zero && handle != InvalidHandleValue)
+            {
+                if (PowerSetRequest(handle, PowerRequestSystemRequired))
+                {
+                    return new PowerRequestScope(handle);
+                }
+
+                CloseHandle(handle);
+            }
+        }
+        catch
+        {
+            // Ignore on unsupported environments
+        }
+
+        return NoopDisposable.Instance;
+    }
+
+    private sealed class PowerRequestScope(IntPtr handle) : IDisposable
+    {
+        private IntPtr _handle = handle;
+
+        public void Dispose()
+        {
+            IntPtr h = Interlocked.Exchange(ref _handle, IntPtr.Zero);
+            if (h == IntPtr.Zero) return;
+
+            try
+            {
+                PowerClearRequest(h, PowerRequestSystemRequired);
+            }
+            catch
+            {
+                // Best-effort cleanup
+            }
+            finally
+            {
+                try
+                {
+                    CloseHandle(h);
+                }
+                catch
+                {
+                    // Best-effort cleanup
+                }
+            }
+        }
+    }
+
+    private sealed class NoopDisposable : IDisposable
+    {
+        public static readonly NoopDisposable Instance = new();
+        public void Dispose() { }
+    }
 
     public static bool ShutdownComputer(bool forceIfHung = false)
     {
