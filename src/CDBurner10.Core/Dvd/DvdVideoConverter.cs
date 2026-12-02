@@ -545,7 +545,7 @@ public static class DvdVideoConverter
             {
                 "-v", "error",
                 "-show_entries",
-                "format=duration:stream=index,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
+                "format=duration:stream=index,id,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
                 "-of", "json",
                 normalized
             };
@@ -697,7 +697,7 @@ public static class DvdVideoConverter
             {
                 "-v", "error",
                 "-show_entries",
-                "format=duration,bit_rate:stream=index,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
+                "format=duration,bit_rate:stream=index,id,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
                 "-of", "json",
                 tempSample
             };
@@ -767,7 +767,7 @@ public static class DvdVideoConverter
         args.AddRange(new[]
         {
             "-show_entries",
-            "format=duration:stream=index,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
+            "format=duration:stream=index,id,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
             "-of", "json",
             normalizedSource
         });
@@ -1140,12 +1140,6 @@ public static class DvdVideoConverter
         bool needsVobSubOcr = selectedSubtitle is not null &&
                               string.Equals(selectedSubtitle.Codec, "dvd_subtitle", StringComparison.OrdinalIgnoreCase);
 
-        if (needsVobSubOcr && selectedSubtitle!.StreamId is null)
-        {
-            throw new InvalidOperationException(
-                "Selected DVD subtitle stream does not expose a DVD subpicture StreamId.");
-        }
-
         bool needsWalk = !isPipedUnfinalized && !isPreWalked && (info.UseNavigatedWalker || needsVobSubOcr);
 
         // Staged progress ranges:
@@ -1222,6 +1216,33 @@ public static class DvdVideoConverter
                         "DVD subtitle OCR is not supported for raw unfinalized DVD sector streams.");
                 }
 
+                int? targetStreamId = selectedSubtitle!.StreamId;
+                if (targetStreamId is null && FindFfprobe() is { } ffprobeExe)
+                {
+                    var probeArgs = new[]
+                    {
+                        "-v", "error",
+                        "-analyzeduration", "10000000",
+                        "-probesize", "50000000",
+                        "-show_entries", "format=duration:stream=index,id,codec_type,codec_name:stream_tags=language",
+                        "-of", "json",
+                        inputForFfmpeg
+                    };
+                    var probeRes = await RunCaptureAsync(ffprobeExe, probeArgs, ct);
+                    if (probeRes.ExitCode == 0)
+                    {
+                        var mpegInfo = ParseProbeJson(probeRes.StdOut);
+                        if (selectedSubtitle.Ordinal >= 0 && selectedSubtitle.Ordinal < mpegInfo.SubtitleTracks.Count)
+                            targetStreamId = mpegInfo.SubtitleTracks[selectedSubtitle.Ordinal].StreamId;
+                    }
+                }
+
+                if (targetStreamId is null)
+                {
+                    throw new InvalidOperationException(
+                        "Selected DVD subtitle stream does not expose a DVD subpicture StreamId.");
+                }
+
                 int ocrStart = needsWalk ? 35 : 0;
                 int ocrEnd = encodeStartPercent;
                 string ocrLang = !string.IsNullOrWhiteSpace(options.SubtitleOcrLanguage)
@@ -1250,7 +1271,7 @@ public static class DvdVideoConverter
 
                 ocrSrtPath = await DvdSubtitleOcr.ExtractAndOcrToSrtAsync(
                     inputForFfmpeg,
-                    selectedSubtitle!.StreamId!.Value,
+                    targetStreamId.Value,
                     candidateSrt,
                     ocrLang,
                     options.TessdataPath,
