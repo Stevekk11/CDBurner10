@@ -21,6 +21,7 @@ public sealed partial class MainWindow : Window
     private string _pendingUpdateUrl = CDBurner10.Core.Utilities.UpdateCheckService.ReleasesPageUrl;
     private DropBoxWindow? _dropBoxWindow;
     private bool _suppressDriveSelectionChanged;
+    private CancellationTokenSource? _mediaChangeDebounceCts;
 
     private static readonly Dictionary<string, Type> PageRoutes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -134,9 +135,23 @@ public sealed partial class MainWindow : Window
     {
         var hwnd = WindowNative.GetWindowHandle(this);
         _deviceMonitor = new DeviceChangeMonitor(hwnd);
-        _deviceMonitor.MediaChanged += (_, _) =>
+        _deviceMonitor.MediaChanged += (_, args) =>
         {
-            DispatcherQueue.TryEnqueue(async () => await AppServices.Current.RefreshDrivesAsync());
+            DispatcherQueue.TryEnqueue(async () =>
+            {
+                _mediaChangeDebounceCts?.Cancel();
+                var cts = new CancellationTokenSource();
+                _mediaChangeDebounceCts = cts;
+                try
+                {
+                    // Coalesce burst WM_DEVICECHANGE events and let optical drive / UDF mount settle.
+                    await Task.Delay(args.IsArrival ? 600 : 200, cts.Token);
+                    await AppServices.Current.RefreshDrivesAsync();
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            });
         };
     }
 

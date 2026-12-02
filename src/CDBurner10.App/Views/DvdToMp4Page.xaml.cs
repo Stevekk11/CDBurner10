@@ -25,6 +25,8 @@ public sealed partial class DvdToMp4Page : Page
     private bool _autoAngleResolvedByVm;
     private bool _updatingAngleUi;
     private bool _populatingTracks;
+    private bool _populatingDrives;
+    private int _driveUpdateVersion;
     private bool _updatingOcrUi;
     private bool _isBusy;
     private bool _initialized;
@@ -116,11 +118,19 @@ public sealed partial class DvdToMp4Page : Page
                                 ?? AppServices.Current.SelectedDrive?.Letter;
         _pendingNavigatedDriveLetter = null;
 
-        SourceDriveComboBox.ItemsSource = null;
-        SourceDriveComboBox.ItemsSource = drives;
-        SourceDriveComboBox.DisplayMemberPath = nameof(DriveModel.DisplayName);
-        SourceDriveComboBox.SelectedItem = drives.FirstOrDefault(d =>
-            string.Equals(d.Letter, desiredLetter, StringComparison.OrdinalIgnoreCase)) ?? drives.FirstOrDefault();
+        _populatingDrives = true;
+        try
+        {
+            SourceDriveComboBox.ItemsSource = null;
+            SourceDriveComboBox.ItemsSource = drives;
+            SourceDriveComboBox.DisplayMemberPath = nameof(DriveModel.DisplayName);
+            SourceDriveComboBox.SelectedItem = drives.FirstOrDefault(d =>
+                string.Equals(d.Letter, desiredLetter, StringComparison.OrdinalIgnoreCase)) ?? drives.FirstOrDefault();
+        }
+        finally
+        {
+            _populatingDrives = false;
+        }
 
         if (IsOpticalMode)
             _ = UpdateSelectedDriveAsync();
@@ -177,7 +187,7 @@ public sealed partial class DvdToMp4Page : Page
 
     private void SourceDriveComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!IsLoaded || !IsOpticalMode || _isBusy) return;
+        if (_populatingDrives || !IsLoaded || !IsOpticalMode || _isBusy) return;
         _ = UpdateSelectedDriveAsync();
     }
 
@@ -189,6 +199,7 @@ public sealed partial class DvdToMp4Page : Page
 
     private async Task UpdateSelectedDriveAsync()
     {
+        int version = ++_driveUpdateVersion;
         var drive = SourceDriveComboBox.SelectedItem as DriveModel;
         PopulateReadSpeeds(drive, OpticalDiscType.DvdRom);
         _sourceCssProtected = false;
@@ -202,9 +213,10 @@ public sealed partial class DvdToMp4Page : Page
         DriveStatusText.Text = "Checking inserted disc...";
         TitleProbeProgressBar.Visibility = Visibility.Visible;
         var info = await drive.RefreshDiscInfoAsync();
-        if (!IsOpticalMode)
+        if (version != _driveUpdateVersion || !IsOpticalMode)
         {
-            TitleProbeProgressBar.Visibility = Visibility.Collapsed;
+            if (version == _driveUpdateVersion)
+                TitleProbeProgressBar.Visibility = Visibility.Collapsed;
             return;
         }
         PopulateReadSpeeds(drive, info.HasDisc ? info.DiscType : OpticalDiscType.DvdRom);
@@ -227,6 +239,7 @@ public sealed partial class DvdToMp4Page : Page
             string driveSource = DvdVideoConverter.GetDriveSourcePath(drive.Letter);
             UpdateDefaultDestination();
             var probed = await ProbeSourceAsync(driveSource);
+            if (version != _driveUpdateVersion || !IsOpticalMode) return;
             if (probed is { IsXProjectProtected: true } && IsOpticalMode)
             {
                 DriveStatusText.Text = $"{baseDriveStatus} • X-Project 99-title protection";

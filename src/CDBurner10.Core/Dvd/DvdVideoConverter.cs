@@ -156,6 +156,7 @@ public sealed record DvdMp4Progress(
 public static class DvdVideoConverter
 {
     private static readonly object LocatorLock = new();
+    private static readonly SemaphoreSlim ProbeGate = new(1, 1);
     private static string? _ffmpegPath;
     private static string? _ffprobePath;
     private static bool _hwEncoderProbed;
@@ -520,6 +521,36 @@ public static class DvdVideoConverter
 
         string ffprobe = FindFfprobe() ?? throw new InvalidOperationException(InstallHint);
         string normalized = NormalizeSource(source);
+
+        await ProbeGate.WaitAsync(ct);
+        try
+        {
+            return await ProbeCoreAsync(
+                source,
+                normalized,
+                ffprobe,
+                titleNumber,
+                ct,
+                enableMenuVmProbe,
+                preferredLanguage,
+                statusProgress);
+        }
+        finally
+        {
+            ProbeGate.Release();
+        }
+    }
+
+    private static async Task<DvdVideoInfo> ProbeCoreAsync(
+        string source,
+        string normalized,
+        string ffprobe,
+        int titleNumber,
+        CancellationToken ct,
+        bool enableMenuVmProbe,
+        string? preferredLanguage,
+        IProgress<string>? statusProgress)
+    {
 
         // If this is an optical drive without a finalized VIDEO_TS.IFO filesystem, check for
         // raw MPEG-2 Program Stream sectors on an unfinalized DVD-R / DVD+R / DVD-RW.
