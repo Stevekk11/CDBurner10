@@ -1275,13 +1275,13 @@ public static class DvdVideoConverter
                 }
 
                 int ocrStart = needsWalk ? 35 : 0;
-                int ocrEnd = encodeStartPercent;
+                int ocrEnd = Math.Max(ocrStart + 1, encodeStartPercent - 1);
                 string ocrLang = !string.IsNullOrWhiteSpace(options.SubtitleOcrLanguage)
                     ? options.SubtitleOcrLanguage.Trim()
                     : DvdSubtitleOcr.MapIsoLanguageToTesseract(selectedSubtitle!.Language);
 
                 string candidateSrt = Path.Combine(tempOcrWorkspace!, "subtitles.srt");
-                var ocrProgress = new Progress<(int Current, int Total)>(p =>
+                var ocrProgress = new Progress<(int Current, int Total, TimeSpan Remaining)>(p =>
                 {
                     double frac = p.Total > 0 ? (double)p.Current / p.Total : 0;
                     int mapped = Math.Clamp(ocrStart + (int)Math.Round(frac * (ocrEnd - ocrStart)), ocrStart, ocrEnd);
@@ -1289,7 +1289,7 @@ public static class DvdVideoConverter
                         mapped,
                         0,
                         0,
-                        TimeSpan.Zero,
+                        p.Remaining,
                         $"Recognizing DVD subtitles ({ocrLang})... {p.Current}/{p.Total}"));
                 });
 

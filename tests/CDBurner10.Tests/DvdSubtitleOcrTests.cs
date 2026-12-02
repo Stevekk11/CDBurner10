@@ -197,4 +197,81 @@ public sealed class DvdSubtitleOcrTests
     {
         Assert.Equal(expected, DvdSubtitleOcr.MapIsoLanguageToTesseract(iso));
     }
+
+    [Fact]
+    public void Mpeg2TimestampUnwrappingStream_RoundTripsScrAndPts()
+    {
+        byte[] buf = new byte[16];
+        buf[0] = 0x44;
+        buf[2] = 0x04;
+        buf[4] = 0x04;
+        long expectedScr = 90_000L * 3600 + 12345; // ~1 hour
+        Mpeg2TimestampUnwrappingStream.EncodeScr(buf, 0, expectedScr);
+        Assert.Equal(expectedScr, Mpeg2TimestampUnwrappingStream.DecodeScr(buf, 0));
+
+        byte[] ptsBuf = new byte[5];
+        ptsBuf[0] = 0x21;
+        long expectedPts = 90_000L * 5400 + 54321; // ~1.5 hours
+        Mpeg2TimestampUnwrappingStream.EncodePts(ptsBuf, 0, expectedPts);
+        Assert.Equal(expectedPts, Mpeg2TimestampUnwrappingStream.DecodePts(ptsBuf, 0));
+    }
+
+    [Fact]
+    public void Mpeg2TimestampUnwrappingStream_UnwrapsCellPtsResetAcrossPacks()
+    {
+        static byte[] BuildPack(long scrTicks, long ptsTicks)
+        {
+            var pack = new byte[2048];
+            pack[0] = 0x00;
+            pack[1] = 0x00;
+            pack[2] = 0x01;
+            pack[3] = 0xBA;
+            pack[4] = 0x44;
+            pack[6] = 0x04;
+            pack[8] = 0x04;
+            pack[13] = 0x00; // 0 stuffing bytes
+            Mpeg2TimestampUnwrappingStream.EncodeScr(pack, 4, scrTicks);
+
+            // Private Stream 1 (0xBD) PES header at offset 14
+            pack[14] = 0x00;
+            pack[15] = 0x00;
+            pack[16] = 0x01;
+            pack[17] = 0xBD;
+            pack[18] = 0x00;
+            pack[19] = 0x10;
+            pack[20] = 0x80;
+            pack[21] = 0x80; // PTS only
+            pack[22] = 0x05; // 5-byte PTS
+            pack[23] = 0x21;
+            Mpeg2TimestampUnwrappingStream.EncodePts(pack, 23, ptsTicks);
+            return pack;
+        }
+
+        long pack1Scr = 90_000L * 600;       // 10:00.000
+        long pack1Pts = 90_000L * 600 + 45_000;
+        long pack2Scr = 0;                   // Cell reset to 00:00.000
+        long pack2Pts = 18_000;              // 0.200s after reset
+
+        byte[] raw = new byte[4096];
+        Buffer.BlockCopy(BuildPack(pack1Scr, pack1Pts), 0, raw, 0, 2048);
+        Buffer.BlockCopy(BuildPack(pack2Scr, pack2Pts), 0, raw, 2048, 2048);
+
+        using var ms = new MemoryStream(raw);
+        using var unwrapper = new Mpeg2TimestampUnwrappingStream(ms);
+        byte[] output = new byte[4096];
+        int total = 0;
+        while (total < output.Length)
+        {
+            int n = unwrapper.Read(output, total, output.Length - total);
+            if (n <= 0) break;
+            total += n;
+        }
+
+        Assert.Equal(4096, total);
+        Assert.Equal(pack1Pts, Mpeg2TimestampUnwrappingStream.DecodePts(output, 23));
+
+        long unwrappedPack2Pts = Mpeg2TimestampUnwrappingStream.DecodePts(output, 2048 + 23);
+        long expectedPack2Pts = pack1Scr + 3600 + pack2Pts; // 600s + 40ms + 200ms
+        Assert.Equal(expectedPack2Pts, unwrappedPack2Pts);
+    }
 }

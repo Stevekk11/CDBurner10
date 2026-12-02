@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http;
 using System.Text;
@@ -246,7 +247,7 @@ public static class DvdSubtitleOcr
         string outputSrtPath,
         string languageCode,
         string? configuredTessdataPath,
-        IProgress<(int Current, int Total)>? progress = null,
+        IProgress<(int Current, int Total, TimeSpan Remaining)>? progress = null,
         CancellationToken ct = default)
     {
         if (!File.Exists(mpegPath))
@@ -261,8 +262,9 @@ public static class DvdSubtitleOcr
 
             var parser = new VobSubParser(isPal: true);
             using (var fs = new FileStream(mpegPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var unwrapped = new Mpeg2TimestampUnwrappingStream(fs))
             {
-                parser.Open(fs);
+                parser.Open(unwrapped);
             }
 
             ct.ThrowIfCancellationRequested();
@@ -282,6 +284,7 @@ public static class DvdSubtitleOcr
 
             using Engine engine = CreateEngine(tessdataDir, lang);
             var cues = new List<OcrSubtitleCue>(matchingPacks.Count);
+            var ocrSw = Stopwatch.StartNew();
 
             for (int i = 0; i < matchingPacks.Count; i++)
             {
@@ -304,7 +307,15 @@ public static class DvdSubtitleOcr
                     }
                 }
 
-                progress?.Report((i + 1, matchingPacks.Count));
+                TimeSpan remaining = TimeSpan.Zero;
+                int done = i + 1;
+                if (done >= 5 && ocrSw.Elapsed >= TimeSpan.FromSeconds(1))
+                {
+                    double secsPerCue = ocrSw.Elapsed.TotalSeconds / done;
+                    remaining = TimeSpan.FromSeconds(secsPerCue * (matchingPacks.Count - done));
+                }
+
+                progress?.Report((done, matchingPacks.Count, remaining));
             }
 
             if (cues.Count == 0)
@@ -459,4 +470,188 @@ public static class DvdSubtitleOcr
         yield return UserTessdataDirectory;
         yield return BundledTessdataDirectory;
     }
+}
+
+/// <summary>
+/// Wraps a DVD MPEG-2 Program Stream (2048-byte packs) and unwraps SCR/PTS/DTS
+/// discontinuities across DVD cell/VOB boundaries so VobSubParser sees a monotonic timeline.
+/// </summary>
+internal sealed class Mpeg2TimestampUnwrappingStream : Stream
+{
+    private const int PackSize = 2048;
+    private const long PtsMask33 = 0x1_FFFF_FFFFL;
+    private const long BackwardResetThreshold = 90_000L;       // 1s @ 90kHz
+    private const long ForwardJumpThreshold = 90_000L * 30;    // 30s @ 90kHz
+    private const long ContinuityStep = 3600L;                 // 40ms @ 90kHz
+
+    private readonly Stream _inner;
+    private readonly byte[] _packBuf = new byte[PackSize];
+    private int _packPos;
+    private int _packLen;
+    private bool _hasLastScr;
+    private long _lastScr;
+    private long _scrOffset;
+
+    public Mpeg2TimestampUnwrappingStream(Stream inner)
+    {
+        _inner = inner;
+    }
+
+    public override bool CanRead => true;
+    public override bool CanSeek => _inner.CanSeek;
+    public override bool CanWrite => false;
+    public override long Length => _inner.Length;
+
+    public override long Position
+    {
+        get => _inner.Position - (_packLen - _packPos);
+        set => Seek(value, SeekOrigin.Begin);
+    }
+
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        int totalRead = 0;
+        while (totalRead < count)
+        {
+            if (_packPos >= _packLen)
+            {
+                if (!FillNextPack())
+                    break;
+            }
+
+            int available = _packLen - _packPos;
+            int toCopy = Math.Min(available, count - totalRead);
+            Buffer.BlockCopy(_packBuf, _packPos, buffer, offset + totalRead, toCopy);
+            _packPos += toCopy;
+            totalRead += toCopy;
+        }
+
+        return totalRead;
+    }
+
+    private bool FillNextPack()
+    {
+        _packPos = 0;
+        _packLen = 0;
+        while (_packLen < PackSize)
+        {
+            int n = _inner.Read(_packBuf, _packLen, PackSize - _packLen);
+            if (n <= 0) break;
+            _packLen += n;
+        }
+
+        if (_packLen == 0)
+            return false;
+
+        if (_packLen == PackSize &&
+            _packBuf[0] == 0x00 && _packBuf[1] == 0x00 && _packBuf[2] == 0x01 && _packBuf[3] == 0xBA)
+        {
+            ProcessMpeg2Pack(_packBuf);
+        }
+
+        return true;
+    }
+
+    private void ProcessMpeg2Pack(byte[] buf)
+    {
+        if ((buf[4] & 0xC4) != 0x44)
+            return;
+
+        long scr = DecodeScr(buf, 4);
+        if (_hasLastScr)
+        {
+            if (scr < _lastScr - BackwardResetThreshold || scr > _lastScr + ForwardJumpThreshold)
+            {
+                _scrOffset += _lastScr - scr + ContinuityStep;
+            }
+        }
+        _lastScr = scr;
+        _hasLastScr = true;
+
+        if (_scrOffset == 0)
+            return;
+
+        EncodeScr(buf, 4, (scr + _scrOffset) & PtsMask33);
+
+        int stuffing = buf[13] & 0x07;
+        int p = 14 + stuffing;
+        while (p + 9 <= PackSize &&
+               buf[p] == 0x00 && buf[p + 1] == 0x00 && buf[p + 2] == 0x01)
+        {
+            byte streamId = buf[p + 3];
+            int pesLen = (buf[p + 4] << 8) | buf[p + 5];
+
+            // Video/Audio/PrivateStream1 PES packets (skip system/padding/program_stream_map)
+            if (streamId >= 0xBD && streamId != 0xBE && streamId != 0xBF && streamId != 0xF0 && streamId != 0xF1)
+            {
+                int ptsDtsFlags = (buf[p + 7] >> 6) & 0x03;
+                int hdrDataLen = buf[p + 8];
+                if (ptsDtsFlags >= 2 && hdrDataLen >= 5 && p + 14 <= PackSize)
+                {
+                    long pts = DecodePts(buf, p + 9);
+                    EncodePts(buf, p + 9, (pts + _scrOffset) & PtsMask33);
+                }
+                if (ptsDtsFlags == 3 && hdrDataLen >= 10 && p + 19 <= PackSize)
+                {
+                    long dts = DecodePts(buf, p + 14);
+                    EncodePts(buf, p + 14, (dts + _scrOffset) & PtsMask33);
+                }
+            }
+
+            if (pesLen == 0) break;
+            p += 6 + pesLen;
+        }
+    }
+
+    internal static long DecodeScr(byte[] buf, int o) =>
+        (((long)(buf[o] & 0x38)) << 27)
+        | (((long)(buf[o] & 0x03)) << 28)
+        | ((long)buf[o + 1] << 20)
+        | (((long)(buf[o + 2] & 0xF8)) << 12)
+        | (((long)(buf[o + 2] & 0x03)) << 13)
+        | ((long)buf[o + 3] << 5)
+        | (long)((uint)(buf[o + 4] & 0xF8) >> 3);
+
+    internal static void EncodeScr(byte[] buf, int o, long scr)
+    {
+        buf[o] = (byte)(0x44 | ((scr >> 27) & 0x38) | ((scr >> 28) & 0x03));
+        buf[o + 1] = (byte)((scr >> 20) & 0xFF);
+        buf[o + 2] = (byte)(0x04 | ((scr >> 12) & 0xF8) | ((scr >> 13) & 0x03));
+        buf[o + 3] = (byte)((scr >> 5) & 0xFF);
+        buf[o + 4] = (byte)((uint)(buf[o + 4] & 0x07) | (uint)((scr << 3) & 0xF8));
+    }
+
+    internal static long DecodePts(byte[] buf, int o) =>
+        (((long)(buf[o] & 0x0E)) << 29)
+        | ((long)buf[o + 1] << 22)
+        | (((long)(buf[o + 2] & 0xFE)) << 14)
+        | ((long)buf[o + 3] << 7)
+        | ((long)(buf[o + 4] >> 1));
+
+    internal static void EncodePts(byte[] buf, int o, long pts)
+    {
+        byte topNibble = (byte)(buf[o] & 0xF0);
+        buf[o] = (byte)(topNibble | ((pts >> 29) & 0x0E) | 0x01);
+        buf[o + 1] = (byte)((pts >> 22) & 0xFF);
+        buf[o + 2] = (byte)(((pts >> 14) & 0xFE) | 0x01);
+        buf[o + 3] = (byte)((pts >> 7) & 0xFF);
+        buf[o + 4] = (byte)(((pts << 1) & 0xFE) | 0x01);
+    }
+
+    public override long Seek(long offset, SeekOrigin origin)
+    {
+        _packPos = 0;
+        _packLen = 0;
+        if (origin == SeekOrigin.Begin && offset == 0)
+        {
+            _hasLastScr = false;
+            _lastScr = 0;
+            _scrOffset = 0;
+        }
+        return _inner.Seek(offset, origin);
+    }
+
+    public override void Flush() { }
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }
