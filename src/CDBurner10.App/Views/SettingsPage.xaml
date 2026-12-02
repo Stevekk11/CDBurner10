@@ -112,6 +112,23 @@
                         </Grid>
                     </StackPanel>
 
+                    <!-- Tesseract OCR Data Folder -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Tesseract OCR tessdata folder (optional, for DVD subtitle OCR)" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Name="TessdataPathBox"
+                                Grid.Column="0"
+                                PlaceholderText="Default (bundled English + AppData tessdata)"
+                                TextChanged="SettingText_Changed" />
+                            <Button Grid.Column="1" Content="Browse..." Click="BrowseTessdataFolderButton_Click" />
+                        </Grid>
+                    </StackPanel>
+
                     <!-- Diagnostic Logging -->
                     <Grid ColumnSpacing="14">
                         <Grid.ColumnDefinitions>

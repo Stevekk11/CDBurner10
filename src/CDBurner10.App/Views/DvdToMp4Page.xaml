@@ -162,7 +162,8 @@
                             Grid.Column="1"
                             HorizontalAlignment="Stretch"
                             Header="Subtitles"
-                            DisplayMemberPath="DisplayName" />
+                            DisplayMemberPath="DisplayName"
+                            SelectionChanged="SubtitleComboBox_SelectionChanged" />
                         <ComboBox
                             x:Name="QualityComboBox"
                             Grid.Column="2"
@@ -233,6 +234,58 @@
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Text="Checking ffmpeg..." />
                     </Grid>
+
+                    <!-- DVD Subtitle OCR Options (visible when a subtitle track is selected) -->
+                    <StackPanel x:Name="SubtitleOcrPanel" Spacing="8" Visibility="Collapsed">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="190" />
+                                <ColumnDefinition Width="220" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox
+                                x:Name="SubtitleModeComboBox"
+                                Grid.Column="0"
+                                HorizontalAlignment="Stretch"
+                                Header="Subtitle mode"
+                                SelectedIndex="0">
+                                <ComboBoxItem Content="Burn into video" Tag="burn" />
+                                <ComboBoxItem Content="Selectable MP4 track" Tag="selectable" />
+                            </ComboBox>
+                            <ComboBox
+                                x:Name="OcrLanguageComboBox"
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                Header="OCR language"
+                                IsEditable="True"
+                                DisplayMemberPath="DisplayName"
+                                SelectionChanged="OcrLanguageComboBox_SelectionChanged" />
+                            <Button
+                                x:Name="DownloadOcrLangButton"
+                                Grid.Column="2"
+                                VerticalAlignment="Bottom"
+                                Content="Download language"
+                                Click="DownloadOcrLangButton_Click" />
+                            <TextBox
+                                x:Name="TessdataPathBox"
+                                Grid.Column="3"
+                                Header="Tessdata folder (optional)"
+                                PlaceholderText="Default (bundled eng + AppData)"
+                                TextChanged="TessdataPathBox_TextChanged" />
+                            <Button
+                                x:Name="BrowseTessdataButton"
+                                Grid.Column="4"
+                                VerticalAlignment="Bottom"
+                                Content="Browse..."
+                                Click="BrowseTessdataButton_Click" />
+                        </Grid>
+                        <TextBlock
+                            x:Name="OcrLangStatusText"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
 
                     <!-- Multi-Angle DVD Selector (visible only when title has > 1 angle) -->
                     <Grid x:Name="AnglePanel" ColumnSpacing="14" Visibility="Collapsed">

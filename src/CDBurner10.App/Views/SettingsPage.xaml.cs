@@ -61,6 +61,7 @@ public sealed partial class SettingsPage : Page
         UseCustomTempToggle.IsOn = s.UseCustomTempFolder;
         CustomTempFolderBox.Text = s.CustomTempFolder;
         CustomTempFolderBox.IsEnabled = s.UseCustomTempFolder;
+        TessdataPathBox.Text = s.TessdataPath;
         LoggingEnabledToggle.IsOn = s.LoggingEnabled;
         SelectComboByTag(LoggingLevelComboBox, s.LoggingLevel.ToString());
 
@@ -107,6 +108,7 @@ public sealed partial class SettingsPage : Page
         s.UseCustomTempFolder = UseCustomTempToggle.IsOn;
         s.CustomTempFolder = CustomTempFolderBox.Text?.Trim() ?? string.Empty;
         CustomTempFolderBox.IsEnabled = s.UseCustomTempFolder;
+        s.TessdataPath = TessdataPathBox.Text?.Trim() ?? string.Empty;
         s.LoggingEnabled = LoggingEnabledToggle.IsOn;
         if (int.TryParse(GetSelectedTag(LoggingLevelComboBox), out int logLvl)) s.LoggingLevel = logLvl;
         BurningEngine.UpdateLastLogPath();
@@ -170,6 +172,16 @@ public sealed partial class SettingsPage : Page
         {
             CustomTempFolderBox.Text = folder;
             UseCustomTempToggle.IsOn = true;
+            SaveUiToSettings();
+        }
+    }
+
+    private async void BrowseTessdataFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = await FilePickerHelper.PickFolderAsync();
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            TessdataPathBox.Text = folder;
             SaveUiToSettings();
         }
     }

@@ -25,6 +25,7 @@ public sealed partial class DvdToMp4Page : Page
     private bool _autoAngleResolvedByVm;
     private bool _updatingAngleUi;
     private bool _populatingTracks;
+    private bool _updatingOcrUi;
     private bool _isBusy;
     private bool _initialized;
     private bool _navigatedWithFile;
@@ -86,7 +87,12 @@ public sealed partial class DvdToMp4Page : Page
                 SourceModeRadio.SelectedIndex = AppServices.Current.Drives.Count > 0 ? 0 : 1;
             }
             UpdateSourceModeUi();
+            InitializeOcrUiFromSettings();
             await RefreshFfmpegStatusAsync();
+        }
+        else
+        {
+            InitializeOcrUiFromSettings();
         }
     }
 
@@ -468,6 +474,8 @@ public sealed partial class DvdToMp4Page : Page
             _populatingTracks = false;
         }
 
+        UpdateSubtitleOcrPanelVisibility();
+
         _autoResolvedAngle = 1;
         _autoAngleResolvedByVm = false;
         if (info.AngleCount > 1)
@@ -621,6 +629,7 @@ public sealed partial class DvdToMp4Page : Page
     {
         AudioComboBox.ItemsSource = null;
         SubtitleComboBox.ItemsSource = null;
+        SubtitleOcrPanel.Visibility = Visibility.Collapsed;
         AnglePanel.Visibility = Visibility.Collapsed;
         AngleComboBox.ItemsSource = null;
         AngleInfoText.Text = string.Empty;
@@ -760,12 +769,24 @@ public sealed partial class DvdToMp4Page : Page
             _ => DvdMp4AspectRatio.Auto
         };
 
+        var subtitleOutputMode = (SubtitleModeComboBox.SelectedItem as ComboBoxItem)?.Tag as string == "selectable"
+            ? DvdSubtitleOutputMode.SelectableTrack
+            : DvdSubtitleOutputMode.BurnIn;
+
+        string? ocrLang = ResolveSelectedOcrLanguageCode();
+        string? tessdataPath = string.IsNullOrWhiteSpace(TessdataPathBox.Text)
+            ? null
+            : TessdataPathBox.Text.Trim();
+
         var options = new DvdMp4Options
         {
             TitleNumber = GetSelectedTitleNumber(),
             AngleNumber = GetSelectedAngleNumber(),
             AudioOrdinal = selectedAudio?.Ordinal ?? 0,
             SubtitleOrdinal = selectedSubtitle?.Ordinal,
+            SubtitleOutputMode = subtitleOutputMode,
+            SubtitleOcrLanguage = ocrLang,
+            TessdataPath = tessdataPath,
             Crf = crf,
             Preset = preset,
             StereoDownmix = StereoDownmixCheckBox.IsChecked == true,
@@ -935,6 +956,11 @@ public sealed partial class DvdToMp4Page : Page
         BrowseDestButton.IsEnabled = !busy;
         AudioComboBox.IsEnabled = !busy;
         SubtitleComboBox.IsEnabled = !busy;
+        SubtitleModeComboBox.IsEnabled = !busy;
+        OcrLanguageComboBox.IsEnabled = !busy;
+        DownloadOcrLangButton.IsEnabled = !busy;
+        TessdataPathBox.IsEnabled = !busy;
+        BrowseTessdataButton.IsEnabled = !busy;
         AngleComboBox.IsEnabled = !busy;
         QualityComboBox.IsEnabled = !busy;
         EncoderComboBox.IsEnabled = !busy;
@@ -942,6 +968,213 @@ public sealed partial class DvdToMp4Page : Page
         DeinterlaceCheckBox.IsEnabled = !busy;
         AspectRatioComboBox.IsEnabled = !busy;
         TitleNumberBox.IsEnabled = !busy && _info is not { IsUnfinalizedRaw: true } and not { IsPreWalkedStream: true };
+    }
+
+    private void InitializeOcrUiFromSettings()
+    {
+        _updatingOcrUi = true;
+        try
+        {
+            var settings = AppServices.Current.Settings.Current;
+            TessdataPathBox.Text = settings.TessdataPath;
+            RefreshOcrLanguageChoices(settings.SubtitleOcrLanguage);
+            UpdateSubtitleOcrPanelVisibility();
+        }
+        finally
+        {
+            _updatingOcrUi = false;
+        }
+    }
+
+    private void RefreshOcrLanguageChoices(string? preferredCode = null)
+    {
+        string? tessPath = string.IsNullOrWhiteSpace(TessdataPathBox.Text) ? null : TessdataPathBox.Text.Trim();
+        var installed = new HashSet<string>(
+            DvdSubtitleOcr.GetInstalledLanguages(tessPath),
+            StringComparer.OrdinalIgnoreCase);
+
+        var items = new List<TessdataLanguageOption>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var opt in DvdSubtitleOcr.CommonLanguages)
+        {
+            seen.Add(opt.Code);
+            string label = installed.Contains(opt.Code) ? $"{opt.DisplayName} [installed]" : opt.DisplayName;
+            items.Add(new TessdataLanguageOption(opt.Code, label));
+        }
+
+        foreach (string code in installed.OrderBy(c => c, StringComparer.OrdinalIgnoreCase))
+        {
+            if (seen.Add(code))
+                items.Add(new TessdataLanguageOption(code, $"{code} [installed]"));
+        }
+
+        OcrLanguageComboBox.ItemsSource = items;
+
+        string target = string.IsNullOrWhiteSpace(preferredCode)
+            ? AppServices.Current.Settings.Current.SubtitleOcrLanguage
+            : preferredCode.Trim();
+        if (string.IsNullOrWhiteSpace(target)) target = "eng";
+
+        var match = items.FirstOrDefault(i => string.Equals(i.Code, target, StringComparison.OrdinalIgnoreCase));
+        if (match is not null)
+            OcrLanguageComboBox.SelectedItem = match;
+        else
+            OcrLanguageComboBox.Text = target;
+
+        UpdateOcrStatus();
+    }
+
+    private string ResolveSelectedOcrLanguageCode()
+    {
+        if (OcrLanguageComboBox.SelectedItem is TessdataLanguageOption opt)
+            return opt.Code;
+
+        string raw = OcrLanguageComboBox.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+            return "eng";
+
+        int parenIdx = raw.IndexOf('(');
+        if (parenIdx >= 0)
+        {
+            int closeIdx = raw.IndexOf(')', parenIdx);
+            if (closeIdx > parenIdx + 1)
+                return raw[(parenIdx + 1)..closeIdx].Trim();
+        }
+
+        return raw.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+    }
+
+    private void UpdateSubtitleOcrPanelVisibility()
+    {
+        var choice = SubtitleComboBox.SelectedItem as DvdSubtitleChoice;
+        bool hasSubtitle = choice?.Ordinal is int ord &&
+                           _info is not null &&
+                           ord >= 0 && ord < _info.SubtitleTracks.Count;
+
+        bool isVobSub = hasSubtitle && string.Equals(
+            _info!.SubtitleTracks[choice!.Ordinal!.Value].Codec,
+            "dvd_subtitle",
+            StringComparison.OrdinalIgnoreCase);
+
+        SubtitleOcrPanel.Visibility = isVobSub ? Visibility.Visible : Visibility.Collapsed;
+        UpdateOcrStatus();
+    }
+
+    private void UpdateOcrStatus()
+    {
+        string lang = ResolveSelectedOcrLanguageCode();
+        string? tessPath = string.IsNullOrWhiteSpace(TessdataPathBox.Text) ? null : TessdataPathBox.Text.Trim();
+        var installed = DvdSubtitleOcr.GetInstalledLanguages(tessPath);
+        bool isInstalled = lang.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .All(l => installed.Contains(l, StringComparer.OrdinalIgnoreCase));
+
+        if (isInstalled)
+        {
+            OcrLangStatusText.Text = $"OCR language '{lang}' is ready.";
+            DownloadOcrLangButton.IsEnabled = !_isBusy;
+        }
+        else
+        {
+            OcrLangStatusText.Text = $"Language pack '{lang}.traineddata' is not installed. Click 'Download language' or browse to a tessdata folder.";
+            DownloadOcrLangButton.IsEnabled = !_isBusy;
+        }
+    }
+
+    private void SubtitleComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_populatingTracks) return;
+
+        if (SubtitleComboBox.SelectedItem is DvdSubtitleChoice choice &&
+            choice.Ordinal is int ord &&
+            _info is not null &&
+            ord >= 0 && ord < _info.SubtitleTracks.Count)
+        {
+            string mapped = DvdSubtitleOcr.MapIsoLanguageToTesseract(_info.SubtitleTracks[ord].Language);
+            _updatingOcrUi = true;
+            try
+            {
+                RefreshOcrLanguageChoices(mapped);
+            }
+            finally
+            {
+                _updatingOcrUi = false;
+            }
+        }
+
+        UpdateSubtitleOcrPanelVisibility();
+    }
+
+    private void OcrLanguageComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingOcrUi) return;
+        string code = ResolveSelectedOcrLanguageCode();
+        AppServices.Current.Settings.Current.SubtitleOcrLanguage = code;
+        AppServices.Current.Settings.Save();
+        UpdateOcrStatus();
+    }
+
+    private void TessdataPathBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_updatingOcrUi) return;
+        AppServices.Current.Settings.Current.TessdataPath = TessdataPathBox.Text?.Trim() ?? string.Empty;
+        AppServices.Current.Settings.Save();
+        _updatingOcrUi = true;
+        try
+        {
+            RefreshOcrLanguageChoices(ResolveSelectedOcrLanguageCode());
+        }
+        finally
+        {
+            _updatingOcrUi = false;
+        }
+    }
+
+    private async void BrowseTessdataButton_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = await FilePickerHelper.PickFolderAsync();
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            TessdataPathBox.Text = folder;
+        }
+    }
+
+    private async void DownloadOcrLangButton_Click(object sender, RoutedEventArgs e)
+    {
+        string lang = ResolveSelectedOcrLanguageCode();
+        if (string.IsNullOrWhiteSpace(lang)) return;
+
+        string? tessPath = string.IsNullOrWhiteSpace(TessdataPathBox.Text) ? null : TessdataPathBox.Text.Trim();
+        DownloadOcrLangButton.IsEnabled = false;
+        OcrLangStatusText.Text = $"Downloading '{lang}.traineddata'...";
+
+        try
+        {
+            var progress = new Progress<double>(pct =>
+                OcrLangStatusText.Text = $"Downloading '{lang}.traineddata'... {(int)pct}%");
+
+            string savedPath = await DvdSubtitleOcr.DownloadLanguageAsync(lang, tessPath, progress);
+            _updatingOcrUi = true;
+            try
+            {
+                RefreshOcrLanguageChoices(lang);
+            }
+            finally
+            {
+                _updatingOcrUi = false;
+            }
+
+            OcrLangStatusText.Text = $"Downloaded '{lang}.traineddata' to {Path.GetDirectoryName(savedPath)}.";
+        }
+        catch (Exception ex)
+        {
+            OcrLangStatusText.Text = $"Download failed: {ex.Message}";
+            ShowStatus(InfoBarSeverity.Error, "OCR Language Download Failed", ex.Message);
+        }
+        finally
+        {
+            DownloadOcrLangButton.IsEnabled = !_isBusy;
+        }
     }
 
     private void ShowStatus(InfoBarSeverity severity, string title, string message)

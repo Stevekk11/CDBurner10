@@ -59,6 +59,8 @@ public class AppSettings
     public bool CopyIgnoreUnreadableData { get; set; } = false;
     public int CopyReadRetries { get; set; } = 3;
     public bool DvdMenuProbeTitleDetection { get; set; } = false;
+    public string TessdataPath { get; set; } = string.Empty;
+    public string SubtitleOcrLanguage { get; set; } = "eng";
     public int CopyImageType { get; set; } = 0;
     public bool CopyEjectDisc { get; set; } = false;
     public bool CopyFinaliseDisc { get; set; } = true;
