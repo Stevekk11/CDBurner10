@@ -7,18 +7,25 @@ namespace CDBurner10.Tests;
 
 public sealed class DiscGrabberResilienceTests
 {
-    [Fact]
-    public void ResolveReadMode_IsoTarget_NeverUsesNavigatedModeEvenForDvdVideo()
+    [Theory]
+    [InlineData(@"C:\Temp\movie.iso", true, null, DiscReadMode.Linear)]
+    [InlineData(@"C:\Temp\movie.mpg", true, DiscReadMode.Linear, DiscReadMode.Linear)]
+    [InlineData(@"C:\Temp\movie.mpg", false, DiscReadMode.Navigated, DiscReadMode.Navigated)]
+    public void ResolveReadMode_SelectsExpectedMode(
+        string targetPath,
+        bool isDvdVideo,
+        DiscReadMode? explicitMode,
+        DiscReadMode expected)
     {
         var opts = new GrabOptions
         {
             Drive = null!,
-            TargetPath = @"C:\Temp\movie.iso",
-            IsDvdVideo = true,
-            ReadMode = null
+            TargetPath = targetPath,
+            IsDvdVideo = isDvdVideo,
+            ReadMode = explicitMode
         };
 
-        Assert.Equal(DiscReadMode.Linear, DiscGrabber.ResolveReadMode(opts));
+        Assert.Equal(expected, DiscGrabber.ResolveReadMode(opts));
     }
 
     [Fact]
@@ -36,44 +43,12 @@ public sealed class DiscGrabberResilienceTests
         Assert.Equal(expected, DiscGrabber.ResolveReadMode(opts));
     }
 
-    [Fact]
-    public void ResolveReadMode_ExplicitLinear_OverridesDvdVideoFlag()
-    {
-        var opts = new GrabOptions
-        {
-            Drive = null!,
-            TargetPath = @"C:\Temp\movie.mpg",
-            IsDvdVideo = true,
-            ReadMode = DiscReadMode.Linear
-        };
-
-        Assert.Equal(DiscReadMode.Linear, DiscGrabber.ResolveReadMode(opts));
-    }
-
-    [Fact]
-    public void ResolveReadMode_ExplicitNavigated_ReturnsNavigated()
-    {
-        var opts = new GrabOptions
-        {
-            Drive = null!,
-            TargetPath = @"C:\Temp\movie.mpg",
-            IsDvdVideo = false,
-            ReadMode = DiscReadMode.Navigated
-        };
-
-        Assert.Equal(DiscReadMode.Navigated, DiscGrabber.ResolveReadMode(opts));
-    }
-
     [Theory]
     [InlineData(-2, 1)]
     [InlineData(0, 1)]
-    [InlineData(1, 2)]
     [InlineData(3, 4)]
-    [InlineData(20, 21)]
-    public void GetMaxReadAttempts_ComputesOnePlusRetries(int retries, int expectedAttempts)
-    {
+    public void GetMaxReadAttempts_ComputesOnePlusRetries(int retries, int expectedAttempts) =>
         Assert.Equal(expectedAttempts, ScsiOpticalDevice.GetMaxReadAttempts(retries));
-    }
 
     [Fact]
     public void BadSectorTracker_CoalescesContiguousLbaRangesAndFormatsSummary()

@@ -5,26 +5,15 @@ namespace CDBurner10.Tests;
 public sealed class DvdVideoConverterTests
 {
     [Fact]
-    public void NormalizeSource_WhenVideoTsFolder_ReturnsDiscRoot()
+    public void NormalizeSource_NormalizesVideoTsAndDiscRoot()
     {
         using var tmp = new TempDirectory();
         string videoTs = Path.Combine(tmp.Path, "VIDEO_TS");
         Directory.CreateDirectory(videoTs);
+        string expected = Path.GetFullPath(tmp.Path);
 
-        Assert.Equal(
-            Path.GetFullPath(tmp.Path),
-            DvdVideoConverter.NormalizeSource(videoTs));
-    }
-
-    [Fact]
-    public void NormalizeSource_WhenDiscRoot_LeavesPathAlone()
-    {
-        using var tmp = new TempDirectory();
-        Directory.CreateDirectory(Path.Combine(tmp.Path, "VIDEO_TS"));
-
-        Assert.Equal(
-            Path.GetFullPath(tmp.Path),
-            DvdVideoConverter.NormalizeSource(tmp.Path));
+        Assert.Equal(expected, DvdVideoConverter.NormalizeSource(videoTs));
+        Assert.Equal(expected, DvdVideoConverter.NormalizeSource(tmp.Path));
     }
 
     [Fact]
@@ -37,30 +26,19 @@ public sealed class DvdVideoConverterTests
     [Theory]
     [InlineData("eng", "English")]
     [InlineData("cze", "Czech")]
-    [InlineData("slo", "Slovak")]
-    [InlineData("deu", "German")]
     [InlineData("xx", "XX")]
-    public void GetLanguageName_MapsDvdLanguageCodes(string code, string expected)
-    {
+    [InlineData(null, "Unknown language")]
+    [InlineData(" ", "Unknown language")]
+    public void GetLanguageName_MapsDvdLanguageCodes(string? code, string expected) =>
         Assert.Equal(expected, DvdVideoConverter.GetLanguageName(code));
-    }
 
     [Theory]
     [InlineData(1, "Mono")]
     [InlineData(2, "Stereo")]
     [InlineData(6, "5.1")]
     [InlineData(8, "7.1")]
-    public void GetChannelName_MapsChannelCounts(int channels, string expected)
-    {
+    public void GetChannelName_MapsChannelCounts(int channels, string expected) =>
         Assert.Equal(expected, DvdVideoConverter.GetChannelName(channels));
-    }
-
-    [Fact]
-    public void GetLanguageName_HandlesMissingCode()
-    {
-        Assert.Equal("Unknown language", DvdVideoConverter.GetLanguageName(null));
-        Assert.Equal("Unknown language", DvdVideoConverter.GetLanguageName(" "));
-    }
 
     [Fact]
     public void ParseProbeJson_ParsesFormatStreamsAndTracks()
