@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = "10.7.6.0",
+    [string]$Version = "10.7.7.0",
     [switch]$SkipPublish
 )
 
