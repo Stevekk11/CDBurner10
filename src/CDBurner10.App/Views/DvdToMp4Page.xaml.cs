@@ -1199,7 +1199,8 @@ public sealed partial class DvdToMp4Page : Page
         var picked = await LanPeerPickerDialog.ShowAsync(
             XamlRoot,
             Loc.T("Convert DVD to MP4 Across LAN"),
-            Loc.T("Each selected LAN machine probes its inserted DVD and converts the main title to MP4 using your current encoding settings."));
+            Loc.T("Each selected LAN machine probes its inserted DVD and converts the main title to MP4 using your current encoding settings."),
+            showPullOutputOption: true);
         if (picked is null) return;
 
         int crf = 21;
@@ -1222,10 +1223,20 @@ public sealed partial class DvdToMp4Page : Page
             _ => DvdMp4AspectRatio.Auto
         };
 
+        var selectedAudio = AudioComboBox.SelectedItem as DvdAudioTrack;
         var subtitleChoice = SubtitleComboBox.SelectedItem as DvdSubtitleChoice;
+        string? preferredSubLang = subtitleChoice?.Ordinal is int subOrd
+            ? _info?.SubtitleTracks.FirstOrDefault(t => t.Ordinal == subOrd)?.Language
+            : null;
+
         var subtitleOutputMode = (SubtitleModeComboBox.SelectedItem as ComboBoxItem)?.Tag as string == "selectable"
             ? DvdSubtitleOutputMode.SelectableTrack
             : DvdSubtitleOutputMode.BurnIn;
+
+        int readSpeed = IsOpticalMode
+            ? (ReadSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0
+            : 0;
+        string? ocrLang = ResolveSelectedOcrLanguageCode();
 
         try
         {
@@ -1234,7 +1245,9 @@ public sealed partial class DvdToMp4Page : Page
                 OperationType = LanOperationType.DvdToMp4,
                 Title = Loc.F("DVD to MP4 ({0} Peer(s))", picked.Targets.Count),
                 Targets = picked.Targets,
+                ReadSpeedKBps = readSpeed,
                 DvdTitleNumber = GetSelectedTitleNumber(),
+                DvdAngleNumber = GetSelectedAngleNumber(),
                 DvdCrf = Math.Clamp(crf, 14, 32),
                 DvdPreset = LanSecurity.SanitizeFfmpegPreset(preset),
                 DvdEncoder = encoderPref,
@@ -1242,7 +1255,11 @@ public sealed partial class DvdToMp4Page : Page
                 DvdDeinterlace = DeinterlaceCheckBox.IsChecked == true,
                 DvdStereoDownmix = StereoDownmixCheckBox.IsChecked == true,
                 DvdIncludeFirstSubtitle = subtitleChoice?.Ordinal is not null,
-                DvdSubtitleOutputMode = subtitleOutputMode
+                DvdSubtitleOutputMode = subtitleOutputMode,
+                DvdPreferredAudioLanguage = selectedAudio?.Language,
+                DvdPreferredSubtitleLanguage = preferredSubLang,
+                DvdSubtitleOcrLanguage = ocrLang,
+                PullOutputToCoordinator = picked.PullOutputToCoordinator
             };
 
             var batch = AppServices.Current.Lan.StartBatchOperation(spec);

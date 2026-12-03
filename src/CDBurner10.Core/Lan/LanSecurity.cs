@@ -365,6 +365,19 @@ public static partial class LanSecurity
     /// <summary>
     /// Strictly allowlists x264/ffmpeg encoder presets from remote peers to prevent argument injection.
     /// </summary>
+    public static string SanitizeFileToken(string? raw, string fallback = "Item")
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return fallback;
+
+        var safeChars = raw.Trim()
+            .Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or ' ' ? c : '_')
+            .Take(60)
+            .ToArray();
+        string cleaned = new string(safeChars).Trim('_', ' ', '.');
+        return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
+    }
+
     public static string SanitizeFfmpegPreset(string? preset)
     {
         if (!string.IsNullOrWhiteSpace(preset) && AllowedFfmpegPresets.Contains(preset.Trim()))

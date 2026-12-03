@@ -67,7 +67,8 @@ public sealed record LanOperationAckPayload(
 public sealed record LanFileCompletePayload(
     string OperationId,
     long TotalBytesSent,
-    string Sha256Hex);
+    string Sha256Hex,
+    string? FileName = null);
 
 public sealed record LanOperationCancelPayload(
     string OperationId,

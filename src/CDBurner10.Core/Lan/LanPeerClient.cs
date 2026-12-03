@@ -58,7 +58,8 @@ public sealed class LanPeerClient
         string? localIsoFilePath,
         LanClientAuthContext authContext,
         IProgress<LanOperationProgressEvent> progress,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? pullOutputDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(peer);
         ArgumentNullException.ThrowIfNull(request);
@@ -172,73 +173,139 @@ public sealed class LanPeerClient
             }
         }
 
-        // Stream live progress until remote OperationFinished
+        // Stream live progress (and optional pulled output file) until remote OperationFinished
         using var ctReg = ct.Register(() => _ = SendRemoteCancelAsync());
-        while (true)
-        {
-            LanFrame? frame;
-            try
-            {
-                frame = await LanProtocol.ReadFrameAsync(ssl, LanConstants.MaxControlFrameBytes, CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ct.IsCancellationRequested)
-            {
-                Report(LanPeerOpState.Cancelled, 0, "Operation cancelled.");
-                throw new OperationCanceledException("LAN operation cancelled.", ex, ct);
-            }
+        int maxIncomingFrame = Math.Max(LanConstants.MaxControlFrameBytes, LanConstants.FileChunkSizeBytes + 4096);
+        FileStream? pullStream = null;
+        string? pullTempPath = null;
+        string? pulledFinalName = null;
+        IncrementalHash? pullHasher = null;
+        long pullBytesReceived = 0;
 
-            if (frame is null)
+        try
+        {
+            while (true)
             {
-                if (ct.IsCancellationRequested)
+                LanFrame? frame;
+                try
+                {
+                    frame = await LanProtocol.ReadFrameAsync(ssl, maxIncomingFrame, CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ct.IsCancellationRequested)
                 {
                     Report(LanPeerOpState.Cancelled, 0, "Operation cancelled.");
-                    throw new OperationCanceledException(ct);
+                    throw new OperationCanceledException("LAN operation cancelled.", ex, ct);
                 }
-                throw new EndOfStreamException($"Lost connection to '{peer.DisplayName}' before operation finished.");
+
+                if (frame is null)
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        Report(LanPeerOpState.Cancelled, 0, "Operation cancelled.");
+                        throw new OperationCanceledException(ct);
+                    }
+                    throw new EndOfStreamException($"Lost connection to '{peer.DisplayName}' before operation finished.");
+                }
+
+                switch (frame.Value.Type)
+                {
+                    case LanMessageType.FileChunk:
+                        if (!string.IsNullOrWhiteSpace(pullOutputDirectory))
+                        {
+                            if (pullStream is null)
+                            {
+                                Directory.CreateDirectory(pullOutputDirectory);
+                                pullTempPath = Path.Combine(pullOutputDirectory, $"pull_{request.OperationId}_{Guid.NewGuid():N}.tmp");
+                                pullStream = new FileStream(pullTempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+                                pullHasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                            }
+
+                            var payload = frame.Value.Payload;
+                            await pullStream.WriteAsync(payload, CancellationToken.None).ConfigureAwait(false);
+                            pullHasher!.AppendData(payload);
+                            pullBytesReceived += payload.Length;
+                        }
+                        break;
+
+                    case LanMessageType.FileComplete:
+                        if (pullStream is not null && pullTempPath is not null && pullHasher is not null && !string.IsNullOrWhiteSpace(pullOutputDirectory))
+                        {
+                            var complete = LanProtocol.DeserializeJson<LanFileCompletePayload>(frame.Value.Payload);
+                            await pullStream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                            await pullStream.DisposeAsync().ConfigureAwait(false);
+                            pullStream = null;
+
+                            string actualSha = Convert.ToHexString(pullHasher.GetHashAndReset()).ToLowerInvariant();
+                            pullHasher.Dispose();
+                            pullHasher = null;
+
+                            if (!string.Equals(actualSha, complete.Sha256Hex, StringComparison.OrdinalIgnoreCase))
+                                throw new InvalidOperationException("Pulled file SHA-256 verification failed.");
+
+                            string peerPrefix = LanSecurity.SanitizeFileToken(peer.DisplayName, "Peer");
+                            string rawName = Path.GetFileName(string.IsNullOrWhiteSpace(complete.FileName) ? $"{request.OperationId}.bin" : complete.FileName);
+                            string finalPath = Path.Combine(pullOutputDirectory, $"{peerPrefix}_{rawName}");
+                            File.Move(pullTempPath, finalPath, overwrite: true);
+                            pullTempPath = null;
+                            pulledFinalName = Path.GetFileName(finalPath);
+                        }
+                        break;
+
+                    case LanMessageType.OperationProgress:
+                        var prog = LanProtocol.DeserializeJson<LanOperationProgressPayload>(frame.Value.Payload);
+                        if (!string.IsNullOrWhiteSpace(prog.DriveDisplayName))
+                            driveLabel = prog.DriveDisplayName;
+
+                        Report(
+                            prog.State,
+                            prog.Percent,
+                            string.IsNullOrWhiteSpace(prog.Message) ? $"{prog.State} ({prog.Percent}%)" : prog.Message,
+                            prog.BufferPercent,
+                            TimeSpan.FromSeconds(Math.Max(0, prog.TimeRemainingSeconds)));
+                        break;
+
+                    case LanMessageType.OperationFinished:
+                        var fin = LanProtocol.DeserializeJson<LanOperationFinishedPayload>(frame.Value.Payload);
+                        if (fin.FinalState == LanPeerOpState.Completed)
+                        {
+                            string doneMsg = !string.IsNullOrWhiteSpace(pulledFinalName)
+                                ? $"Saved '{pulledFinalName}' ({FileSizeFormatter.Format(pullBytesReceived)}) to this PC."
+                                : (string.IsNullOrWhiteSpace(fin.Message) ? "Completed successfully." : fin.Message);
+                            Report(LanPeerOpState.Completed, 100, doneMsg);
+                            return auth;
+                        }
+                        if (fin.FinalState == LanPeerOpState.Cancelled)
+                        {
+                            Report(LanPeerOpState.Cancelled, 0,
+                                string.IsNullOrWhiteSpace(fin.Message) ? "Cancelled." : fin.Message);
+                            throw new OperationCanceledException(fin.Message);
+                        }
+
+                        string errMsg = string.IsNullOrWhiteSpace(fin.ErrorMessage)
+                            ? (string.IsNullOrWhiteSpace(fin.Message) ? "Remote operation failed." : fin.Message)
+                            : fin.ErrorMessage;
+                        Report(LanPeerOpState.Failed, 0, "Operation failed.", error: errMsg);
+                        throw new InvalidOperationException(errMsg);
+
+                    case LanMessageType.Pong:
+                        break;
+
+                    default:
+                        throw new LanSecurityException($"Unexpected frame type {frame.Value.Type} received from peer.");
+                }
             }
-
-            switch (frame.Value.Type)
+        }
+        finally
+        {
+            if (pullStream is not null)
             {
-                case LanMessageType.OperationProgress:
-                    var prog = LanProtocol.DeserializeJson<LanOperationProgressPayload>(frame.Value.Payload);
-                    if (!string.IsNullOrWhiteSpace(prog.DriveDisplayName))
-                        driveLabel = prog.DriveDisplayName;
-
-                    Report(
-                        prog.State,
-                        prog.Percent,
-                        string.IsNullOrWhiteSpace(prog.Message) ? $"{prog.State} ({prog.Percent}%)" : prog.Message,
-                        prog.BufferPercent,
-                        TimeSpan.FromSeconds(Math.Max(0, prog.TimeRemainingSeconds)));
-                    break;
-
-                case LanMessageType.OperationFinished:
-                    var fin = LanProtocol.DeserializeJson<LanOperationFinishedPayload>(frame.Value.Payload);
-                    if (fin.FinalState == LanPeerOpState.Completed)
-                    {
-                        Report(LanPeerOpState.Completed, 100,
-                            string.IsNullOrWhiteSpace(fin.Message) ? "Completed successfully." : fin.Message);
-                        return auth;
-                    }
-                    if (fin.FinalState == LanPeerOpState.Cancelled)
-                    {
-                        Report(LanPeerOpState.Cancelled, 0,
-                            string.IsNullOrWhiteSpace(fin.Message) ? "Cancelled." : fin.Message);
-                        throw new OperationCanceledException(fin.Message);
-                    }
-
-                    string errMsg = string.IsNullOrWhiteSpace(fin.ErrorMessage)
-                        ? (string.IsNullOrWhiteSpace(fin.Message) ? "Remote operation failed." : fin.Message)
-                        : fin.ErrorMessage;
-                    Report(LanPeerOpState.Failed, 0, "Operation failed.", error: errMsg);
-                    throw new InvalidOperationException(errMsg);
-
-                case LanMessageType.Pong:
-                    break;
-
-                default:
-                    throw new LanSecurityException($"Unexpected frame type {frame.Value.Type} received from peer.");
+                try { await pullStream.DisposeAsync().ConfigureAwait(false); } catch { }
+            }
+            pullHasher?.Dispose();
+            if (!string.IsNullOrWhiteSpace(pullTempPath))
+            {
+                try { if (File.Exists(pullTempPath)) File.Delete(pullTempPath); } catch { }
             }
         }
     }

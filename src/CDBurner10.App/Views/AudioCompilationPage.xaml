@@ -61,6 +61,9 @@
                     <AppBarButton Label="Rip Audio CD..." Click="RipCd_Click">
                         <AppBarButton.Icon><FontIcon Glyph="&#xE958;" /></AppBarButton.Icon>
                     </AppBarButton>
+                    <AppBarButton Label="Rip Audio CD Across LAN..." Click="RipCdAcrossLan_Click">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xE968;" /></AppBarButton.Icon>
+                    </AppBarButton>
                     <AppBarButton Label="Randomize Track Order" Click="Randomize_Click">
                         <AppBarButton.Icon><FontIcon Glyph="&#xE8B1;" /></AppBarButton.Icon>
                     </AppBarButton>

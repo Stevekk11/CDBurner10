@@ -328,16 +328,14 @@ public sealed partial class DataCompilationPage : Page
 
         try
         {
-            string tempIso = AppServices.Current.Settings.GetTempFileName(".iso");
-            await comp.DataBurner.SaveIsoAsync(tempIso, comp.Name);
-
             var s = AppServices.Current.Settings.Current;
             var spec = new LanBatchOperationSpec
             {
                 OperationType = LanOperationType.BurnIso,
                 Title = Loc.F("Burn Data Compilation: {0}", comp.Name),
                 Targets = picked.Targets,
-                LocalIsoFilePath = tempIso,
+                LocalIsoBuilder = (isoPath, progress, ct) =>
+                    comp.DataBurner.SaveIsoAsync(isoPath, comp.Name, progress, ct),
                 DeleteLocalIsoOnCompletion = true,
                 WriteSpeedKBps = s.LastDataBurnSpeed,
                 FinalizeDisc = s.DataBurnFinalize,

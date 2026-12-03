@@ -811,5 +811,20 @@
   "LAN Erase Started": "LAN-Löschvorgang gestartet",
   "LAN Conversion Started": "LAN-Konvertierung gestartet",
   "Update Now": "Jetzt aktualisieren",
-  "Retry Update": "Update wiederholen"
+  "Retry Update": "Update wiederholen",
+  "Transfer output files back to this PC's LAN output folder (TLS + SHA-256)": "Ausgabedateien zurück in den LAN-Ausgabeordner dieses PCs übertragen (TLS + SHA-256)",
+  "Sandboxed Folder for LAN Output Files (Copy Disc, DVD to MP4, Copy Movies, Rip CD & Pulled Files)": "Isolierter Ordner für LAN-Ausgabedateien (Disc kopieren, DVD zu MP4, Filme kopieren, CD rippen & übertragene Dateien)",
+  "Extract main movie (.mpg, ARccOS safe) on every selected LAN peer": "Hauptfilm (.mpg, ARccOS-sicher) auf jedem ausgewählten LAN-Peer extrahieren",
+  "Extract Main Movie (.mpg) ({0} Peer(s))": "Hauptfilm extrahieren (.mpg) ({0} Peer(s))",
+  "Burn Video DVD Across LAN": "Video-DVD über LAN brennen",
+  "Builds a temporary UDF 1.02 + ISO9660 DVD-Video ISO for '{0}' and distributes it to all selected LAN machines.": "Erstellt ein temporäres UDF 1.02 + ISO9660 DVD-Video-ISO für '{0}' und verteilt es an alle ausgewählten LAN-Rechner.",
+  "Burn Video DVD: {0} ({1} Peer(s))": "Video-DVD brennen: {0} ({1} Peer(s))",
+  "Please select a valid VIDEO_TS folder before burning across LAN.": "Bitte wählen Sie vor dem Brennen über LAN einen gültigen VIDEO_TS-Ordner aus.",
+  "Copy Movies Across LAN": "Filme über LAN kopieren",
+  "Each selected LAN machine scans its inserted disc for movie files and copies them to its configured LAN output folder using your current options.": "Jeder ausgewählte LAN-Rechner durchsucht seine eingelegte Disc nach Filmdateien und kopiert sie mit Ihren aktuellen Optionen in seinen LAN-Ausgabeordner.",
+  "Copy Movies ({0} Peer(s))": "Filme kopieren ({0} Peer(s))",
+  "Rip Audio CD Across LAN...": "Audio-CD über LAN rippen...",
+  "Rip Audio CD Across LAN": "Audio-CD über LAN rippen",
+  "Each selected LAN machine rips all audio tracks from its inserted Audio CD to WAV files in its configured LAN output folder.": "Jeder ausgewählte LAN-Rechner rippt alle Audiotracks seiner eingelegten Audio-CD als WAV-Dateien in seinen LAN-Ausgabeordner.",
+  "Rip Audio CD ({0} Peer(s))": "Audio-CD rippen ({0} Peer(s))"
 }

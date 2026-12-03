@@ -4,7 +4,9 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
+using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Lan;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
@@ -383,7 +385,40 @@ public sealed partial class CopyMoviesPage : Page
         IncludeSubtitlesCheckBox.IsEnabled = enabled;
         OverwriteExistingCheckBox.IsEnabled = enabled;
         ConvertLegacyToMp4CheckBox.IsEnabled = enabled;
+        CopyAcrossLanButton.IsEnabled = enabled;
         CancelCopyButton.IsEnabled = !enabled;
+    }
+
+    private async void CopyAcrossLanButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+
+        var picked = await LanPeerPickerDialog.ShowAsync(
+            XamlRoot,
+            Loc.T("Copy Movies Across LAN"),
+            Loc.T("Each selected LAN machine scans its inserted disc for movie files and copies them to its configured LAN output folder using your current options."));
+        if (picked is null) return;
+
+        try
+        {
+            var spec = new LanBatchOperationSpec
+            {
+                OperationType = LanOperationType.CopyMovies,
+                Title = Loc.F("Copy Movies ({0} Peer(s))", picked.Targets.Count),
+                Targets = picked.Targets,
+                CopyMoviesPreserveSubfolders = PreserveSubfoldersCheckBox.IsChecked == true,
+                CopyMoviesIncludeSubtitles = IncludeSubtitlesCheckBox.IsChecked == true,
+                CopyMoviesConvertLegacyToMp4 = ConvertLegacyToMp4CheckBox.IsChecked == true
+            };
+
+            var batch = AppServices.Current.Lan.StartBatchOperation(spec);
+            AppServices.Current.ShowLanProgressWindow(batch);
+            ShowStatus(InfoBarSeverity.Success, Loc.T("LAN Copy Started"), Loc.F("Started '{0}' across {1} machine(s).", spec.Title, picked.Targets.Count));
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(InfoBarSeverity.Error, Loc.T("Could Not Start LAN Operation"), ex.Message);
+        }
     }
 
     private void ShowStatus(InfoBarSeverity severity, string title, string message)

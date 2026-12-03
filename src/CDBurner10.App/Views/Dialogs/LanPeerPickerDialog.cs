@@ -7,7 +7,8 @@ namespace CDBurner10.App.Views.Dialogs;
 
 public sealed record LanPeerPickerResult(
     IReadOnlyList<LanTargetPeerSpec> Targets,
-    int SelectedModeIndex);
+    int SelectedModeIndex,
+    bool PullOutputToCoordinator = false);
 
 /// <summary>
 /// Reusable dialog for selecting target LAN machines directly from any sidebar tool
@@ -42,7 +43,9 @@ public static class LanPeerPickerDialog
         string? primaryButtonText = null,
         bool defaultIncludeLocal = true,
         IReadOnlyList<string>? modeChoices = null,
-        int defaultModeIndex = 0)
+        int defaultModeIndex = 0,
+        bool showPullOutputOption = false,
+        bool defaultPullOutput = false)
     {
         var lan = AppServices.Current.Lan;
         var settings = AppServices.Current.Settings.Current;
@@ -135,6 +138,17 @@ public static class LanPeerPickerDialog
             Visibility = Visibility.Collapsed
         };
         rootPanel.Children.Add(hintText);
+
+        CheckBox? pullOutputCheck = null;
+        if (showPullOutputOption)
+        {
+            pullOutputCheck = new CheckBox
+            {
+                Content = Loc.T("Transfer output files back to this PC's LAN output folder (TLS + SHA-256)"),
+                IsChecked = defaultPullOutput
+            };
+            rootPanel.Children.Add(pullOutputCheck);
+        }
 
         var peerRows = new List<(LanPeerInfo Peer, CheckBox Check, ComboBox? DriveCombo)>();
 
@@ -249,6 +263,9 @@ public static class LanPeerPickerDialog
         if (selectedTargets.Count == 0)
             return null;
 
-        return new LanPeerPickerResult(selectedTargets, modeRadio?.SelectedIndex ?? 0);
+        return new LanPeerPickerResult(
+            selectedTargets,
+            modeRadio?.SelectedIndex ?? 0,
+            pullOutputCheck?.IsChecked == true);
     }
 }

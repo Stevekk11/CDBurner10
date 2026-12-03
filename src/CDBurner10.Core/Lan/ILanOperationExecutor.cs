@@ -1,3 +1,4 @@
+using CDBurner10.Core.Audio;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Dvd;
 using CDBurner10.Core.Settings;
@@ -11,7 +12,8 @@ public sealed record LanExecutionUpdate(
     int BufferPercent = 0,
     TimeSpan TimeRemaining = default,
     string Message = "",
-    string DriveDisplayName = "");
+    string DriveDisplayName = "",
+    string? OutputFilePath = null);
 
 /// <summary>
 /// Abstraction for executing optical media operations on the local machine (for both local and remote-triggered LAN tasks).
@@ -208,6 +210,14 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
                 await ExecuteDvdToMp4Async(drive, request, progress, ct).ConfigureAwait(false);
                 break;
 
+            case LanOperationType.CopyMovies:
+                await ExecuteCopyMoviesAsync(drive, request, progress, ct).ConfigureAwait(false);
+                break;
+
+            case LanOperationType.RipAudioCd:
+                await ExecuteRipAudioCdAsync(drive, request, progress, ct).ConfigureAwait(false);
+                break;
+
             case LanOperationType.EjectTray:
                 progress.Report(new LanExecutionUpdate(LanPeerOpState.Preparing, 30, Message: $"Ejecting tray on {driveName}...", DriveDisplayName: driveName));
                 await drive.EjectAsync().ConfigureAwait(false);
@@ -274,11 +284,13 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
 
         string copyDir = GetSafeLanCopyOutputDirectory();
         Directory.CreateDirectory(copyDir);
+        string ext = request.CopyMainTitleMpg ? ".mpg" : ".iso";
         string outputPath = LanSecurity.CreateSafeCopyOutputPath(
             copyDir,
             request.OperationId,
             request.CopyOutputNamePrefix,
-            discInfo.DiscLabel);
+            discInfo.DiscLabel,
+            extension: ext);
 
         progress.Report(new LanExecutionUpdate(
             LanPeerOpState.Preparing,
@@ -296,8 +308,10 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
             DisableHardwareErrorCorrection = request.DisableHardwareErrorCorrection,
             NumberOfReadRetries = Math.Clamp(request.ReadRetries, 0, 20),
             DecryptCss = request.DecryptCss,
-            ReadMode = DiscReadMode.Linear,
-            AllowUnfinalizedRecovery = false
+            IsDvdVideo = request.CopyMainTitleMpg || DvdNavigationWalker.IsDvdVideoDrive(sourceDrive),
+            ReadMode = request.CopyMainTitleMpg ? DiscReadMode.Navigated : DiscReadMode.Linear,
+            TargetTitle = Math.Clamp(request.DvdTitleNumber, 0, 99),
+            AllowUnfinalizedRecovery = request.AllowUnfinalizedRecovery
         };
 
         var grabProgress = new Progress<BurnProgress>(p =>
@@ -330,7 +344,8 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
             LanPeerOpState.Completed,
             100,
             Message: $"Saved '{Path.GetFileName(outputPath)}' ({FileSizeFormatter.Format(size)}){badNote}",
-            DriveDisplayName: driveName));
+            DriveDisplayName: driveName,
+            OutputFilePath: outputPath));
     }
 
     private async Task ExecuteCopyDiscToDiscAsync(
@@ -475,14 +490,35 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
             discInfo.DiscLabel,
             extension: ".mp4");
 
-        int? subOrdinal = request.DvdIncludeFirstSubtitle && info.SubtitleTracks.Count > 0 ? 0 : null;
+        int audioOrdinal = 0;
+        if (!string.IsNullOrWhiteSpace(request.DvdPreferredAudioLanguage) && info.AudioTracks.Count > 0)
+        {
+            var matchedAudio = info.AudioTracks.FirstOrDefault(t =>
+                string.Equals(t.Language, request.DvdPreferredAudioLanguage, StringComparison.OrdinalIgnoreCase));
+            if (matchedAudio is not null)
+                audioOrdinal = matchedAudio.Ordinal;
+        }
+
+        int? subOrdinal = null;
+        if (request.DvdIncludeFirstSubtitle && info.SubtitleTracks.Count > 0)
+        {
+            var matchedSub = !string.IsNullOrWhiteSpace(request.DvdPreferredSubtitleLanguage)
+                ? info.SubtitleTracks.FirstOrDefault(t =>
+                    string.Equals(t.Language, request.DvdPreferredSubtitleLanguage, StringComparison.OrdinalIgnoreCase))
+                : null;
+            subOrdinal = matchedSub?.Ordinal ?? 0;
+        }
+
         var mp4Options = new DvdMp4Options
         {
             TitleNumber = info.TitleNumber,
-            AudioOrdinal = 0,
+            AngleNumber = Math.Clamp(request.DvdAngleNumber, 0, 9),
+            AudioOrdinal = audioOrdinal,
             SubtitleOrdinal = subOrdinal,
             SubtitleOutputMode = request.DvdSubtitleOutputMode,
-            SubtitleOcrLanguage = _settings.Current.SubtitleOcrLanguage,
+            SubtitleOcrLanguage = !string.IsNullOrWhiteSpace(request.DvdSubtitleOcrLanguage)
+                ? request.DvdSubtitleOcrLanguage
+                : _settings.Current.SubtitleOcrLanguage,
             TessdataPath = _settings.Current.TessdataPath,
             Crf = Math.Clamp(request.DvdCrf, 14, 32),
             Preset = LanSecurity.SanitizeFfmpegPreset(request.DvdPreset),
@@ -523,6 +559,139 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
             LanPeerOpState.Completed,
             100,
             Message: $"Saved '{Path.GetFileName(outputPath)}' ({FileSizeFormatter.Format(outSize)})",
+            DriveDisplayName: driveName,
+            OutputFilePath: outputPath));
+    }
+
+    private async Task ExecuteCopyMoviesAsync(
+        DriveModel sourceDrive,
+        LanOperationRequest request,
+        IProgress<LanExecutionUpdate> progress,
+        CancellationToken ct)
+    {
+        string driveName = sourceDrive.DisplayName;
+        var discInfo = await sourceDrive.RefreshDiscInfoAsync().ConfigureAwait(false);
+        if (!discInfo.HasDisc)
+            throw new InvalidOperationException($"No disc inserted in {driveName}.");
+
+        string root = $"{sourceDrive.Letter}:\\";
+        progress.Report(new LanExecutionUpdate(
+            LanPeerOpState.Preparing,
+            0,
+            Message: $"Scanning {driveName} for movie files...",
+            DriveDisplayName: driveName));
+
+        var movies = await Task.Run(() => DiscMovieCopier.ScanDirectory(root), ct).ConfigureAwait(false);
+        if (movies.Count == 0)
+            throw new InvalidOperationException($"No movie files found on {driveName}.");
+
+        string baseOut = GetSafeLanCopyOutputDirectory();
+        string folderName = LanSecurity.SanitizeFileToken(
+            string.IsNullOrWhiteSpace(request.CopyOutputNamePrefix) ? discInfo.DiscLabel : request.CopyOutputNamePrefix,
+            $"Movies_{DateTime.Now:yyyyMMdd_HHmmss}");
+        string destDir = Path.Combine(baseOut, folderName);
+        Directory.CreateDirectory(destDir);
+
+        var copyProgress = new Progress<MovieCopyProgress>(p =>
+        {
+            progress.Report(new LanExecutionUpdate(
+                LanPeerOpState.Grabbing,
+                Math.Clamp(p.Percent, 0, 99),
+                Message: $"Copying {p.CurrentFileName} ({p.CurrentFileIndex}/{p.TotalFiles})...",
+                DriveDisplayName: driveName));
+        });
+
+        var result = await DiscMovieCopier.CopyMoviesAsync(
+            movies,
+            destDir,
+            preserveSubfolders: request.CopyMoviesPreserveSubfolders,
+            includeSubtitles: request.CopyMoviesIncludeSubtitles,
+            overwriteExisting: false,
+            convertLegacyToMp4: request.CopyMoviesConvertLegacyToMp4,
+            progress: copyProgress,
+            ct: ct).ConfigureAwait(false);
+
+        if (request.EjectAfterCopy)
+        {
+            try { await sourceDrive.EjectAsync().ConfigureAwait(false); } catch { }
+        }
+
+        progress.Report(new LanExecutionUpdate(
+            LanPeerOpState.Completed,
+            100,
+            Message: $"Copied {result.FilesCopied} movie(s) ({FileSizeFormatter.Format(result.TotalBytesCopied)}) to '{folderName}'.",
+            DriveDisplayName: driveName));
+    }
+
+    private async Task ExecuteRipAudioCdAsync(
+        DriveModel sourceDrive,
+        LanOperationRequest request,
+        IProgress<LanExecutionUpdate> progress,
+        CancellationToken ct)
+    {
+        string driveName = sourceDrive.DisplayName;
+        var discInfo = await sourceDrive.RefreshDiscInfoAsync().ConfigureAwait(false);
+        if (!discInfo.HasDisc)
+            throw new InvalidOperationException($"No Audio CD inserted in {driveName}.");
+
+        var audioTracks = discInfo.Sessions
+            .SelectMany(s => s.Tracks)
+            .Where(t => t.IsAudio)
+            .ToList();
+
+        if (audioTracks.Count == 0)
+            throw new InvalidOperationException($"No audio tracks found on {driveName}.");
+
+        string baseOut = GetSafeLanCopyOutputDirectory();
+        var cdText = await Task.Run(() => CdAudioDevice.ReadCdText(sourceDrive.Letter), ct).ConfigureAwait(false);
+        cdText.TryGetValue("Album", out string? albumTitle);
+        string folderName = LanSecurity.SanitizeFileToken(
+            string.IsNullOrWhiteSpace(request.CopyOutputNamePrefix) ? (albumTitle ?? discInfo.DiscLabel) : request.CopyOutputNamePrefix,
+            $"AudioCD_{DateTime.Now:yyyyMMdd_HHmmss}");
+        string destDir = Path.Combine(baseOut, folderName);
+        Directory.CreateDirectory(destDir);
+
+        int total = audioTracks.Count;
+        for (int i = 0; i < total; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var track = audioTracks[i];
+            int trackNum = track.TrackNumber > 0 ? track.TrackNumber : (i + 1);
+            string trackName = cdText.TryGetValue($"Track{trackNum}", out var title) && !string.IsNullOrWhiteSpace(title)
+                ? $"{trackNum:00} - {LanSecurity.SanitizeFileToken(title, $"Track{trackNum:00}")}.wav"
+                : $"Track {trackNum:00}.wav";
+            string outPath = Path.Combine(destDir, trackName);
+
+            int basePct = i * 100 / total;
+            progress.Report(new LanExecutionUpdate(
+                LanPeerOpState.Grabbing,
+                basePct,
+                Message: $"Ripping track {trackNum}/{total} ({trackName})...",
+                DriveDisplayName: driveName));
+
+            var trackProgress = new Progress<double>(pct =>
+            {
+                int overall = Math.Clamp((int)((i + pct / 100.0) / total * 100.0), 0, 99);
+                progress.Report(new LanExecutionUpdate(
+                    LanPeerOpState.Grabbing,
+                    overall,
+                    Message: $"Ripping track {trackNum}/{total} ({(int)pct}%)...",
+                    DriveDisplayName: driveName));
+            });
+
+            await Task.Run(() =>
+                CdAudioDevice.RipTrackToWav(sourceDrive.Letter, trackNum, outPath, trackProgress, ct), ct).ConfigureAwait(false);
+        }
+
+        if (request.EjectAfterCopy)
+        {
+            try { await sourceDrive.EjectAsync().ConfigureAwait(false); } catch { }
+        }
+
+        progress.Report(new LanExecutionUpdate(
+            LanPeerOpState.Completed,
+            100,
+            Message: $"Ripped {total} audio track(s) to '{folderName}'.",
             DriveDisplayName: driveName));
     }
 

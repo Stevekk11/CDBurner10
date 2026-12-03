@@ -811,5 +811,20 @@
   "LAN Erase Started": "Borrado LAN iniciado",
   "LAN Conversion Started": "Conversión LAN iniciada",
   "Update Now": "Actualizar ahora",
-  "Retry Update": "Reintentar actualización"
+  "Retry Update": "Reintentar actualización",
+  "Transfer output files back to this PC's LAN output folder (TLS + SHA-256)": "Transferir archivos de salida de vuelta a la carpeta de salida LAN de este PC (TLS + SHA-256)",
+  "Sandboxed Folder for LAN Output Files (Copy Disc, DVD to MP4, Copy Movies, Rip CD & Pulled Files)": "Carpeta aislada para archivos de salida LAN (Copiar disco, DVD a MP4, Copiar películas, Extraer CD y archivos recibidos)",
+  "Extract main movie (.mpg, ARccOS safe) on every selected LAN peer": "Extraer película principal (.mpg, seguro para ARccOS) en cada equipo LAN seleccionado",
+  "Extract Main Movie (.mpg) ({0} Peer(s))": "Extraer película principal (.mpg) ({0} equipo(s))",
+  "Burn Video DVD Across LAN": "Grabar Video DVD por LAN",
+  "Builds a temporary UDF 1.02 + ISO9660 DVD-Video ISO for '{0}' and distributes it to all selected LAN machines.": "Crea una imagen ISO temporal UDF 1.02 + ISO9660 de DVD-Video para '{0}' y la distribuye a todos los equipos LAN seleccionados.",
+  "Burn Video DVD: {0} ({1} Peer(s))": "Grabar Video DVD: {0} ({1} equipo(s))",
+  "Please select a valid VIDEO_TS folder before burning across LAN.": "Seleccione una carpeta VIDEO_TS válida antes de grabar por LAN.",
+  "Copy Movies Across LAN": "Copiar películas por LAN",
+  "Each selected LAN machine scans its inserted disc for movie files and copies them to its configured LAN output folder using your current options.": "Cada equipo LAN seleccionado busca películas en su disco insertado y las copia en su carpeta de salida LAN con sus opciones actuales.",
+  "Copy Movies ({0} Peer(s))": "Copiar películas ({0} equipo(s))",
+  "Rip Audio CD Across LAN...": "Extraer CD de audio por LAN...",
+  "Rip Audio CD Across LAN": "Extraer CD de audio por LAN",
+  "Each selected LAN machine rips all audio tracks from its inserted Audio CD to WAV files in its configured LAN output folder.": "Cada equipo LAN seleccionado extrae todas las pistas de audio de su CD de audio insertado en archivos WAV en su carpeta de salida LAN.",
+  "Rip Audio CD ({0} Peer(s))": "Extraer CD de audio ({0} equipo(s))"
 }

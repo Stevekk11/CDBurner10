@@ -2,7 +2,9 @@
 using System.Text;
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
+using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Lan;
 using CDBurner10.Core.Native;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -326,10 +328,58 @@ public sealed partial class VideoDvdPage : Page
     {
         BurnButton.IsEnabled = !busy;
         SaveIsoButton.IsEnabled = !busy;
+        BurnAcrossLanButton.IsEnabled = !busy;
         BrowseVideoTsButton.IsEnabled = !busy;
         DriveComboBox.IsEnabled = !busy;
         SpeedComboBox.IsEnabled = !busy;
         CancelButton.IsEnabled = busy;
+    }
+
+    private async void BurnAcrossLanButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        if (!ValidateFolder())
+        {
+            ShowStatus(InfoBarSeverity.Error, Loc.T("Invalid VIDEO_TS Folder"), Loc.T("Please select a valid VIDEO_TS folder before burning across LAN."));
+            return;
+        }
+
+        string discLabel = string.IsNullOrWhiteSpace(DiscNameBox.Text) ? "DVD_VIDEO" : DiscNameBox.Text.Trim();
+        var picked = await LanPeerPickerDialog.ShowAsync(
+            XamlRoot,
+            Loc.T("Burn Video DVD Across LAN"),
+            Loc.F("Builds a temporary UDF 1.02 + ISO9660 DVD-Video ISO for '{0}' and distributes it to all selected LAN machines.", discLabel));
+        if (picked is null) return;
+
+        SavePreferences();
+        var options = BuildOptions(null);
+        int writeSpeed = (SpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
+        int copies = Math.Clamp((int)CopiesBox.Value, 1, 99);
+
+        try
+        {
+            var spec = new LanBatchOperationSpec
+            {
+                OperationType = LanOperationType.BurnIso,
+                Title = Loc.F("Burn Video DVD: {0} ({1} Peer(s))", discLabel, picked.Targets.Count),
+                Targets = picked.Targets,
+                LocalIsoBuilder = (isoPath, progress, ct) => _burner.SaveIsoAsync(options, isoPath, progress, ct),
+                DeleteLocalIsoOnCompletion = true,
+                WriteSpeedKBps = writeSpeed,
+                FinalizeDisc = true,
+                VerifyData = VerifyCheckBox.IsChecked == true,
+                EjectAfterBurn = EjectCheckBox.IsChecked == true,
+                Copies = copies
+            };
+
+            var batch = AppServices.Current.Lan.StartBatchOperation(spec);
+            AppServices.Current.ShowLanProgressWindow(batch);
+            ShowStatus(InfoBarSeverity.Success, Loc.T("LAN Burn Started"), Loc.F("Started '{0}' across {1} machine(s).", spec.Title, picked.Targets.Count));
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(InfoBarSeverity.Error, Loc.T("Could Not Start LAN Operation"), ex.Message);
+        }
     }
 
     private void ShowStatus(InfoBarSeverity severity, string title, string message)

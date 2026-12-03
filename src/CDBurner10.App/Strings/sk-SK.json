@@ -811,5 +811,20 @@
   "LAN Erase Started": "LAN mazanie spustené",
   "LAN Conversion Started": "LAN prevod spustený",
   "Update Now": "Aktualizovať teraz",
-  "Retry Update": "Skúsiť aktualizáciu znova"
+  "Retry Update": "Skúsiť aktualizáciu znova",
+  "Transfer output files back to this PC's LAN output folder (TLS + SHA-256)": "Preniesť výstupné súbory späť do LAN výstupného priečinka tohto PC (TLS + SHA-256)",
+  "Sandboxed Folder for LAN Output Files (Copy Disc, DVD to MP4, Copy Movies, Rip CD & Pulled Files)": "Izolovaný priečinok pre výstupné súbory LAN (Kopírovať disk, DVD do MP4, Kopírovať filmy, Ripovať CD a stiahnuté súbory)",
+  "Extract main movie (.mpg, ARccOS safe) on every selected LAN peer": "Extrahovať hlavný film (.mpg, bezpečné pre ARccOS) na každom vybranom LAN uzle",
+  "Extract Main Movie (.mpg) ({0} Peer(s))": "Extrahovať hlavný film (.mpg) ({0} uzlov)",
+  "Burn Video DVD Across LAN": "Napáliť Video DVD cez LAN",
+  "Builds a temporary UDF 1.02 + ISO9660 DVD-Video ISO for '{0}' and distributes it to all selected LAN machines.": "Vytvorí dočasné UDF 1.02 + ISO9660 DVD-Video ISO pre '{0}' a distribuuje ho na všetky vybrané LAN počítače.",
+  "Burn Video DVD: {0} ({1} Peer(s))": "Napáliť Video DVD: {0} ({1} uzlov)",
+  "Please select a valid VIDEO_TS folder before burning across LAN.": "Pred napálením cez LAN vyberte platný priečinok VIDEO_TS.",
+  "Copy Movies Across LAN": "Kopírovať filmy cez LAN",
+  "Each selected LAN machine scans its inserted disc for movie files and copies them to its configured LAN output folder using your current options.": "Každý vybraný LAN počítač prehľadá vložený disk na filmové súbory a skopíruje ich do svojho LAN výstupného priečinka podľa aktuálnych nastavení.",
+  "Copy Movies ({0} Peer(s))": "Kopírovať filmy ({0} uzlov)",
+  "Rip Audio CD Across LAN...": "Ripovať Audio CD cez LAN...",
+  "Rip Audio CD Across LAN": "Ripovať Audio CD cez LAN",
+  "Each selected LAN machine rips all audio tracks from its inserted Audio CD to WAV files in its configured LAN output folder.": "Každý vybraný LAN počítač vyripuje všetky zvukové stopy z vloženého Audio CD do WAV súborov vo svojom LAN výstupnom priečinku.",
+  "Rip Audio CD ({0} Peer(s))": "Ripovať Audio CD ({0} uzlov)"
 }

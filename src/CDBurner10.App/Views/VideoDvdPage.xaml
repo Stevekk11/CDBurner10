@@ -195,6 +195,14 @@
                     </StackPanel>
                 </Button>
                 <Button
+                    x:Name="BurnAcrossLanButton"
+                    Click="BurnAcrossLanButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE968;" FontSize="15" />
+                        <TextBlock Text="Burn Across LAN..." />
+                    </StackPanel>
+                </Button>
+                <Button
                     x:Name="CancelButton"
                     Content="Cancel"
                     IsEnabled="False"

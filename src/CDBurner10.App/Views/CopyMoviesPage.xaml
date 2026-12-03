@@ -196,6 +196,14 @@
                             </StackPanel>
                         </Button>
                         <Button
+                            x:Name="CopyAcrossLanButton"
+                            Click="CopyAcrossLanButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE968;" FontSize="15" />
+                                <TextBlock Text="Copy Across LAN..." />
+                            </StackPanel>
+                        </Button>
+                        <Button
                             x:Name="CancelCopyButton"
                             Content="Cancel"
                             IsEnabled="False"

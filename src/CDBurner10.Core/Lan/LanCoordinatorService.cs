@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Security.Cryptography;
+using CDBurner10.Core.Burning;
 using CDBurner10.Core.Settings;
 using CDBurner10.Core.Utilities;
 
@@ -509,8 +510,10 @@ public sealed class LanCoordinatorService : IDisposable
             throw new LanSecurityException("Configure a LAN cluster passphrase before running operations on remote peers.");
 
         bool hasMasterSourceDrive = !string.IsNullOrWhiteSpace(spec.LocalMasterSourceDriveLetter);
+        bool hasIsoBuilder = spec.LocalIsoBuilder is not null;
         if (spec.OperationType == LanOperationType.BurnIso &&
             !hasMasterSourceDrive &&
+            !hasIsoBuilder &&
             (string.IsNullOrWhiteSpace(spec.LocalIsoFilePath) || !File.Exists(spec.LocalIsoFilePath)))
         {
             throw new FileNotFoundException("ISO image file not found.", spec.LocalIsoFilePath);
@@ -600,6 +603,52 @@ public sealed class LanCoordinatorService : IDisposable
                         spec.DecryptCss,
                         masterProgress,
                         grabCts.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    foreach (var r in registrations)
+                        r.Dispose();
+                }
+            }
+            else if (spec.OperationType == LanOperationType.BurnIso && spec.LocalIsoBuilder is not null)
+            {
+                effectiveIsoPath = _settings.GetTempFileName(".iso");
+                deleteIsoAfterBatch = true;
+
+                using var buildCts = new CancellationTokenSource();
+                var registrations = new List<CancellationTokenRegistration>(batch.PeerHandles.Count);
+                try
+                {
+                    foreach (var h in batch.PeerHandles)
+                    {
+                        registrations.Add(h.Token.Register(() =>
+                        {
+                            if (batch.PeerHandles.All(x => x.Token.IsCancellationRequested))
+                            {
+                                try { buildCts.Cancel(); } catch { }
+                            }
+                        }));
+                    }
+
+                    var buildProgress = new SynchronousProgress<BurnProgress>(bp =>
+                    {
+                        foreach (var h in batch.PeerHandles.Where(x => x.IsActive && !x.Token.IsCancellationRequested))
+                        {
+                            batch.NotifyProgress(h, new LanOperationProgressEvent(
+                                h.OperationId,
+                                h.Peer.PeerId,
+                                h.Peer.DisplayName,
+                                h.Peer.Endpoint,
+                                h.Latest.DriveDisplayName,
+                                LanPeerOpState.Preparing,
+                                Math.Clamp(bp.Percent, 0, 99),
+                                0,
+                                bp.TimeRemaining,
+                                string.IsNullOrWhiteSpace(bp.Message) ? $"Building temporary ISO... {bp.Percent}%" : bp.Message));
+                        }
+                    });
+
+                    await spec.LocalIsoBuilder(effectiveIsoPath, buildProgress, buildCts.Token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -709,7 +758,11 @@ public sealed class LanCoordinatorService : IDisposable
             ReadRetries = spec.ReadRetries,
             DecryptCss = spec.DecryptCss,
             EjectAfterCopy = spec.EjectAfterCopy,
+            CopyMainTitleMpg = spec.CopyMainTitleMpg,
+            AllowUnfinalizedRecovery = spec.AllowUnfinalizedRecovery,
+            PullOutputToCoordinator = spec.PullOutputToCoordinator,
             DvdTitleNumber = spec.DvdTitleNumber,
+            DvdAngleNumber = spec.DvdAngleNumber,
             DvdCrf = spec.DvdCrf,
             DvdPreset = spec.DvdPreset,
             DvdEncoder = spec.DvdEncoder,
@@ -717,7 +770,14 @@ public sealed class LanCoordinatorService : IDisposable
             DvdDeinterlace = spec.DvdDeinterlace,
             DvdStereoDownmix = spec.DvdStereoDownmix,
             DvdIncludeFirstSubtitle = spec.DvdIncludeFirstSubtitle,
-            DvdSubtitleOutputMode = spec.DvdSubtitleOutputMode
+            DvdSubtitleOutputMode = spec.DvdSubtitleOutputMode,
+            DvdPreferredAudioLanguage = spec.DvdPreferredAudioLanguage,
+            DvdPreferredSubtitleLanguage = spec.DvdPreferredSubtitleLanguage,
+            DvdSubtitleOcrLanguage = spec.DvdSubtitleOcrLanguage,
+            CopyMoviesPreserveSubfolders = spec.CopyMoviesPreserveSubfolders,
+            CopyMoviesIncludeSubtitles = spec.CopyMoviesIncludeSubtitles,
+            CopyMoviesConvertLegacyToMp4 = spec.CopyMoviesConvertLegacyToMp4,
+            RipAudioFormat = spec.RipAudioFormat
         };
 
         try
@@ -762,13 +822,15 @@ public sealed class LanCoordinatorService : IDisposable
                     batch.NotifyProgress(handle, ev);
                 });
 
+                string? pullDir = spec.PullOutputToCoordinator ? ResolveCoordinatorCopyOutputDirectory() : null;
                 var auth = await _client.RunOperationAsync(
                     handle.Peer,
                     req,
                     effectiveIsoPath,
                     authCtx!,
                     remoteProgress,
-                    handle.Token).ConfigureAwait(false);
+                    handle.Token,
+                    pullDir).ConfigureAwait(false);
 
                 EnsurePeerPinnedOnFirstAuth(auth.ServerPeerId, auth.ServerDisplayName, auth.ServerCertFingerprint);
             }
@@ -835,6 +897,18 @@ public sealed class LanCoordinatorService : IDisposable
         var trusted = _settings.Current.LanTrustedPeers
             .FirstOrDefault(t => t.PeerId.Equals(peerId, StringComparison.OrdinalIgnoreCase));
         return trusted?.CertFingerprint;
+    }
+
+    private string ResolveCoordinatorCopyOutputDirectory()
+    {
+        if (!string.IsNullOrWhiteSpace(_settings.Current.LanCopyOutputDirectory))
+            return _settings.Current.LanCopyOutputDirectory;
+
+        string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (!string.IsNullOrWhiteSpace(docs))
+            return Path.Combine(docs, "CDBurner10", "LanCopies");
+
+        return Path.Combine(Path.GetTempPath(), "CDBurner10", "LanCopies");
     }
 
     private void EnsurePeerPinnedOnFirstAuth(string peerId, string displayName, string certFingerprint)

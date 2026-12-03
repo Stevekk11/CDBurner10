@@ -1,7 +1,9 @@
 using CDBurner10.App.Controls;
 using CDBurner10.App.Services;
 using CDBurner10.App.ViewModels;
+using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Audio;
+using CDBurner10.Core.Lan;
 using CDBurner10.Core.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -357,6 +359,35 @@ public sealed partial class AudioCompilationPage : Page
     private async void BurnAudioCd_Click(object sender, RoutedEventArgs e)
     {
         await AppServices.Current.Dialogs.ShowBurnAudioDialogAsync(XamlRoot, ViewModel.Compilation, AppServices.Current.SelectedDrive);
+    }
+
+    private async void RipCdAcrossLan_Click(object sender, RoutedEventArgs e)
+    {
+        var picked = await LanPeerPickerDialog.ShowAsync(
+            XamlRoot,
+            Loc.T("Rip Audio CD Across LAN"),
+            Loc.T("Each selected LAN machine rips all audio tracks from its inserted Audio CD to WAV files in its configured LAN output folder."));
+        if (picked is null) return;
+
+        try
+        {
+            var spec = new LanBatchOperationSpec
+            {
+                OperationType = LanOperationType.RipAudioCd,
+                Title = Loc.F("Rip Audio CD ({0} Peer(s))", picked.Targets.Count),
+                Targets = picked.Targets
+            };
+
+            var batch = AppServices.Current.Lan.StartBatchOperation(spec);
+            AppServices.Current.ShowLanProgressWindow(batch);
+        }
+        catch (Exception ex)
+        {
+            await AppServices.Current.Dialogs.ShowMessageAsync(
+                XamlRoot,
+                Loc.T("Could Not Start LAN Operation"),
+                ex.Message);
+        }
     }
 
     private void PlayPause_Click(object sender, RoutedEventArgs e)

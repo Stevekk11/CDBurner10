@@ -804,7 +804,9 @@ public sealed partial class CopyDiscPage : Page
         var modeChoices = new[]
         {
             Loc.T("Duplicate master disc on this PC to all selected LAN peers"),
-            Loc.T("Grab inserted disc to ISO on every selected LAN peer"),
+            IsNavigatedMpgMode
+                ? Loc.T("Extract main movie (.mpg, ARccOS safe) on every selected LAN peer")
+                : Loc.T("Grab inserted disc to ISO on every selected LAN peer"),
             Loc.T("Copy disc-to-disc on every selected LAN peer (2 drives per peer)")
         };
 
@@ -818,11 +820,15 @@ public sealed partial class CopyDiscPage : Page
             Loc.T("Uses your current Copy Disc read/write settings across all selected LAN machines."),
             defaultIncludeLocal: defaultIncludeLocal,
             modeChoices: modeChoices,
-            defaultModeIndex: defaultMode);
+            defaultModeIndex: defaultMode,
+            showPullOutputOption: true);
         if (picked is null) return;
 
-        var s = AppServices.Current.Settings.Current;
+        int readSpeed = (ReadSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
         int writeSpeed = (WriteSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
+        int selectedTitle = (DvdTitleComboBox.SelectedItem as DvdTitleChoice)?.TitleNumber ?? 0;
+        int copies = Math.Clamp((int)CopiesBox.Value, 1, 99);
+        bool copyMainTitleMpg = IsNavigatedMpgMode;
 
         try
         {
@@ -854,7 +860,9 @@ public sealed partial class CopyDiscPage : Page
                         Targets = picked.Targets,
                         LocalMasterSourceDriveLetter = sourceDrive.Letter,
                         DeleteLocalIsoOnCompletion = true,
+                        ReadSpeedKBps = readSpeed,
                         WriteSpeedKBps = writeSpeed,
+                        Copies = copies,
                         FinalizeDisc = FinalizeCheckBox.IsChecked == true,
                         VerifyData = false,
                         EjectAfterBurn = EjectCheckBox.IsChecked == true,
@@ -870,12 +878,19 @@ public sealed partial class CopyDiscPage : Page
                     spec = new LanBatchOperationSpec
                     {
                         OperationType = LanOperationType.CopyDiscToImage,
-                        Title = Loc.F("Copy Disc to ISO ({0} Peer(s))", picked.Targets.Count),
+                        Title = copyMainTitleMpg
+                            ? Loc.F("Extract Main Movie (.mpg) ({0} Peer(s))", picked.Targets.Count)
+                            : Loc.F("Copy Disc to ISO ({0} Peer(s))", picked.Targets.Count),
                         Targets = picked.Targets,
+                        ReadSpeedKBps = readSpeed,
                         IgnoreBadBlocks = IgnoreBadBlocksCheckBox.IsChecked == true,
                         DisableHardwareErrorCorrection = DisableHwEcCheckBox.IsChecked == true,
                         ReadRetries = Math.Clamp((int)ReadRetriesBox.Value, 0, 20),
                         DecryptCss = true,
+                        CopyMainTitleMpg = copyMainTitleMpg,
+                        DvdTitleNumber = selectedTitle,
+                        AllowUnfinalizedRecovery = _sourceIsUnfinalizedDvd || copyMainTitleMpg,
+                        PullOutputToCoordinator = picked.PullOutputToCoordinator,
                         EjectAfterCopy = EjectCheckBox.IsChecked == true
                     };
                     break;
@@ -886,7 +901,9 @@ public sealed partial class CopyDiscPage : Page
                         OperationType = LanOperationType.CopyDiscToDisc,
                         Title = Loc.F("Copy Disc-to-Disc ({0} Peer(s))", picked.Targets.Count),
                         Targets = picked.Targets,
+                        ReadSpeedKBps = readSpeed,
                         WriteSpeedKBps = writeSpeed,
+                        Copies = copies,
                         FinalizeDisc = FinalizeCheckBox.IsChecked == true,
                         VerifyData = false,
                         EjectAfterBurn = EjectCheckBox.IsChecked == true,

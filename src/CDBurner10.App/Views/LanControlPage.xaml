@@ -175,10 +175,10 @@
                             </Grid>
                         </StackPanel>
 
-                        <!-- Sandboxed LAN Copy Output Folder -->
+                        <!-- Sandboxed LAN Output Folder -->
                         <StackPanel Spacing="6">
                             <TextBlock
-                                Text="Sandboxed Folder for Incoming 'Copy Disc to ISO' Operations on This PC"
+                                Text="Sandboxed Folder for LAN Output Files (Copy Disc, DVD to MP4, Copy Movies, Rip CD &amp; Pulled Files)"
                                 Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>

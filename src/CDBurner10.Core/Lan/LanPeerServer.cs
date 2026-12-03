@@ -627,8 +627,12 @@ public sealed class LanPeerServer : IDisposable
                 }
             }, CancellationToken.None);
 
+            string? completedOutputPath = null;
             var progress = new SynchronousProgress<LanExecutionUpdate>(update =>
             {
+                if (!string.IsNullOrWhiteSpace(update.OutputFilePath))
+                    completedOutputPath = update.OutputFilePath;
+
                 string driveLabel = string.IsNullOrWhiteSpace(update.DriveDisplayName) ? resolvedDriveName : update.DriveDisplayName;
                 RaiseIncoming(request, remotePeerId, remotePeerName, opTitle, update.State, update.Percent, update.Message);
 
@@ -647,6 +651,19 @@ public sealed class LanPeerServer : IDisposable
             try
             {
                 await _executor.ExecuteAsync(request, stagedPath, progress, opCts.Token).ConfigureAwait(false);
+
+                if (request.PullOutputToCoordinator &&
+                    !string.IsNullOrWhiteSpace(completedOutputPath) &&
+                    File.Exists(completedOutputPath))
+                {
+                    await StreamOutputToCoordinatorAsync(
+                        ssl,
+                        writeLock,
+                        request.OperationId,
+                        completedOutputPath,
+                        resolvedDriveName,
+                        opCts.Token).ConfigureAwait(false);
+                }
 
                 await SendFrameSerializedAsync(
                     ssl,
@@ -784,6 +801,62 @@ public sealed class LanPeerServer : IDisposable
         }
 
         DiagnosticLogger.Info("LAN", $"Received & verified staged ISO ({received:N0} bytes, SHA-256 OK) for operation {request.OperationId}.");
+    }
+
+    private static async Task StreamOutputToCoordinatorAsync(
+        SslStream ssl,
+        SemaphoreSlim writeLock,
+        string operationId,
+        string filePath,
+        string driveLabel,
+        CancellationToken ct)
+    {
+        var fi = new FileInfo(filePath);
+        long totalBytes = fi.Length;
+        long sent = 0;
+        byte[] buffer = new byte[LanConstants.FileChunkSizeBytes];
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        await using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, buffer.Length, useAsync: true))
+        {
+            int read;
+            while ((read = await fs.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            {
+                hasher.AppendData(buffer, 0, read);
+                await writeLock.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    await LanProtocol.WriteRawFrameAsync(ssl, LanMessageType.FileChunk, buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    writeLock.Release();
+                }
+
+                sent += read;
+                if (totalBytes > 0 && (sent == totalBytes || (sent / buffer.Length) % 16 == 0))
+                {
+                    int pct = Math.Clamp((int)(sent * 100L / totalBytes), 0, 99);
+                    var prog = new LanOperationProgressPayload(
+                        operationId,
+                        LanPeerOpState.Transferring,
+                        pct,
+                        0,
+                        0,
+                        $"Sending '{fi.Name}' back to coordinator... {pct}%",
+                        driveLabel);
+                    await SendFrameSerializedAsync(ssl, writeLock, LanMessageType.OperationProgress, prog, ct).ConfigureAwait(false);
+                }
+            }
+        }
+
+        string shaHex = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
+        await SendFrameSerializedAsync(
+            ssl,
+            writeLock,
+            LanMessageType.FileComplete,
+            new LanFileCompletePayload(operationId, sent, shaHex, fi.Name),
+            ct).ConfigureAwait(false);
     }
 
     private static async Task SendFrameSerializedAsync<T>(

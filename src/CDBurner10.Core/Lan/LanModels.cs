@@ -27,7 +27,9 @@ public enum LanOperationType
     LoadTray = 3,
     CopyDiscToImage = 4,
     CopyDiscToDisc = 5,
-    DvdToMp4 = 6
+    DvdToMp4 = 6,
+    CopyMovies = 7,
+    RipAudioCd = 8
 }
 
 public enum LanPeerTrustState
@@ -173,9 +175,13 @@ public sealed record LanOperationRequest
     public int ReadRetries { get; init; } = 3;
     public bool DecryptCss { get; init; } = true;
     public bool EjectAfterCopy { get; init; }
+    public bool CopyMainTitleMpg { get; init; }
+    public bool AllowUnfinalizedRecovery { get; init; }
+    public bool PullOutputToCoordinator { get; init; }
 
     // DVD to MP4 options
     public int DvdTitleNumber { get; init; }
+    public int DvdAngleNumber { get; init; }
     public int DvdCrf { get; init; } = 21;
     public string DvdPreset { get; init; } = "medium";
     public DvdVideoEncoder DvdEncoder { get; init; } = DvdVideoEncoder.Auto;
@@ -184,6 +190,15 @@ public sealed record LanOperationRequest
     public bool DvdStereoDownmix { get; init; } = true;
     public bool DvdIncludeFirstSubtitle { get; init; }
     public DvdSubtitleOutputMode DvdSubtitleOutputMode { get; init; } = DvdSubtitleOutputMode.BurnIn;
+    public string? DvdPreferredAudioLanguage { get; init; }
+    public string? DvdPreferredSubtitleLanguage { get; init; }
+    public string? DvdSubtitleOcrLanguage { get; init; }
+
+    // Copy Movies & Audio CD Rip options
+    public bool CopyMoviesPreserveSubfolders { get; init; } = true;
+    public bool CopyMoviesIncludeSubtitles { get; init; } = true;
+    public bool CopyMoviesConvertLegacyToMp4 { get; init; }
+    public string RipAudioFormat { get; init; } = "wav";
 }
 
 public sealed record LanOperationProgressEvent(
@@ -223,6 +238,9 @@ public sealed record LanBatchOperationSpec
     // Optional local master optical drive on coordinator for 1-to-Many disc duplication (grabs once, burns to all targets)
     public string? LocalMasterSourceDriveLetter { get; init; }
 
+    // Optional async builder on coordinator that builds a temp ISO (e.g. Data Compilation or Video DVD) during Phase 0
+    public Func<string, IProgress<BurnProgress>, CancellationToken, Task>? LocalIsoBuilder { get; init; }
+
     // Optional temp ISO file created for this batch that should be deleted once all peers finish
     public bool DeleteLocalIsoOnCompletion { get; init; }
 
@@ -247,9 +265,13 @@ public sealed record LanBatchOperationSpec
     public int ReadRetries { get; init; } = 3;
     public bool DecryptCss { get; init; } = true;
     public bool EjectAfterCopy { get; init; }
+    public bool CopyMainTitleMpg { get; init; }
+    public bool AllowUnfinalizedRecovery { get; init; }
+    public bool PullOutputToCoordinator { get; init; }
 
     // DVD to MP4 options
     public int DvdTitleNumber { get; init; }
+    public int DvdAngleNumber { get; init; }
     public int DvdCrf { get; init; } = 21;
     public string DvdPreset { get; init; } = "medium";
     public DvdVideoEncoder DvdEncoder { get; init; } = DvdVideoEncoder.Auto;
@@ -258,6 +280,15 @@ public sealed record LanBatchOperationSpec
     public bool DvdStereoDownmix { get; init; } = true;
     public bool DvdIncludeFirstSubtitle { get; init; }
     public DvdSubtitleOutputMode DvdSubtitleOutputMode { get; init; } = DvdSubtitleOutputMode.BurnIn;
+    public string? DvdPreferredAudioLanguage { get; init; }
+    public string? DvdPreferredSubtitleLanguage { get; init; }
+    public string? DvdSubtitleOcrLanguage { get; init; }
+
+    // Copy Movies & Audio CD Rip options
+    public bool CopyMoviesPreserveSubfolders { get; init; } = true;
+    public bool CopyMoviesIncludeSubtitles { get; init; } = true;
+    public bool CopyMoviesConvertLegacyToMp4 { get; init; }
+    public string RipAudioFormat { get; init; } = "wav";
 }
 
 public sealed class LanSecurityException : Exception
