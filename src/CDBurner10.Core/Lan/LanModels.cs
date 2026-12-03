@@ -81,6 +81,19 @@ public sealed record LanDriveSummary(
     long TotalSizeBytes,
     IReadOnlyList<DriveSpeedModel>? SupportedWriteSpeeds = null)
 {
+    public int DriveIndex { get; set; } = DriveIndex;
+    public string Letter { get; set; } = Letter;
+    public string DisplayName { get; set; } = DisplayName;
+    public bool IsWriter { get; set; } = IsWriter;
+    public bool HasDisc { get; set; } = HasDisc;
+    public string DiscTypeDescription { get; set; } = DiscTypeDescription;
+    public string DiscLabel { get; set; } = DiscLabel;
+    public bool IsBlank { get; set; } = IsBlank;
+    public bool IsErasable { get; set; } = IsErasable;
+    public long FreeSizeBytes { get; set; } = FreeSizeBytes;
+    public long TotalSizeBytes { get; set; } = TotalSizeBytes;
+    public IReadOnlyList<DriveSpeedModel>? SupportedWriteSpeeds { get; set; } = SupportedWriteSpeeds;
+
     public string StatusSummary
     {
         get

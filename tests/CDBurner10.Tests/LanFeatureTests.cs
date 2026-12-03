@@ -7,6 +7,27 @@ namespace CDBurner10.Tests;
 
 public sealed class LanFeatureTests
 {
+    [Fact]
+    public void LanDriveSummaryPropertiesCanBeUpdatedAfterCreation()
+    {
+        var drive = new LanDriveSummary(
+            0,
+            "D:",
+            "Drive D",
+            IsWriter: true,
+            HasDisc: true,
+            DiscTypeDescription: "DVD+R",
+            DiscLabel: "Old Label",
+            IsBlank: false,
+            IsErasable: false,
+            FreeSizeBytes: 0,
+            TotalSizeBytes: 4_700_000_000);
+
+        drive.DiscLabel = "New Label";
+
+        Assert.Equal("DVD+R • New Label", drive.StatusSummary);
+    }
+
     #region Security Unit Tests
 
     [Fact]
