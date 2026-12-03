@@ -196,7 +196,7 @@ public sealed class LanCoordinatorService : IDisposable
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _executor = executor ?? new LocalOpticalOperationExecutor(_settings);
         _enableLoopbackDiscovery = enableLoopbackDiscovery;
-        _appVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "10.8.0";
+        _appVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "10.8.1";
 
         _identity = new LanIdentityManager(_settings.SettingsDirectory);
         _discovery = new LanDiscoveryService();

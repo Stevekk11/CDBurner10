@@ -174,6 +174,9 @@ public sealed partial class LanControlPage : Page
 
     private void RefreshPeerList()
     {
+        if (NoPeersHintText is null || PeerCountSubtitle is null || StartBatchButton is null || StartBatchButtonText is null)
+            return;
+
         var lan = AppServices.Current.Lan;
         bool includeLocal = IncludeLocalPcCheckBox.IsChecked == true;
 
@@ -434,6 +437,7 @@ public sealed partial class LanControlPage : Page
 
     private void IncludeLocalPcCheckBox_Changed(object sender, RoutedEventArgs e)
     {
+        if (!IsLoaded) return;
         RefreshPeerList();
     }
 
