@@ -228,6 +228,22 @@ public sealed class LocalizationService
             case ToggleSwitch ts:
                 if (ts.Header is string tsh && !string.IsNullOrWhiteSpace(tsh) && TryTranslateTracked(ts, "Header", tsh, out var tsText))
                     ts.Header = tsText;
+                if (ts.OnContent is string tson && !string.IsNullOrWhiteSpace(tson) && TryTranslateTracked(ts, "OnContent", tson, out var tsonText))
+                    ts.OnContent = tsonText;
+                if (ts.OffContent is string tsoff && !string.IsNullOrWhiteSpace(tsoff) && TryTranslateTracked(ts, "OffContent", tsoff, out var tsoffText))
+                    ts.OffContent = tsoffText;
+                break;
+
+            case InfoBar infoBar:
+                if (!string.IsNullOrWhiteSpace(infoBar.Title) && TryTranslateTracked(infoBar, "Title", infoBar.Title, out var ibTitle))
+                    infoBar.Title = ibTitle;
+                if (!string.IsNullOrWhiteSpace(infoBar.Message) && TryTranslateTracked(infoBar, "Message", infoBar.Message, out var ibMsg))
+                    infoBar.Message = ibMsg;
+                break;
+
+            case MenuFlyoutItem mfi when !string.IsNullOrWhiteSpace(mfi.Text):
+                if (TryTranslateTracked(mfi, "Text", mfi.Text, out var mfiText))
+                    mfi.Text = mfiText;
                 break;
 
             case TextBox textBox:
