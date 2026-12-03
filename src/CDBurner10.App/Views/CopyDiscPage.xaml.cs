@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Text;
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
+using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Lan;
 using CDBurner10.Core.Utilities;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -795,9 +797,116 @@ public sealed partial class CopyDiscPage : Page
         CancelButton.IsEnabled = busy;
     }
 
-    private void CopyAcrossLanButton_Click(object sender, RoutedEventArgs e)
+    private async void CopyAcrossLanButton_Click(object sender, RoutedEventArgs e)
     {
-        AppServices.Current.NavigateTo("lan", "copy-master");
+        if (_isBusy) return;
+
+        var modeChoices = new[]
+        {
+            Loc.T("Duplicate master disc on this PC to all selected LAN peers"),
+            Loc.T("Grab inserted disc to ISO on every selected LAN peer"),
+            Loc.T("Copy disc-to-disc on every selected LAN peer (2 drives per peer)")
+        };
+
+        int defaultMode = TargetModeRadio.SelectedIndex == 1 ? 1 : 0;
+        var sourceDrive = SourceDriveComboBox.SelectedItem as DriveModel;
+        bool defaultIncludeLocal = defaultMode != 0 || AppServices.Current.Drives.Count > 1;
+
+        var picked = await LanPeerPickerDialog.ShowAsync(
+            XamlRoot,
+            Loc.T("Copy Disc Across LAN"),
+            Loc.T("Uses your current Copy Disc read/write settings across all selected LAN machines."),
+            defaultIncludeLocal: defaultIncludeLocal,
+            modeChoices: modeChoices,
+            defaultModeIndex: defaultMode);
+        if (picked is null) return;
+
+        var s = AppServices.Current.Settings.Current;
+        int writeSpeed = (WriteSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
+
+        try
+        {
+            LanBatchOperationSpec spec;
+            switch (picked.SelectedModeIndex)
+            {
+                case 0:
+                    if (sourceDrive is null)
+                    {
+                        ShowStatus(InfoBarSeverity.Warning, Loc.T("No Source Drive"), Loc.T("Select a source optical drive containing the master disc."));
+                        return;
+                    }
+                    bool localSameDriveConflict = picked.Targets.Any(t =>
+                        t.Peer.IsLocal &&
+                        (string.IsNullOrWhiteSpace(t.TargetDriveLetter) ||
+                         t.TargetDriveLetter.Equals(sourceDrive.Letter, StringComparison.OrdinalIgnoreCase)) &&
+                        AppServices.Current.Drives.Count <= 1);
+                    if (localSameDriveConflict)
+                    {
+                        ShowStatus(InfoBarSeverity.Warning,
+                            Loc.T("Master Drive Conflict"),
+                            Loc.F("Uncheck 'Include This PC' (or select a second local writer) because {0} holds the master source disc.", sourceDrive.DisplayName));
+                        return;
+                    }
+                    spec = new LanBatchOperationSpec
+                    {
+                        OperationType = LanOperationType.BurnIso,
+                        Title = Loc.F("Copy Master Disc ({0}:) to {1} Peer(s)", sourceDrive.Letter, picked.Targets.Count),
+                        Targets = picked.Targets,
+                        LocalMasterSourceDriveLetter = sourceDrive.Letter,
+                        DeleteLocalIsoOnCompletion = true,
+                        WriteSpeedKBps = writeSpeed,
+                        FinalizeDisc = FinalizeCheckBox.IsChecked == true,
+                        VerifyData = false,
+                        EjectAfterBurn = EjectCheckBox.IsChecked == true,
+                        IgnoreBadBlocks = IgnoreBadBlocksCheckBox.IsChecked == true,
+                        DisableHardwareErrorCorrection = DisableHwEcCheckBox.IsChecked == true,
+                        ReadRetries = Math.Clamp((int)ReadRetriesBox.Value, 0, 20),
+                        DecryptCss = true,
+                        EjectAfterCopy = EjectCheckBox.IsChecked == true
+                    };
+                    break;
+
+                case 1:
+                    spec = new LanBatchOperationSpec
+                    {
+                        OperationType = LanOperationType.CopyDiscToImage,
+                        Title = Loc.F("Copy Disc to ISO ({0} Peer(s))", picked.Targets.Count),
+                        Targets = picked.Targets,
+                        IgnoreBadBlocks = IgnoreBadBlocksCheckBox.IsChecked == true,
+                        DisableHardwareErrorCorrection = DisableHwEcCheckBox.IsChecked == true,
+                        ReadRetries = Math.Clamp((int)ReadRetriesBox.Value, 0, 20),
+                        DecryptCss = true,
+                        EjectAfterCopy = EjectCheckBox.IsChecked == true
+                    };
+                    break;
+
+                default:
+                    spec = new LanBatchOperationSpec
+                    {
+                        OperationType = LanOperationType.CopyDiscToDisc,
+                        Title = Loc.F("Copy Disc-to-Disc ({0} Peer(s))", picked.Targets.Count),
+                        Targets = picked.Targets,
+                        WriteSpeedKBps = writeSpeed,
+                        FinalizeDisc = FinalizeCheckBox.IsChecked == true,
+                        VerifyData = false,
+                        EjectAfterBurn = EjectCheckBox.IsChecked == true,
+                        IgnoreBadBlocks = IgnoreBadBlocksCheckBox.IsChecked == true,
+                        DisableHardwareErrorCorrection = DisableHwEcCheckBox.IsChecked == true,
+                        ReadRetries = Math.Clamp((int)ReadRetriesBox.Value, 0, 20),
+                        DecryptCss = true,
+                        EjectAfterCopy = EjectCheckBox.IsChecked == true
+                    };
+                    break;
+            }
+
+            var batch = AppServices.Current.Lan.StartBatchOperation(spec);
+            AppServices.Current.ShowLanProgressWindow(batch);
+            ShowStatus(InfoBarSeverity.Success, Loc.T("LAN Copy Started"), Loc.F("Started '{0}' across {1} machine(s).", spec.Title, picked.Targets.Count));
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(InfoBarSeverity.Error, Loc.T("Could Not Start LAN Operation"), ex.Message);
+        }
     }
 
     private void ShowStatus(InfoBarSeverity severity, string title, string message)

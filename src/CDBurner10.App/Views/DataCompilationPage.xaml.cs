@@ -1,6 +1,8 @@
 using CDBurner10.App.Services;
 using CDBurner10.App.ViewModels;
+using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Lan;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -304,5 +306,55 @@ public sealed partial class DataCompilationPage : Page
             ViewModel.Compilation,
             AppServices.Current.SelectedDrive,
             autoStart);
+    }
+
+    private async void BurnAcrossLan_Click(object sender, RoutedEventArgs e)
+    {
+        var comp = ViewModel.Compilation;
+        if (comp.DataBurner.FileCount == 0 && comp.DataBurner.FolderCount == 0)
+        {
+            await AppServices.Current.Dialogs.ShowMessageAsync(
+                XamlRoot,
+                Loc.T("Empty Data Compilation"),
+                Loc.T("Add files on the Data Disc page before distributing a Data Compilation over LAN."));
+            return;
+        }
+
+        var picked = await LanPeerPickerDialog.ShowAsync(
+            XamlRoot,
+            Loc.T("Burn Data Compilation Across LAN"),
+            Loc.F("Builds a temporary ISO from '{0}' ({1} file(s)) and distributes it to all selected LAN machines.", comp.Name, comp.DataBurner.FileCount));
+        if (picked is null) return;
+
+        try
+        {
+            string tempIso = AppServices.Current.Settings.GetTempFileName(".iso");
+            await comp.DataBurner.SaveIsoAsync(tempIso, comp.Name);
+
+            var s = AppServices.Current.Settings.Current;
+            var spec = new LanBatchOperationSpec
+            {
+                OperationType = LanOperationType.BurnIso,
+                Title = Loc.F("Burn Data Compilation: {0}", comp.Name),
+                Targets = picked.Targets,
+                LocalIsoFilePath = tempIso,
+                DeleteLocalIsoOnCompletion = true,
+                WriteSpeedKBps = s.LastDataBurnSpeed,
+                FinalizeDisc = s.DataBurnFinalize,
+                VerifyData = s.DataBurnVerify,
+                EjectAfterBurn = s.DataBurnEject,
+                Copies = 1
+            };
+
+            var batch = AppServices.Current.Lan.StartBatchOperation(spec);
+            AppServices.Current.ShowLanProgressWindow(batch);
+        }
+        catch (Exception ex)
+        {
+            await AppServices.Current.Dialogs.ShowMessageAsync(
+                XamlRoot,
+                Loc.T("Could Not Start LAN Operation"),
+                ex.Message);
+        }
     }
 }

@@ -20,7 +20,7 @@
                     <StackPanel Grid.Column="0" Spacing="4">
                         <TextBlock Text="LAN Multi-Machine Control" Style="{StaticResource TitleTextBlockStyle}" />
                         <TextBlock
-                            Text="Discover other CDBurner10 installations on the same LAN, authenticate securely over TLS, and run burn, copy, erase, or tray operations across all selected machines at once."
+                            Text="Discover other CDBurner10 installations on the same LAN, configure TLS security &amp; peer trust, and control trays. Run Burn, Copy, Erase, or DVD-to-MP4 operations across LAN directly from each tool in the sidebar."
                             Style="{StaticResource BodyTextBlockStyle}"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             TextWrapping="Wrap" />
@@ -418,300 +418,30 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                    </StackPanel>
-                </Border>
 
-                <!-- Batch Operation Launcher Card -->
-                <Border
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="20">
-                    <StackPanel Spacing="14">
-                        <TextBlock Text="Start Operation on All Selected Peers" Style="{StaticResource SubtitleTextBlockStyle}" />
-
-                        <ComboBox
-                            x:Name="OperationTypeComboBox"
-                            Header="Operation"
-                            HorizontalAlignment="Stretch"
-                            SelectedIndex="0"
-                            SelectionChanged="OperationTypeComboBox_SelectionChanged">
-                            <ComboBoxItem Content="Burn ISO Image to All Selected Peers" Tag="burn-iso" />
-                            <ComboBoxItem Content="Burn Active Data Compilation to All Selected Peers (Builds ISO &amp; Distributes)" Tag="burn-data" />
-                            <ComboBoxItem Content="Copy Master Disc on This PC to All Selected Peers (1-to-Many Duplication)" Tag="copy-master" />
-                            <ComboBoxItem Content="Copy / Grab Inserted Disc to ISO on Every Selected Peer" Tag="copy-to-iso" />
-                            <ComboBoxItem Content="Copy Disc-to-Disc on Every Selected Peer (Requires 2 Drives per Peer)" Tag="copy-disc-to-disc" />
-                            <ComboBoxItem Content="Convert Inserted DVD to MP4 on Every Selected Peer (Parallel GPU/CPU)" Tag="dvd-to-mp4" />
-                            <ComboBoxItem Content="Erase Rewritable Disc on All Selected Peers" Tag="erase" />
-                            <ComboBoxItem Content="Eject Optical Drive Trays on All Selected Peers" Tag="eject" />
-                            <ComboBoxItem Content="Load / Close Optical Drive Trays on All Selected Peers" Tag="load" />
-                        </ComboBox>
-
-                        <!-- ISO File Picker Panel (burn-iso) -->
-                        <StackPanel x:Name="IsoSourcePanel" Spacing="8">
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="IsoPathBox"
-                                    Grid.Column="0"
-                                    Header="Local ISO Image File (streamed encrypted over TLS with SHA-256 verification)"
-                                    PlaceholderText="Select an .iso file..."
-                                    TextChanged="IsoPathBox_TextChanged" />
-                                <Button
-                                    Grid.Column="1"
-                                    Content="Browse..."
-                                    VerticalAlignment="Bottom"
-                                    Click="BrowseIsoButton_Click" />
-                            </Grid>
-                            <TextBlock
-                                x:Name="IsoInfoText"
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Visibility="Collapsed" />
-                        </StackPanel>
-
-                        <!-- Active Data Compilation Summary Panel (burn-data) -->
+                        <!-- Quick Tray Actions & Sidebar Tools Hint -->
                         <Border
-                            x:Name="DataCompilationPanel"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                             CornerRadius="6"
-                            Padding="14,10"
-                            Visibility="Collapsed">
+                            Padding="14,10">
                             <Grid ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Spacing="2">
-                                    <TextBlock Text="Active Data Compilation" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                    <TextBlock
-                                        x:Name="DataCompilationSummaryText"
-                                        Text="0 file(s)"
-                                        Style="{StaticResource CaptionTextBlockStyle}"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                                <Button
-                                    Grid.Column="1"
-                                    Content="Open Data Disc..."
+                                <TextBlock
+                                    Grid.Column="0"
                                     VerticalAlignment="Center"
-                                    Click="OpenDataDiscPageButton_Click" />
+                                    Text="To burn, copy, erase, or convert DVDs across LAN, open the respective tool in the sidebar and click its 'Across LAN...' button."
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="EjectAllPeersButton" Content="Eject Trays" Click="EjectAllPeersButton_Click" />
+                                    <Button x:Name="LoadAllPeersButton" Content="Load Trays" Click="LoadAllPeersButton_Click" />
+                                </StackPanel>
                             </Grid>
                         </Border>
-
-                        <!-- Master Disc Source Panel (copy-master) -->
-                        <StackPanel x:Name="MasterCopySourcePanel" Spacing="10" Visibility="Collapsed">
-                            <Grid ColumnSpacing="10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ComboBox
-                                    x:Name="MasterSourceDriveComboBox"
-                                    Grid.Column="0"
-                                    Header="Master Source Optical Drive on This PC"
-                                    PlaceholderText="No optical drive detected on this PC"
-                                    HorizontalAlignment="Stretch" />
-                                <Button
-                                    Grid.Column="1"
-                                    Content="Refresh Drives"
-                                    VerticalAlignment="Bottom"
-                                    Click="RefreshLocalDrivesButton_Click" />
-                            </Grid>
-                            <TextBlock
-                                Text="Reads the master disc once on this PC into a temporary ISO, verifies SHA-256, then distributes and burns it to every selected LAN machine simultaneously."
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-
-                        <!-- Copy / Grab Options Panel (copy-master, copy-to-iso, copy-disc-to-disc) -->
-                        <StackPanel x:Name="CopyReadOptionsPanel" Spacing="10" Visibility="Collapsed">
-                            <Grid ColumnSpacing="14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="150" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="CopyPrefixBox"
-                                    Grid.Column="0"
-                                    Header="ISO Output Name Prefix (optional, alphanumeric)"
-                                    PlaceholderText="e.g. ArchiveDisc (saved inside each peer's LanCopies folder)" />
-                                <NumberBox
-                                    x:Name="CopyReadRetriesBox"
-                                    Grid.Column="1"
-                                    Header="Read Retries"
-                                    Minimum="0"
-                                    Maximum="20"
-                                    Value="3"
-                                    SpinButtonPlacementMode="Compact" />
-                                <CheckBox
-                                    x:Name="CopyEjectSourceCheckBox"
-                                    Grid.Column="2"
-                                    Content="Eject source disc when finished"
-                                    VerticalAlignment="Bottom" />
-                            </Grid>
-                            <StackPanel Orientation="Horizontal" Spacing="18">
-                                <CheckBox x:Name="CopyIgnoreBadBlocksCheckBox" Content="Ignore unreadable sectors (zero-fill)" />
-                                <CheckBox x:Name="CopyDisableHwEcCheckBox" Content="Disable hardware error correction" />
-                                <CheckBox x:Name="CopyDecryptCssCheckBox" Content="Decrypt CSS-protected DVDs (libdvdcss)" IsChecked="True" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <!-- Burn Options Panel (burn-iso, burn-data, copy-master, copy-disc-to-disc) -->
-                        <StackPanel x:Name="BurnOptionsPanel" Spacing="10">
-                            <Grid ColumnSpacing="14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="120" />
-                                </Grid.ColumnDefinitions>
-                                <ComboBox
-                                    x:Name="WriteSpeedComboBox"
-                                    Grid.Column="0"
-                                    Header="Write Speed"
-                                    HorizontalAlignment="Stretch"
-                                    SelectedIndex="0">
-                                    <ComboBoxItem Content="Maximum (Auto)" Tag="0" />
-                                    <ComboBoxItem Content="4x CD / 1x DVD (706 KB/s)" Tag="706" />
-                                    <ComboBoxItem Content="8x CD / 2x DVD (1,411 KB/s)" Tag="1411" />
-                                    <ComboBoxItem Content="16x CD / 4x DVD (2,822 KB/s)" Tag="2822" />
-                                    <ComboBoxItem Content="8x DVD (11,080 KB/s)" Tag="11080" />
-                                    <ComboBoxItem Content="16x DVD (22,160 KB/s)" Tag="22160" />
-                                </ComboBox>
-                                <ComboBox
-                                    x:Name="WriteModeComboBox"
-                                    Grid.Column="1"
-                                    Header="Write Method"
-                                    HorizontalAlignment="Stretch"
-                                    SelectedIndex="0">
-                                    <ComboBoxItem Content="Automatic" Tag="Auto" />
-                                    <ComboBoxItem Content="Track-at-Once (TAO)" Tag="TAO" />
-                                    <ComboBoxItem Content="Session-at-Once (SAO)" Tag="SAO" />
-                                    <ComboBoxItem Content="Disc-at-Once (DAO/96)" Tag="DAO96" />
-                                </ComboBox>
-                                <NumberBox
-                                    x:Name="CopiesBox"
-                                    Grid.Column="2"
-                                    Header="Copies / Peer"
-                                    Minimum="1"
-                                    Maximum="99"
-                                    Value="1"
-                                    SpinButtonPlacementMode="Compact" />
-                            </Grid>
-
-                            <StackPanel Orientation="Horizontal" Spacing="18">
-                                <CheckBox x:Name="FinalizeCheckBox" Content="Finalize disc" IsChecked="True" />
-                                <CheckBox x:Name="VerifyCheckBox" Content="Verify after burning" />
-                                <CheckBox x:Name="TestBurnCheckBox" Content="Simulate (test write)" />
-                                <CheckBox x:Name="EjectAfterBurnCheckBox" Content="Eject after burning" IsChecked="True" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <!-- Erase Options Panel (erase) -->
-                        <StackPanel x:Name="EraseOptionsPanel" Spacing="10" Visibility="Collapsed">
-                            <RadioButtons x:Name="EraseMethodRadio" Header="Erase Method" SelectedIndex="0">
-                                <RadioButton Content="Fast Erase (clears Table of Contents)" />
-                                <RadioButton Content="Secure / Full Erase (overwrites entire disc surface)" />
-                            </RadioButtons>
-                            <CheckBox x:Name="EjectAfterEraseCheckBox" Content="Eject disc after erasing" IsChecked="True" />
-                        </StackPanel>
-
-                        <!-- DVD to MP4 Options Panel (dvd-to-mp4) -->
-                        <StackPanel x:Name="DvdToMp4OptionsPanel" Spacing="10" Visibility="Collapsed">
-                            <TextBlock
-                                Text="Each selected peer automatically probes the main movie title on its inserted DVD and encodes an H.264/AAC MP4 inside its sandboxed LanCopies folder."
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                TextWrapping="Wrap" />
-                            <Grid ColumnSpacing="14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="120" />
-                                    <ColumnDefinition Width="140" />
-                                </Grid.ColumnDefinitions>
-                                <ComboBox
-                                    x:Name="DvdEncoderComboBox"
-                                    Grid.Column="0"
-                                    Header="Video Encoder"
-                                    HorizontalAlignment="Stretch"
-                                    SelectedIndex="0">
-                                    <ComboBoxItem Content="Auto (GPU NVENC/QSV/AMF + CPU Fallback)" Tag="Auto" />
-                                    <ComboBoxItem Content="Software CPU (libx264)" Tag="Software" />
-                                </ComboBox>
-                                <ComboBox
-                                    x:Name="DvdAspectComboBox"
-                                    Grid.Column="1"
-                                    Header="Aspect Ratio"
-                                    HorizontalAlignment="Stretch"
-                                    SelectedIndex="0">
-                                    <ComboBoxItem Content="Automatic (Source)" Tag="Auto" />
-                                    <ComboBoxItem Content="Force 16:9 Widescreen" Tag="16x9" />
-                                    <ComboBoxItem Content="Force 4:3 Standard" Tag="4x3" />
-                                </ComboBox>
-                                <NumberBox
-                                    x:Name="DvdCrfBox"
-                                    Grid.Column="2"
-                                    Header="Quality (CRF)"
-                                    Minimum="14"
-                                    Maximum="32"
-                                    Value="21"
-                                    SpinButtonPlacementMode="Compact" />
-                                <ComboBox
-                                    x:Name="DvdPresetComboBox"
-                                    Grid.Column="3"
-                                    Header="Speed Preset"
-                                    HorizontalAlignment="Stretch"
-                                    SelectedIndex="2">
-                                    <ComboBoxItem Content="Very Fast" Tag="veryfast" />
-                                    <ComboBoxItem Content="Fast" Tag="fast" />
-                                    <ComboBoxItem Content="Medium" Tag="medium" />
-                                    <ComboBoxItem Content="Slow" Tag="slow" />
-                                </ComboBox>
-                            </Grid>
-                            <Grid ColumnSpacing="14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="DvdOutputPrefixBox"
-                                    Grid.Column="0"
-                                    Header="MP4 Output Name Prefix (optional, alphanumeric)"
-                                    PlaceholderText="Defaults to each DVD's disc label inside each peer's LanCopies folder" />
-                                <CheckBox
-                                    x:Name="DvdEjectCheckBox"
-                                    Grid.Column="1"
-                                    Content="Eject DVD after converting"
-                                    VerticalAlignment="Bottom" />
-                            </Grid>
-                            <StackPanel Orientation="Horizontal" Spacing="18">
-                                <CheckBox x:Name="DvdDeinterlaceCheckBox" Content="Deinterlace interlaced video" IsChecked="True" />
-                                <CheckBox x:Name="DvdStereoDownmixCheckBox" Content="Downmix audio to stereo (AAC)" IsChecked="True" />
-                                <CheckBox x:Name="DvdIncludeSubtitleCheckBox" Content="Include first subtitle track (burn-in)" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <!-- Launch Buttons -->
-                        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
-                            <Button
-                                x:Name="StartBatchButton"
-                                Style="{StaticResource AccentButtonStyle}"
-                                Click="StartBatchButton_Click">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <FontIcon Glyph="&#xE768;" FontSize="14" />
-                                    <TextBlock x:Name="StartBatchButtonText" Text="Start on Selected Peers" />
-                                </StackPanel>
-                            </Button>
-                            <Button
-                                Content="Open Progress Window"
-                                Click="OpenProgressWindowButton_Click" />
-                        </StackPanel>
                     </StackPanel>
                 </Border>
 

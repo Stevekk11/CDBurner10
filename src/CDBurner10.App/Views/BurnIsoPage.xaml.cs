@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Text;
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
+using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Lan;
 using CDBurner10.Core.Native;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -279,6 +281,51 @@ public sealed partial class BurnIsoPage : Page
         DriveComboBox.IsEnabled = !busy;
         SpeedComboBox.IsEnabled = !busy;
         CancelButton.IsEnabled = busy;
+    }
+
+    private async void BurnAcrossLanButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+
+        string path = IsoPathBox.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            ShowStatus(InfoBarSeverity.Warning, "ISO File Missing", "Select an existing .iso image file to burn.");
+            return;
+        }
+
+        string isoName = Path.GetFileName(path);
+        var picked = await LanPeerPickerDialog.ShowAsync(
+            XamlRoot,
+            Loc.T("Burn ISO Across LAN"),
+            Loc.F("Stream '{0}' over TLS and burn on all selected LAN machines using your current burn settings.", isoName));
+        if (picked is null) return;
+
+        try
+        {
+            var spec = new LanBatchOperationSpec
+            {
+                OperationType = LanOperationType.BurnIso,
+                Title = Loc.F("Burn ISO: {0}", isoName),
+                Targets = picked.Targets,
+                LocalIsoFilePath = path,
+                WriteSpeedKBps = (SpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0,
+                WriteMode = GetSelectedWriteMode(),
+                FinalizeDisc = FinalizeCheckBox.IsChecked == true,
+                VerifyData = VerifyCheckBox.IsChecked == true,
+                TestBurn = SimulateCheckBox.IsChecked == true,
+                EjectAfterBurn = EjectCheckBox.IsChecked == true,
+                Copies = Math.Max(1, (int)CopiesBox.Value)
+            };
+
+            var batch = AppServices.Current.Lan.StartBatchOperation(spec);
+            AppServices.Current.ShowLanProgressWindow(batch);
+            ShowStatus(InfoBarSeverity.Success, Loc.T("LAN Burn Started"), Loc.F("Started '{0}' across {1} machine(s).", spec.Title, picked.Targets.Count));
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(InfoBarSeverity.Error, Loc.T("Could Not Start LAN Operation"), ex.Message);
+        }
     }
 
     private void ShowStatus(InfoBarSeverity severity, string title, string message)

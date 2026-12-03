@@ -2,8 +2,10 @@ using System.Diagnostics;
 using System.Text;
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
+using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Dvd;
+using CDBurner10.Core.Lan;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -1190,9 +1192,67 @@ public sealed partial class DvdToMp4Page : Page
         }
     }
 
-    private void ConvertAcrossLanButton_Click(object sender, RoutedEventArgs e)
+    private async void ConvertAcrossLanButton_Click(object sender, RoutedEventArgs e)
     {
-        AppServices.Current.NavigateTo("lan", "dvd-to-mp4");
+        if (_isBusy) return;
+
+        var picked = await LanPeerPickerDialog.ShowAsync(
+            XamlRoot,
+            Loc.T("Convert DVD to MP4 Across LAN"),
+            Loc.T("Each selected LAN machine probes its inserted DVD and converts the main title to MP4 using your current encoding settings."));
+        if (picked is null) return;
+
+        int crf = 21;
+        string preset = "medium";
+        if (QualityComboBox.SelectedItem is ComboBoxItem quality && quality.Tag is string tag)
+        {
+            var parts = tag.Split(';');
+            if (parts.Length >= 1 && int.TryParse(parts[0], out int c)) crf = c;
+            if (parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1])) preset = parts[1];
+        }
+
+        var encoderPref = (EncoderComboBox.SelectedItem as ComboBoxItem)?.Tag as string == "sw"
+            ? DvdVideoEncoder.Software
+            : DvdVideoEncoder.Auto;
+
+        var aspectRatio = ((AspectRatioComboBox.SelectedItem as ComboBoxItem)?.Tag as string) switch
+        {
+            "16:9" => DvdMp4AspectRatio.Widescreen16x9,
+            "4:3" => DvdMp4AspectRatio.Standard4x3,
+            _ => DvdMp4AspectRatio.Auto
+        };
+
+        var subtitleChoice = SubtitleComboBox.SelectedItem as DvdSubtitleChoice;
+        var subtitleOutputMode = (SubtitleModeComboBox.SelectedItem as ComboBoxItem)?.Tag as string == "selectable"
+            ? DvdSubtitleOutputMode.SelectableTrack
+            : DvdSubtitleOutputMode.BurnIn;
+
+        try
+        {
+            var spec = new LanBatchOperationSpec
+            {
+                OperationType = LanOperationType.DvdToMp4,
+                Title = Loc.F("DVD to MP4 ({0} Peer(s))", picked.Targets.Count),
+                Targets = picked.Targets,
+                DvdTitleNumber = GetSelectedTitleNumber(),
+                DvdCrf = Math.Clamp(crf, 14, 32),
+                DvdPreset = LanSecurity.SanitizeFfmpegPreset(preset),
+                DvdEncoder = encoderPref,
+                DvdAspectRatio = aspectRatio,
+                DvdDeinterlace = DeinterlaceCheckBox.IsChecked == true,
+                DvdStereoDownmix = StereoDownmixCheckBox.IsChecked == true,
+                DvdIncludeFirstSubtitle = subtitleChoice?.Ordinal is not null,
+                DvdSubtitleOutputMode = subtitleOutputMode
+            };
+
+            var batch = AppServices.Current.Lan.StartBatchOperation(spec);
+            AppServices.Current.ShowLanProgressWindow(batch);
+            ShowStatus(InfoBarSeverity.Success, Loc.T("LAN Conversion Started"), Loc.F("Started '{0}' across {1} machine(s).", spec.Title, picked.Targets.Count));
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(InfoBarSeverity.Error, Loc.T("Could Not Start LAN Operation"), ex.Message);
+        }
     }
 
     private void ShowStatus(InfoBarSeverity severity, string title, string message)

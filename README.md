@@ -14,10 +14,11 @@ Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces agi
 - ✅ **Burn & Convert Images** — Burn and verify `.iso` images, convert `BIN` / `NRG` / `B5I` to `.iso`, and quick/full-erase rewritable media.
 - ✅ **Burn & Rip Audio CDs** — Gapless DAO-96 (with CD-Text) or TAO burning, ReplayGain, crossfading, `CUE`/`M3U`/`WPL`/`NRA` playlists, and CD-DA track ripping.
 - ✅ **Author Video DVDs** — Create PAL/NTSC Video DVDs from `VIDEO_TS` folders or MP4/MKV files with embedded or external `.srt` subtitles.
-- ✅ **Convert DVDs to MP4** — Single-pass DVD → MP4 from discs, `.iso`, or `VIDEO_TS` with GPU H.264 encoding, deinterlacing, and optional burned-in subtitles.
+- ✅ **Convert DVDs to MP4** — DVD → MP4 from discs, `.iso`, `VIDEO_TS`, or `.mpg` with GPU H.264 encoding, deinterlacing, and VobSub-to-SRT subtitle OCR (burn-in or selectable MP4 track).
 - ✅ **Read Scratched & Protected DVDs** — Resilient `libdvdnav`/`libdvdread`/`libdvdcss` reading for damaged sectors and 99-title discs and ARccOS protected disks.
 - ✅ **Recover Unfinalized DVDs** — Extract video directly from open `DVD-R`, `DVD+R`, and `DVD-RW` camcorder/recorder discs.
-- ✅ **Covers, Automation & Upscaling** — Built-in Cover & Label Designer, `cdbxpcmd.exe` CLI, `.dxp`/`.axp` & `UserSettings.ini` import, portable mode, and companion 2×/4× GPU video upscaler.
+- ✅ **LAN Multi-Machine Control** — Discover & pair CDBurner10 PCs over TLS, then run Burn ISO, Data Disc, Copy Disc, Erase Disc, or DVD-to-MP4 across LAN directly from each sidebar tool.
+- ✅ **Covers, Automation & Upscaling** — Built-in Cover & Label Designer, `cdbxpcmd.exe` CLI, `.dxp`/`.axp` & `UserSettings.ini` import, in-app auto-updater, sleep prevention while burning/copying, portable mode, and companion 2×/4× GPU video upscaler.
 
 ---
 
@@ -51,13 +52,18 @@ Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces agi
 
 ### Video DVDs, MP4 Conversion & Disc Recovery
 - **Author Video DVDs** from `VIDEO_TS` folders or MP4/MKV files (PAL/NTSC, UDF 1.02 bridge, embedded and external `.srt` subtitles).
-- **Single-pass DVD → MP4** directly from an optical drive, `.iso`, or `VIDEO_TS` folder with automatic GPU H.264 encoding (NVENC / Quick Sync / AMF → CPU `libx264` fallback), deinterlacing, and optional burned-in subtitles.
+- **DVD → MP4 with VobSub-to-SRT OCR** directly from an optical drive, `.iso`, `VIDEO_TS` folder, or `.mpg` with automatic GPU H.264 encoding (NVENC / Quick Sync / AMF → CPU `libx264` fallback), deinterlacing, and Tesseract OCR for DVD bitmap subtitles (burn into video or mux as a selectable `mov_text` track; bundled English + one-click language downloads).
 - **Resilient DVD & Damaged-Disc Reading** powered by 64-bit `libdvdnav`, `libdvdread`, and `libdvdcss` — handles scratched discs, bad sectors, and 99-title copy-protected discs (with an optional Menu VM Title Probe in Settings).
 - **Unfinalized DVD Recovery** recovers video directly from open or unfinalized `DVD-R`, `DVD+R`, and `DVD-RW` camcorder/recorder discs that Windows Explorer cannot read.
+
+### LAN Multi-Machine Control
+- **LAN Control** manages TLS 1.3/1.2 security, shared Cluster Passphrase pairing, peer discovery/trust, and quick tray Eject/Load across machines on your local network.
+- Run distributed operations directly from the sidebar tools you already use — **Burn ISO Image**, **Data Disc**, **Copy Disc** (1-to-many master duplication, peer-to-ISO, or disc-to-disc), **Erase Disc**, and **DVD to MP4** — via each tool's **Across LAN...** button, and monitor all peers in real time in the **LAN Progress** window.
 
 ### Productivity & CDBurnerXP Compatibility
 - **Cover & Label Designer** with live 300 DPI print preview, auto-populated tracklists, and PNG export.
 - **Copy Movies from Disc** with recursive scanning and parallel legacy-to-MP4 conversion, plus a floating **DropBox** for drag-and-drop staging.
+- **In-App Auto-Update & Sleep Prevention**: Automatically downloads and installs GitHub Release MSIs from the update banner, and prevents the PC from sleeping while burning, copying, erasing, or converting.
 - Opens legacy **`.dxp` / `.axp`** compilations, imports **`UserSettings.ini`**, supports **portable mode**, and remembers Audio Compilation and temp-rip sessions across restarts.
 
 ---

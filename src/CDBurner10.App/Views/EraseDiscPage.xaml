@@ -113,6 +113,14 @@
                     Content="Cancel"
                     IsEnabled="False"
                     Click="CancelButton_Click" />
+                <Button
+                    x:Name="EraseAcrossLanButton"
+                    Click="EraseAcrossLanButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE968;" FontSize="14" />
+                        <TextBlock Text="Erase Across LAN..." />
+                    </StackPanel>
+                </Button>
             </StackPanel>
 
             <!-- Progress Card -->

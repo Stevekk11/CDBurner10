@@ -27,24 +27,6 @@ public sealed partial class LanControlPage : Page
         Unloaded += LanControlPage_Unloaded;
     }
 
-    protected override void OnNavigatedTo(NavigationEventArgs e)
-    {
-        base.OnNavigatedTo(e);
-        if (e.Parameter is string opTag && !string.IsNullOrWhiteSpace(opTag))
-        {
-            for (int i = 0; i < OperationTypeComboBox.Items.Count; i++)
-            {
-                if (OperationTypeComboBox.Items[i] is ComboBoxItem item &&
-                    string.Equals(item.Tag as string, opTag, StringComparison.OrdinalIgnoreCase))
-                {
-                    OperationTypeComboBox.SelectedIndex = i;
-                    UpdateOperationPanels();
-                    break;
-                }
-            }
-        }
-    }
-
     private void LanControlPage_Loaded(object sender, RoutedEventArgs e)
     {
         var lan = AppServices.Current.Lan;
@@ -54,10 +36,7 @@ public sealed partial class LanControlPage : Page
         LocalizationService.Current.LanguageChanged += OnLanguageChanged;
 
         LoadSettingsIntoUi();
-        PopulateLocalDrives();
         RefreshPeerList();
-        UpdateOperationPanels();
-        UpdateDataCompilationSummary();
         UpdateAgentStatusUi();
     }
 
@@ -76,8 +55,6 @@ public sealed partial class LanControlPage : Page
         {
             UpdateAgentStatusUi();
             RefreshPeerList();
-            UpdateDataCompilationSummary();
-            UpdateIsoInfo();
         });
     }
 
@@ -93,11 +70,7 @@ public sealed partial class LanControlPage : Page
 
     private void OnLocalDrivesRefreshed(object? sender, EventArgs e)
     {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            PopulateLocalDrives();
-            RefreshPeerList();
-        });
+        DispatcherQueue.TryEnqueue(RefreshPeerList);
     }
 
     private void LoadSettingsIntoUi()
@@ -120,14 +93,6 @@ public sealed partial class LanControlPage : Page
             ClusterPassphraseBox.Password = savedPass;
 
         LocalFingerprintText.Text = LanSecurity.FormatFullFingerprint(lan.LocalCertFingerprint);
-
-        if (string.IsNullOrWhiteSpace(IsoPathBox.Text) &&
-            !string.IsNullOrWhiteSpace(s.LastUsedIsoPath) &&
-            File.Exists(s.LastUsedIsoPath))
-        {
-            IsoPathBox.Text = s.LastUsedIsoPath;
-            UpdateIsoInfo();
-        }
     }
 
     private void UpdateAgentStatusUi()
@@ -146,8 +111,8 @@ public sealed partial class LanControlPage : Page
         else if (lan.IsServerRunning)
         {
             AgentStatusBadgeText.Text = s.LanAllowRemoteOperations
-                ? Loc.F("Online • TLS :{0} (Accepting Ops)", lan.ListeningPort)
-                : Loc.F("Online • TLS :{0} (Controller Only)", lan.ListeningPort);
+                ? Loc.F("Online â€˘ TLS :{0} (Accepting Ops)", lan.ListeningPort)
+                : Loc.F("Online â€˘ TLS :{0} (Controller Only)", lan.ListeningPort);
         }
         else
         {
@@ -162,19 +127,9 @@ public sealed partial class LanControlPage : Page
             : Loc.T("Progress Window");
     }
 
-    private void PopulateLocalDrives()
-    {
-        var drives = AppServices.Current.Drives;
-        var prev = MasterSourceDriveComboBox.SelectedItem as DriveModel ?? AppServices.Current.SelectedDrive;
-        MasterSourceDriveComboBox.ItemsSource = null;
-        MasterSourceDriveComboBox.ItemsSource = drives;
-        MasterSourceDriveComboBox.DisplayMemberPath = nameof(DriveModel.DisplayName);
-        MasterSourceDriveComboBox.SelectedItem = drives.FirstOrDefault(d => d.Letter == prev?.Letter) ?? drives.FirstOrDefault();
-    }
-
     private void RefreshPeerList()
     {
-        if (NoPeersHintText is null || PeerCountSubtitle is null || StartBatchButton is null || StartBatchButtonText is null)
+        if (NoPeersHintText is null || PeerCountSubtitle is null)
             return;
 
         var lan = AppServices.Current.Lan;
@@ -257,51 +212,10 @@ public sealed partial class LanControlPage : Page
         int total = PeerItems.Count;
         int selected = PeerItems.Count(p => p.IsSelected);
         PeerCountSubtitle.Text = Loc.F("{0} of {1} machine(s) selected", selected, total);
-        StartBatchButtonText.Text = selected > 0
-            ? Loc.F("Start on {0} Selected Peer(s)", selected)
-            : Loc.T("Start on Selected Peers");
-        StartBatchButton.IsEnabled = !_isLaunching && selected > 0;
-    }
-
-    private void UpdateDataCompilationSummary()
-    {
-        var comp = AppServices.Current.ActiveDataCompilation;
-        int files = comp.DataBurner.FileCount;
-        int folders = comp.DataBurner.FolderCount;
-        long bytes = comp.DataBurner.TotalSizeBytes;
-        DataCompilationSummaryText.Text = files > 0
-            ? Loc.F("Label: '{0}' • {1} file(s), {2} folder(s) • {3}", comp.Name, files, folders, FormatHelper.FormatBytes(bytes))
-            : Loc.T("No files in Active Data Compilation. Add files on the Data Disc page first.");
-    }
-
-    private string GetSelectedOperationTag() =>
-        (OperationTypeComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "burn-iso";
-
-    private void UpdateOperationPanels()
-    {
-        if (IsoSourcePanel is null) return;
-
-        string tag = GetSelectedOperationTag();
-        IsoSourcePanel.Visibility = tag == "burn-iso" ? Visibility.Visible : Visibility.Collapsed;
-        DataCompilationPanel.Visibility = tag == "burn-data" ? Visibility.Visible : Visibility.Collapsed;
-        MasterCopySourcePanel.Visibility = tag == "copy-master" ? Visibility.Visible : Visibility.Collapsed;
-        CopyReadOptionsPanel.Visibility = tag is "copy-master" or "copy-to-iso" or "copy-disc-to-disc"
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        CopyPrefixBox.Visibility = tag == "copy-to-iso" ? Visibility.Visible : Visibility.Collapsed;
-        BurnOptionsPanel.Visibility = tag is "burn-iso" or "burn-data" or "copy-master" or "copy-disc-to-disc"
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        EraseOptionsPanel.Visibility = tag == "erase" ? Visibility.Visible : Visibility.Collapsed;
-        DvdToMp4OptionsPanel.Visibility = tag == "dvd-to-mp4" ? Visibility.Visible : Visibility.Collapsed;
-
-        if (tag == "burn-data")
-            UpdateDataCompilationSummary();
-    }
-
-    private void OperationTypeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        UpdateOperationPanels();
+        if (EjectAllPeersButton is not null)
+            EjectAllPeersButton.IsEnabled = !_isLaunching && selected > 0;
+        if (LoadAllPeersButton is not null)
+            LoadAllPeersButton.IsEnabled = !_isLaunching && selected > 0;
     }
 
     private void RevealPassphraseCheckBox_Changed(object sender, RoutedEventArgs e)
@@ -556,7 +470,7 @@ public sealed partial class LanControlPage : Page
             vm.UpdateFromModel(updated);
             ShowStatus(InfoBarSeverity.Success,
                 Loc.T("Peer Verified"),
-                Loc.F("Connected securely to '{0}' • {1} drive(s) found.", updated.DisplayName, updated.Drives?.Count ?? 0));
+                Loc.F("Connected securely to '{0}' â€˘ {1} drive(s) found.", updated.DisplayName, updated.Drives?.Count ?? 0));
         }
         catch (LanCertificateMismatchException ex)
         {
@@ -606,62 +520,14 @@ public sealed partial class LanControlPage : Page
         }
     }
 
-    private async void BrowseIsoButton_Click(object sender, RoutedEventArgs e)
-    {
-        var path = await FilePickerHelper.PickSingleFileAsync([".iso"]);
-        if (!string.IsNullOrWhiteSpace(path))
-        {
-            IsoPathBox.Text = path;
-            UpdateIsoInfo();
-        }
-    }
 
-    private void IsoPathBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateIsoInfo();
+    private void EjectAllPeersButton_Click(object sender, RoutedEventArgs e) =>
+        LaunchTrayBatch(LanOperationType.EjectTray);
 
-    private void UpdateIsoInfo()
-    {
-        string path = IsoPathBox.Text?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            IsoInfoText.Visibility = Visibility.Collapsed;
-            return;
-        }
+    private void LoadAllPeersButton_Click(object sender, RoutedEventArgs e) =>
+        LaunchTrayBatch(LanOperationType.LoadTray);
 
-        var fi = new FileInfo(path);
-        IsoInfoText.Text = Loc.F("ISO size: {0} ({1:N0} bytes)", FormatHelper.FormatBytes(fi.Length), fi.Length);
-        IsoInfoText.Visibility = Visibility.Visible;
-    }
-
-    private void OpenDataDiscPageButton_Click(object sender, RoutedEventArgs e)
-    {
-        AppServices.Current.NavigateTo("data");
-    }
-
-    private async void RefreshLocalDrivesButton_Click(object sender, RoutedEventArgs e)
-    {
-        await AppServices.Current.RefreshDrivesAsync();
-        PopulateLocalDrives();
-    }
-
-    private int GetSelectedWriteSpeedKBps()
-    {
-        string tag = (WriteSpeedComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "0";
-        return int.TryParse(tag, out int kbps) ? kbps : 0;
-    }
-
-    private WriteMode GetSelectedWriteMode()
-    {
-        string tag = (WriteModeComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "Auto";
-        return tag switch
-        {
-            "TAO" => WriteMode.TAO,
-            "SAO" => WriteMode.SAO,
-            "DAO96" => WriteMode.DAO96,
-            _ => WriteMode.Auto
-        };
-    }
-
-    private async void StartBatchButton_Click(object sender, RoutedEventArgs e)
+    private void LaunchTrayBatch(LanOperationType opType)
     {
         if (_isLaunching) return;
 
@@ -683,259 +549,26 @@ public sealed partial class LanControlPage : Page
             return;
         }
 
-        string tag = GetSelectedOperationTag();
         var targets = selectedPeers
             .Select(p => new LanTargetPeerSpec(p.Model, p.SelectedDrive?.Letter))
             .ToList();
 
         _isLaunching = true;
         UpdateSelectedPeerSummary();
-
         try
         {
-            LanBatchOperationSpec? spec = null;
-
-            switch (tag)
+            var spec = new LanBatchOperationSpec
             {
-                case "burn-iso":
-                {
-                    string isoPath = IsoPathBox.Text?.Trim() ?? string.Empty;
-                    if (string.IsNullOrWhiteSpace(isoPath) || !File.Exists(isoPath))
-                    {
-                        ShowStatus(InfoBarSeverity.Error,
-                            Loc.T("ISO File Missing"),
-                            Loc.T("Select an existing .iso image file to burn."));
-                        return;
-                    }
-
-                    spec = new LanBatchOperationSpec
-                    {
-                        OperationType = LanOperationType.BurnIso,
-                        Title = Loc.F("Burn ISO: {0}", Path.GetFileName(isoPath)),
-                        Targets = targets,
-                        LocalIsoFilePath = isoPath,
-                        WriteSpeedKBps = GetSelectedWriteSpeedKBps(),
-                        WriteMode = GetSelectedWriteMode(),
-                        FinalizeDisc = FinalizeCheckBox.IsChecked == true,
-                        VerifyData = VerifyCheckBox.IsChecked == true,
-                        TestBurn = TestBurnCheckBox.IsChecked == true,
-                        EjectAfterBurn = EjectAfterBurnCheckBox.IsChecked == true,
-                        Copies = Math.Max(1, (int)CopiesBox.Value)
-                    };
-                    break;
-                }
-
-                case "burn-data":
-                {
-                    var comp = AppServices.Current.ActiveDataCompilation;
-                    if (comp.DataBurner.FileCount == 0 && comp.DataBurner.FolderCount == 0)
-                    {
-                        ShowStatus(InfoBarSeverity.Warning,
-                            Loc.T("Empty Data Compilation"),
-                            Loc.T("Add files on the Data Disc page before distributing a Data Compilation over LAN."));
-                        return;
-                    }
-
-                    string tempIso = AppServices.Current.Settings.GetTempFileName(".iso");
-                    ShowStatus(InfoBarSeverity.Informational,
-                        Loc.T("Building Compilation ISO"),
-                        Loc.F("Building temporary ISO for '{0}' before distributing to {1} peer(s)...", comp.Name, targets.Count));
-
-                    await comp.DataBurner.SaveIsoAsync(tempIso, comp.Name);
-
-                    spec = new LanBatchOperationSpec
-                    {
-                        OperationType = LanOperationType.BurnIso,
-                        Title = Loc.F("Burn Data Compilation: {0}", comp.Name),
-                        Targets = targets,
-                        LocalIsoFilePath = tempIso,
-                        DeleteLocalIsoOnCompletion = true,
-                        WriteSpeedKBps = GetSelectedWriteSpeedKBps(),
-                        WriteMode = GetSelectedWriteMode(),
-                        FinalizeDisc = FinalizeCheckBox.IsChecked == true,
-                        VerifyData = VerifyCheckBox.IsChecked == true,
-                        TestBurn = TestBurnCheckBox.IsChecked == true,
-                        EjectAfterBurn = EjectAfterBurnCheckBox.IsChecked == true,
-                        Copies = Math.Max(1, (int)CopiesBox.Value)
-                    };
-                    break;
-                }
-
-                case "copy-master":
-                {
-                    var masterDrive = MasterSourceDriveComboBox.SelectedItem as DriveModel;
-                    if (masterDrive is null)
-                    {
-                        ShowStatus(InfoBarSeverity.Error,
-                            Loc.T("No Master Source Drive"),
-                            Loc.T("Select an optical drive on this PC containing the master disc to duplicate."));
-                        return;
-                    }
-
-                    // Prevent burning to the exact same local drive holding the master disc
-                    bool localSameDriveConflict = targets.Any(t =>
-                        t.Peer.IsLocal &&
-                        (string.IsNullOrWhiteSpace(t.TargetDriveLetter) ||
-                         t.TargetDriveLetter.Equals(masterDrive.Letter, StringComparison.OrdinalIgnoreCase)) &&
-                        AppServices.Current.Drives.Count <= 1);
-                    if (localSameDriveConflict)
-                    {
-                        ShowStatus(InfoBarSeverity.Warning,
-                            Loc.T("Master Drive Conflict"),
-                            Loc.F("Uncheck 'Include This PC' (or select a second local writer) because {0} holds the master source disc.", masterDrive.DisplayName));
-                        return;
-                    }
-
-                    spec = new LanBatchOperationSpec
-                    {
-                        OperationType = LanOperationType.BurnIso,
-                        Title = Loc.F("Copy Master Disc ({0}:) to {1} Peer(s)", masterDrive.Letter, targets.Count),
-                        Targets = targets,
-                        LocalMasterSourceDriveLetter = masterDrive.Letter,
-                        DeleteLocalIsoOnCompletion = true,
-                        WriteSpeedKBps = GetSelectedWriteSpeedKBps(),
-                        WriteMode = GetSelectedWriteMode(),
-                        FinalizeDisc = FinalizeCheckBox.IsChecked == true,
-                        VerifyData = VerifyCheckBox.IsChecked == true,
-                        TestBurn = TestBurnCheckBox.IsChecked == true,
-                        EjectAfterBurn = EjectAfterBurnCheckBox.IsChecked == true,
-                        Copies = Math.Max(1, (int)CopiesBox.Value),
-                        IgnoreBadBlocks = CopyIgnoreBadBlocksCheckBox.IsChecked == true,
-                        DisableHardwareErrorCorrection = CopyDisableHwEcCheckBox.IsChecked == true,
-                        ReadRetries = Math.Clamp((int)CopyReadRetriesBox.Value, 0, 20),
-                        DecryptCss = CopyDecryptCssCheckBox.IsChecked == true,
-                        EjectAfterCopy = CopyEjectSourceCheckBox.IsChecked == true
-                    };
-                    break;
-                }
-
-                case "copy-to-iso":
-                {
-                    spec = new LanBatchOperationSpec
-                    {
-                        OperationType = LanOperationType.CopyDiscToImage,
-                        Title = Loc.F("Copy Disc to ISO ({0} Peer(s))", targets.Count),
-                        Targets = targets,
-                        CopyOutputNamePrefix = CopyPrefixBox.Text?.Trim(),
-                        IgnoreBadBlocks = CopyIgnoreBadBlocksCheckBox.IsChecked == true,
-                        DisableHardwareErrorCorrection = CopyDisableHwEcCheckBox.IsChecked == true,
-                        ReadRetries = Math.Clamp((int)CopyReadRetriesBox.Value, 0, 20),
-                        DecryptCss = CopyDecryptCssCheckBox.IsChecked == true,
-                        EjectAfterCopy = CopyEjectSourceCheckBox.IsChecked == true
-                    };
-                    break;
-                }
-
-                case "copy-disc-to-disc":
-                {
-                    spec = new LanBatchOperationSpec
-                    {
-                        OperationType = LanOperationType.CopyDiscToDisc,
-                        Title = Loc.F("Copy Disc-to-Disc ({0} Peer(s))", targets.Count),
-                        Targets = targets,
-                        WriteSpeedKBps = GetSelectedWriteSpeedKBps(),
-                        WriteMode = GetSelectedWriteMode(),
-                        FinalizeDisc = FinalizeCheckBox.IsChecked == true,
-                        VerifyData = VerifyCheckBox.IsChecked == true,
-                        TestBurn = TestBurnCheckBox.IsChecked == true,
-                        EjectAfterBurn = EjectAfterBurnCheckBox.IsChecked == true,
-                        Copies = Math.Max(1, (int)CopiesBox.Value),
-                        IgnoreBadBlocks = CopyIgnoreBadBlocksCheckBox.IsChecked == true,
-                        DisableHardwareErrorCorrection = CopyDisableHwEcCheckBox.IsChecked == true,
-                        ReadRetries = Math.Clamp((int)CopyReadRetriesBox.Value, 0, 20),
-                        DecryptCss = CopyDecryptCssCheckBox.IsChecked == true,
-                        EjectAfterCopy = CopyEjectSourceCheckBox.IsChecked == true
-                    };
-                    break;
-                }
-
-                case "dvd-to-mp4":
-                {
-                    var encoderTag = (DvdEncoderComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "Auto";
-                    var aspectTag = (DvdAspectComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "Auto";
-                    var presetTag = (DvdPresetComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "medium";
-
-                    spec = new LanBatchOperationSpec
-                    {
-                        OperationType = LanOperationType.DvdToMp4,
-                        Title = Loc.F("DVD to MP4 ({0} Peer(s))", targets.Count),
-                        Targets = targets,
-                        CopyOutputNamePrefix = DvdOutputPrefixBox.Text?.Trim(),
-                        EjectAfterCopy = DvdEjectCheckBox.IsChecked == true,
-                        DvdTitleNumber = 0, // Auto-select main feature title on each DVD
-                        DvdCrf = Math.Clamp((int)DvdCrfBox.Value, 14, 32),
-                        DvdPreset = LanSecurity.SanitizeFfmpegPreset(presetTag),
-                        DvdEncoder = encoderTag.Equals("Software", StringComparison.OrdinalIgnoreCase)
-                            ? DvdVideoEncoder.Software
-                            : DvdVideoEncoder.Auto,
-                        DvdAspectRatio = aspectTag switch
-                        {
-                            "16x9" => DvdMp4AspectRatio.Widescreen16x9,
-                            "4x3" => DvdMp4AspectRatio.Standard4x3,
-                            _ => DvdMp4AspectRatio.Auto
-                        },
-                        DvdDeinterlace = DvdDeinterlaceCheckBox.IsChecked == true,
-                        DvdStereoDownmix = DvdStereoDownmixCheckBox.IsChecked == true,
-                        DvdIncludeFirstSubtitle = DvdIncludeSubtitleCheckBox.IsChecked == true,
-                        DvdSubtitleOutputMode = DvdSubtitleOutputMode.BurnIn
-                    };
-                    break;
-                }
-
-                case "erase":
-                {
-                    bool fullErase = EraseMethodRadio.SelectedIndex == 1;
-                    string methodLabel = fullErase ? Loc.T("Secure / Full Erase") : Loc.T("Fast Erase");
-                    bool confirmed = await AppServices.Current.Dialogs.ConfirmAsync(
-                        XamlRoot,
-                        Loc.T("Confirm LAN Erase Disc"),
-                        Loc.F("This will permanently erase the rewritable discs on ALL {0} selected machine(s).\n\nMethod: {1}", targets.Count, methodLabel),
-                        Loc.T("Erase All"),
-                        Loc.T("Cancel"));
-                    if (!confirmed) return;
-
-                    spec = new LanBatchOperationSpec
-                    {
-                        OperationType = LanOperationType.EraseDisc,
-                        Title = fullErase ? Loc.T("Full Erase Discs (LAN)") : Loc.T("Fast Erase Discs (LAN)"),
-                        Targets = targets,
-                        FullErase = fullErase,
-                        EjectAfterErase = EjectAfterEraseCheckBox.IsChecked == true
-                    };
-                    break;
-                }
-
-                case "eject":
-                {
-                    spec = new LanBatchOperationSpec
-                    {
-                        OperationType = LanOperationType.EjectTray,
-                        Title = Loc.F("Eject Trays ({0} Peer(s))", targets.Count),
-                        Targets = targets
-                    };
-                    break;
-                }
-
-                case "load":
-                {
-                    spec = new LanBatchOperationSpec
-                    {
-                        OperationType = LanOperationType.LoadTray,
-                        Title = Loc.F("Load / Close Trays ({0} Peer(s))", targets.Count),
-                        Targets = targets
-                    };
-                    break;
-                }
-            }
-
-            if (spec is null) return;
+                OperationType = opType,
+                Title = opType == LanOperationType.EjectTray
+                    ? Loc.F("Eject Trays ({0} Peer(s))", targets.Count)
+                    : Loc.F("Load / Close Trays ({0} Peer(s))", targets.Count),
+                Targets = targets
+            };
 
             var batch = AppServices.Current.Lan.StartBatchOperation(spec);
             AppServices.Current.ShowLanProgressWindow(batch);
             UpdateAgentStatusUi();
-            ShowStatus(InfoBarSeverity.Success,
-                Loc.T("Batch Operation Started"),
-                Loc.F("Started '{0}' across {1} machine(s). Monitor all progress bars in the LAN Progress window.", spec.Title, targets.Count));
         }
         catch (Exception ex)
         {

@@ -1,6 +1,8 @@
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
+using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Lan;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -191,6 +193,41 @@ public sealed partial class EraseDiscPage : Page
     {
         _cts?.Cancel();
         CancelButton.IsEnabled = false;
+    }
+
+    private async void EraseAcrossLanButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+
+        bool fullErase = EraseMethodRadio.SelectedIndex == 1;
+        string methodLabel = fullErase ? Loc.T("Secure / Full Erase") : Loc.T("Fast Erase");
+
+        var picked = await LanPeerPickerDialog.ShowAsync(
+            XamlRoot,
+            Loc.T("Erase Discs Across LAN"),
+            Loc.F("Permanently erase rewritable discs on all selected LAN machines.\nMethod: {0}", methodLabel),
+            primaryButtonText: Loc.T("Erase All"));
+        if (picked is null) return;
+
+        try
+        {
+            var spec = new LanBatchOperationSpec
+            {
+                OperationType = LanOperationType.EraseDisc,
+                Title = fullErase ? Loc.T("Full Erase Discs (LAN)") : Loc.T("Fast Erase Discs (LAN)"),
+                Targets = picked.Targets,
+                FullErase = fullErase,
+                EjectAfterErase = EjectAfterEraseCheckBox.IsChecked == true
+            };
+
+            var batch = AppServices.Current.Lan.StartBatchOperation(spec);
+            AppServices.Current.ShowLanProgressWindow(batch);
+            ShowStatus(InfoBarSeverity.Success, Loc.T("LAN Erase Started"), Loc.F("Started '{0}' across {1} machine(s).", spec.Title, picked.Targets.Count));
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(InfoBarSeverity.Error, Loc.T("Could Not Start LAN Operation"), ex.Message);
+        }
     }
 
     private void ShowStatus(InfoBarSeverity severity, string title, string message)
