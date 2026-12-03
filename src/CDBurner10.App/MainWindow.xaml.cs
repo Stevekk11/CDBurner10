@@ -19,7 +19,8 @@ public sealed partial class MainWindow : Window
     private TrayIconService? _trayService;
     private AppWindow? _appWindow;
     private bool _allowClose;
-    private string _pendingUpdateUrl = CDBurner10.Core.Utilities.UpdateCheckService.ReleasesPageUrl;
+    private CDBurner10.Core.Utilities.UpdateCheckResult? _pendingUpdate;
+    private bool _isDownloadingUpdate;
     private DropBoxWindow? _dropBoxWindow;
     private LanOperationsWindow? _lanOperationsWindow;
     private bool _suppressDriveSelectionChanged;
@@ -116,16 +117,71 @@ public sealed partial class MainWindow : Window
 
         DispatcherQueue.TryEnqueue(() =>
         {
-            _pendingUpdateUrl = result.ReleaseUrl;
+            _pendingUpdate = result;
+            UpdateInfoBar.Severity = InfoBarSeverity.Informational;
             UpdateInfoBar.Title = $"CDBurner10 v{result.LatestVersion} is available";
-            UpdateInfoBar.Message = $"You are running v{result.CurrentVersion}. Download the latest release from GitHub.";
+            UpdateInfoBar.Message = result.InstallerDownloadUrl is not null
+                ? $"You are running v{result.CurrentVersion}. Click Update Now to download and install automatically."
+                : $"You are running v{result.CurrentVersion}. Download the latest release from GitHub.";
+            UpdateDownloadButton.Content = result.InstallerDownloadUrl is not null ? "Update Now" : "Download";
             UpdateInfoBar.IsOpen = true;
         });
     }
 
-    private void UpdateDownloadButton_Click(object sender, RoutedEventArgs e)
+    private async void UpdateDownloadButton_Click(object sender, RoutedEventArgs e)
     {
-        Views.SettingsPage.OpenExternalUrl(_pendingUpdateUrl);
+        if (_isDownloadingUpdate)
+            return;
+
+        if (_pendingUpdate?.InstallerDownloadUrl is not { Length: > 0 } downloadUrl)
+        {
+            Views.SettingsPage.OpenExternalUrl(_pendingUpdate?.ReleaseUrl ?? CDBurner10.Core.Utilities.UpdateCheckService.ReleasesPageUrl);
+            return;
+        }
+
+        if (AppServices.Current.Operations.HasActiveOperation)
+        {
+            UpdateInfoBar.Severity = InfoBarSeverity.Warning;
+            UpdateInfoBar.Message = "Finish or cancel the active burning/copying operation before installing the update.";
+            return;
+        }
+
+        _isDownloadingUpdate = true;
+        UpdateDownloadButton.IsEnabled = false;
+        UpdateDownloadButton.Content = "Downloading...";
+        UpdateInfoBar.IsClosable = false;
+        UpdateInfoBar.Severity = InfoBarSeverity.Informational;
+        UpdateInfoBar.Message = $"Downloading CDBurner10 v{_pendingUpdate.LatestVersion}...";
+
+        try
+        {
+            var progress = new Progress<double>(pct =>
+                UpdateInfoBar.Message = $"Downloading CDBurner10 v{_pendingUpdate.LatestVersion}... {(int)pct}%");
+
+            string msiPath = await CDBurner10.Core.Utilities.UpdateCheckService.DownloadInstallerAsync(
+                downloadUrl,
+                _pendingUpdate.InstallerFileName,
+                _pendingUpdate.InstallerSizeBytes,
+                progress);
+
+            UpdateInfoBar.Message = "Launching installer and restarting CDBurner10...";
+            CDBurner10.Core.Utilities.UpdateCheckService.LaunchInstallerAndScheduleRelaunch(
+                msiPath,
+                Environment.ProcessPath);
+
+            _allowClose = true;
+            _trayService?.RemoveTrayIcon();
+            Close();
+        }
+        catch (Exception ex)
+        {
+            _isDownloadingUpdate = false;
+            UpdateDownloadButton.IsEnabled = true;
+            UpdateDownloadButton.Content = "Retry Update";
+            UpdateInfoBar.IsClosable = true;
+            UpdateInfoBar.Severity = InfoBarSeverity.Error;
+            UpdateInfoBar.Message = $"Auto-update failed: {ex.Message}";
+        }
     }
 
     private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)

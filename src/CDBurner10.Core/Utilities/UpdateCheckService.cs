@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text.Json;
@@ -9,23 +10,28 @@ public sealed record UpdateCheckResult(
     string CurrentVersion,
     string LatestVersion,
     string ReleaseUrl,
-    string? ReleaseName = null);
+    string? ReleaseName = null,
+    string? InstallerDownloadUrl = null,
+    string? InstallerFileName = null,
+    long? InstallerSizeBytes = null);
 
 /// <summary>
-/// Checks GitHub Releases (read-only, no telemetry) for a newer version of CDBurner10.
+/// Checks GitHub Releases (read-only, no telemetry) for a newer version of CDBurner10
+/// and downloads/launches the Windows Installer (.msi) for in-app updates.
 /// </summary>
 public static class UpdateCheckService
 {
     public const string LatestReleaseApiUrl = "https://api.github.com/repos/Stevekk11/CDBurner10/releases/latest";
     public const string ReleasesPageUrl = "https://github.com/Stevekk11/CDBurner10/releases/latest";
 
-    private static readonly HttpClient Http = CreateHttpClient();
+    private static readonly HttpClient Http = CreateHttpClient(TimeSpan.FromSeconds(6));
+    private static readonly HttpClient DownloadHttp = CreateHttpClient(TimeSpan.FromMinutes(5));
 
-    private static HttpClient CreateHttpClient()
+    private static HttpClient CreateHttpClient(TimeSpan timeout)
     {
         var client = new HttpClient
         {
-            Timeout = TimeSpan.FromSeconds(6)
+            Timeout = timeout
         };
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("CDBurner10", "10.0"));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
@@ -108,18 +114,135 @@ public static class UpdateCheckService
             }
 
             string? releaseName = root.TryGetProperty("name", out var nameProp) ? nameProp.GetString() : null;
+            var (installerUrl, installerName, installerSize) = FindMsiAsset(root);
 
             return new UpdateCheckResult(
                 available,
                 FormatShortVersion(currentVer),
                 FormatShortVersion(latestVer),
                 releaseUrl,
-                releaseName);
+                releaseName,
+                installerUrl,
+                installerName,
+                installerSize);
         }
         catch
         {
             return null;
         }
+    }
+
+    internal static (string? DownloadUrl, string? FileName, long? SizeBytes) FindMsiAsset(JsonElement releaseRoot)
+    {
+        if (!releaseRoot.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+            return (null, null, null);
+
+        (string? Url, string? Name, long? Size)? fallback = null;
+        foreach (var asset in assets.EnumerateArray())
+        {
+            string? name = asset.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
+            string? rawUrl = asset.TryGetProperty("browser_download_url", out var urlEl) ? urlEl.GetString() : null;
+            if (string.IsNullOrWhiteSpace(name) ||
+                !name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) ||
+                !Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri) ||
+                uri.Scheme != Uri.UriSchemeHttps)
+            {
+                continue;
+            }
+
+            long? size = asset.TryGetProperty("size", out var sizeEl) && sizeEl.TryGetInt64(out long s) ? s : null;
+            if (name.Contains("win-x64", StringComparison.OrdinalIgnoreCase))
+                return (uri.ToString(), Path.GetFileName(name), size);
+
+            fallback ??= (uri.ToString(), Path.GetFileName(name), size);
+        }
+
+        return fallback ?? (null, null, null);
+    }
+
+    public static async Task<string> DownloadInstallerAsync(
+        string downloadUrl,
+        string? fileName = null,
+        long? expectedBytes = null,
+        IProgress<double>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Invalid installer download URL.");
+
+        string safeName = Path.GetFileName(string.IsNullOrWhiteSpace(fileName) ? "CDBurner10-update.msi" : fileName);
+        if (!safeName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+            safeName += ".msi";
+
+        string updateDir = Path.Combine(Path.GetTempPath(), "CDBurner10-Update");
+        Directory.CreateDirectory(updateDir);
+
+        string destPath = Path.Combine(updateDir, safeName);
+        string tempPath = destPath + $".{Guid.NewGuid():N}.tmp";
+
+        try
+        {
+            using var response = await DownloadHttp.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException(
+                    $"Download failed (HTTP {(int)response.StatusCode} {response.ReasonPhrase}).");
+            }
+
+            long? totalBytes = response.Content.Headers.ContentLength ?? expectedBytes;
+            await using (var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+            await using (var output = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                byte[] buffer = new byte[81920];
+                long downloaded = 0;
+                int read;
+                while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                {
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    downloaded += read;
+                    if (totalBytes is > 0)
+                        progress?.Report(Math.Clamp((double)downloaded / totalBytes.Value * 100.0, 0, 100));
+                }
+
+                if (downloaded == 0)
+                    throw new InvalidOperationException("Downloaded installer file is empty.");
+            }
+
+            File.Move(tempPath, destPath, overwrite: true);
+            progress?.Report(100);
+            return destPath;
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+            }
+            catch
+            {
+                // Best-effort cleanup
+            }
+            throw;
+        }
+    }
+
+    public static void LaunchInstallerAndScheduleRelaunch(string msiPath, string? relaunchExePath = null)
+    {
+        if (string.IsNullOrWhiteSpace(msiPath) || !File.Exists(msiPath))
+            throw new FileNotFoundException("Downloaded MSI installer was not found.", msiPath);
+
+        string fullMsi = Path.GetFullPath(msiPath);
+        string relaunchCmd = !string.IsNullOrWhiteSpace(relaunchExePath) && File.Exists(relaunchExePath)
+            ? $" && if exist \"{Path.GetFullPath(relaunchExePath)}\" start \"\" \"{Path.GetFullPath(relaunchExePath)}\""
+            : string.Empty;
+
+        // Wait briefly so the running app can exit and release locked files before msiexec upgrades them.
+        string cmdArgs = $"/c timeout /t 2 /nobreak >nul && msiexec /i \"{fullMsi}\" /passive{relaunchCmd}";
+        Process.Start(new ProcessStartInfo("cmd.exe", cmdArgs)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
     }
 
     private static Version NormalizeVersion(Version v) =>
