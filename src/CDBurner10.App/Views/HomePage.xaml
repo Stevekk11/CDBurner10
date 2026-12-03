@@ -128,7 +128,7 @@
                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Text="Quick Utilities" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <TextBlock
-                            Text="Convert BIN/NRG/B5I images, inspect drive &amp; disc capabilities, or print covers."
+                            Text="Convert BIN/NRG/B5I images, inspect drive &amp; disc capabilities, print covers, or burn &amp; copy across LAN PCs."
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
@@ -136,6 +136,7 @@
                         <Button Content="Convert to ISO" Tag="convert" Click="QuickUtilityButton_Click" />
                         <Button Content="Disc &amp; Drive Info" Tag="info" Click="QuickUtilityButton_Click" />
                         <Button Content="Print Cover" Tag="cover" Click="QuickUtilityButton_Click" />
+                        <Button Content="LAN Control" Tag="lan" Click="QuickUtilityButton_Click" />
                     </StackPanel>
                 </Grid>
             </Border>

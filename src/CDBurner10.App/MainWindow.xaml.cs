@@ -1,7 +1,8 @@
-﻿using CDBurner10.App.Converters;
+using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
 using CDBurner10.App.Views;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Lan;
 using CDBurner10.WinUI.Services;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
@@ -20,6 +21,7 @@ public sealed partial class MainWindow : Window
     private bool _allowClose;
     private string _pendingUpdateUrl = CDBurner10.Core.Utilities.UpdateCheckService.ReleasesPageUrl;
     private DropBoxWindow? _dropBoxWindow;
+    private LanOperationsWindow? _lanOperationsWindow;
     private bool _suppressDriveSelectionChanged;
     private CancellationTokenSource? _mediaChangeDebounceCts;
 
@@ -40,6 +42,7 @@ public sealed partial class MainWindow : Window
         ["movies"] = typeof(CopyMoviesPage),
         ["info"] = typeof(DriveDiscInfoPage),
         ["cover"] = typeof(CoverPrintPage),
+        ["lan"] = typeof(LanControlPage),
         ["settings"] = typeof(SettingsPage)
     };
 
@@ -58,6 +61,8 @@ public sealed partial class MainWindow : Window
         LocalizationService.Current.TranslateTree(Content as DependencyObject);
 
         AppServices.Current.NavigationHandler = NavigateTo;
+        AppServices.Current.ShowLanProgressWindowHandler = batch =>
+            DispatcherQueue.TryEnqueue(() => ShowLanOperationsWindow(batch));
         AppServices.Current.DrivesRefreshed += (_, _) => DispatcherQueue.TryEnqueue(UpdateDriveBar);
         AppServices.Current.PropertyChanged += (_, e) =>
         {
@@ -239,6 +244,12 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (tag.Equals("lan-progress", StringComparison.OrdinalIgnoreCase))
+        {
+            ShowLanOperationsWindow(parameter as LanBatchExecution);
+            return;
+        }
+
         if (!PageRoutes.TryGetValue(tag, out var pageType))
             return;
 
@@ -294,12 +305,32 @@ public sealed partial class MainWindow : Window
 
     private void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItemContainer is NavigationViewItem item &&
-            item.Tag is string tag &&
-            tag.Equals("dropbox", StringComparison.OrdinalIgnoreCase))
+        if (args.InvokedItemContainer is NavigationViewItem item && item.Tag is string tag)
         {
-            ToggleDropBox();
+            if (tag.Equals("dropbox", StringComparison.OrdinalIgnoreCase))
+            {
+                ToggleDropBox();
+            }
+            else if (tag.Equals("lan-progress", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowLanOperationsWindow(null);
+            }
         }
+    }
+
+    public void ShowLanOperationsWindow(LanBatchExecution? batch = null)
+    {
+        if (_lanOperationsWindow is null)
+        {
+            _lanOperationsWindow = new LanOperationsWindow(batch);
+            _lanOperationsWindow.Closed += (_, _) => _lanOperationsWindow = null;
+        }
+        else if (batch is not null)
+        {
+            _lanOperationsWindow.AttachBatch(batch);
+        }
+
+        _lanOperationsWindow.Activate();
     }
 
     public void ToggleDropBox()
@@ -407,6 +438,7 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        _lanOperationsWindow?.Close();
         _dropBoxWindow?.Close();
         AppServices.Current.Operations.DetachWindow();
         _trayService?.Dispose();

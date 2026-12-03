@@ -1190,6 +1190,11 @@ public sealed partial class DvdToMp4Page : Page
         }
     }
 
+    private void ConvertAcrossLanButton_Click(object sender, RoutedEventArgs e)
+    {
+        AppServices.Current.NavigateTo("lan", "dvd-to-mp4");
+    }
+
     private void ShowStatus(InfoBarSeverity severity, string title, string message)
     {
         StatusInfoBar.Severity = severity;

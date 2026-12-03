@@ -795,6 +795,11 @@ public sealed partial class CopyDiscPage : Page
         CancelButton.IsEnabled = busy;
     }
 
+    private void CopyAcrossLanButton_Click(object sender, RoutedEventArgs e)
+    {
+        AppServices.Current.NavigateTo("lan", "copy-master");
+    }
+
     private void ShowStatus(InfoBarSeverity severity, string title, string message)
     {
         StatusInfoBar.Severity = severity;

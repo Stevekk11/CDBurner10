@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CDBurner10.Core.Audio;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Lan;
 using CDBurner10.Core.Settings;
 using CDBurner10.WinUI.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -15,6 +16,7 @@ public sealed partial class AppServices : ObservableObject, IDisposable
     public AudioPlayerService AudioPlayer { get; } = new();
     public DataCompilation ActiveDataCompilation { get; } = new();
     public AudioCompilation ActiveAudioCompilation { get; } = new();
+    public LanCoordinatorService Lan { get; } = new(SettingsService.Default);
 
     public OperationTracker Operations { get; } = new(new OperationTrackerOptions(
         "CDBurner10",
@@ -44,6 +46,7 @@ public sealed partial class AppServices : ObservableObject, IDisposable
     public string ActiveCompilationMode { get; set; } = "Data";
 
     public Action<string, object?>? NavigationHandler { get; set; }
+    public Action<LanBatchExecution?>? ShowLanProgressWindowHandler { get; set; }
 
     public event EventHandler<IReadOnlyList<string>>? FilesDroppedForData;
     public event EventHandler<IReadOnlyList<string>>? FilesDroppedForAudio;
@@ -105,6 +108,18 @@ public sealed partial class AppServices : ObservableObject, IDisposable
         }
 
         RestoreAudioSession();
+
+        if (Settings.Current.LanEnabled)
+        {
+            try
+            {
+                Lan.ApplySettingsAndRestart();
+            }
+            catch
+            {
+                // Best-effort LAN startup; user can inspect status on LAN Control page
+            }
+        }
     }
 
     private string AudioSessionFilePath => Path.Combine(Settings.SettingsDirectory, "audio_session.axp");
@@ -248,6 +263,11 @@ public sealed partial class AppServices : ObservableObject, IDisposable
         NavigationHandler?.Invoke(pageTag, parameter);
     }
 
+    public void ShowLanProgressWindow(LanBatchExecution? batch = null)
+    {
+        ShowLanProgressWindowHandler?.Invoke(batch);
+    }
+
     public void RouteDroppedFiles(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0) return;
@@ -266,6 +286,7 @@ public sealed partial class AppServices : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        Lan.Dispose();
         Operations.Dispose();
         SaveAudioSession();
         AudioPlayer.Dispose();

@@ -219,6 +219,14 @@
                     IsEnabled="False"
                     Click="CancelButton_Click" />
                 <Button
+                    x:Name="CopyAcrossLanButton"
+                    Click="CopyAcrossLanButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE968;" FontSize="14" />
+                        <TextBlock Text="Copy Across LAN..." />
+                    </StackPanel>
+                </Button>
+                <Button
                     x:Name="OpenInDvdToMp4Button"
                     Content="Open in DVD to MP4..."
                     Visibility="Collapsed"

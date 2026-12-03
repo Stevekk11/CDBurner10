@@ -105,4 +105,18 @@ public class AppSettings
     public int LastAudioBurnSpeed { get; set; } = 0;
     public bool CDTextEnabled { get; set; } = true;
     public double AudioSplitterPosition { get; set; } = 0;
+
+    // [Lan]
+    public bool LanEnabled { get; set; } = false;
+    public bool LanAllowRemoteOperations { get; set; } = false;
+    public string LanDisplayName { get; set; } = string.Empty;
+    public int LanDiscoveryPort { get; set; } = CDBurner10.Core.Lan.LanConstants.DefaultDiscoveryPort;
+    public int LanTcpPort { get; set; } = CDBurner10.Core.Lan.LanConstants.DefaultTcpPort;
+    public string LanClusterPassphraseProtected { get; set; } = string.Empty;
+    public bool LanRestrictToPrivateSubnets { get; set; } = true;
+    public bool LanRequireTrustedPeer { get; set; } = false;
+    public int LanMaxUploadSizeGb { get; set; } = 50;
+    public string LanCopyOutputDirectory { get; set; } = string.Empty;
+    public List<CDBurner10.Core.Lan.LanTrustedPeerRecord> LanTrustedPeers { get; set; } = [];
+    public List<CDBurner10.Core.Lan.LanManualPeerRecord> LanManualPeers { get; set; } = [];
 }

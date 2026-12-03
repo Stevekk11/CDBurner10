@@ -329,6 +329,14 @@
                     IsEnabled="False"
                     Click="CancelButton_Click" />
                 <Button
+                    x:Name="ConvertAcrossLanButton"
+                    Click="ConvertAcrossLanButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE968;" FontSize="14" />
+                        <TextBlock Text="Convert Across LAN..." />
+                    </StackPanel>
+                </Button>
+                <Button
                     x:Name="OpenMp4Button"
                     Content="Open MP4"
                     Visibility="Collapsed"

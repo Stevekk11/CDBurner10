@@ -237,6 +237,13 @@ public sealed class LocalizationService
                     textBox.PlaceholderText = tbpText;
                 break;
 
+            case PasswordBox passwordBox:
+                if (passwordBox.Header is string pbh && !string.IsNullOrWhiteSpace(pbh) && TryTranslateTracked(passwordBox, "Header", pbh, out var pbhText))
+                    passwordBox.Header = pbhText;
+                if (!string.IsNullOrWhiteSpace(passwordBox.PlaceholderText) && TryTranslateTracked(passwordBox, "Placeholder", passwordBox.PlaceholderText, out var pbpText))
+                    passwordBox.PlaceholderText = pbpText;
+                break;
+
             case ComboBox combo:
                 if (combo.Header is string cbh && !string.IsNullOrWhiteSpace(cbh) && TryTranslateTracked(combo, "Header", cbh, out var cbhText))
                     combo.Header = cbhText;
@@ -307,4 +314,17 @@ public sealed class LocalizationService
 public static class Loc
 {
     public static string T(string englishText) => LocalizationService.Current.Translate(englishText);
+
+    public static string F(string englishFormat, params object[] args)
+    {
+        string template = LocalizationService.Current.Translate(englishFormat);
+        try
+        {
+            return string.Format(template, args);
+        }
+        catch (FormatException)
+        {
+            return string.Format(englishFormat, args);
+        }
+    }
 }
