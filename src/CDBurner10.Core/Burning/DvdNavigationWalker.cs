@@ -210,6 +210,8 @@ public static class DvdNavigationWalker
             if (DvdNavInterop.dvdnav_title_play(dvd, selected.TitleNumber) != DvdNavInterop.DVDNAV_STATUS_OK)
                 ThrowNavError(dvd, $"Failed to start DVD title {selected.TitleNumber}");
 
+            TimeSpan playableDuration = GetPlayableCellDurationForTitle(dvd, selected.TitleNumber, selected.Duration);
+
             if (opts.TargetAngle > 0 && selected.Angles > 1)
             {
                 int clampedAngle = Math.Clamp(opts.TargetAngle, 1, selected.Angles);
@@ -317,7 +319,7 @@ public static class DvdNavigationWalker
                                 skippedPrograms++;
                                 consecutiveBadBlocks = 0;
                                 consecutiveErrors = 0;
-                                ReportPosition(dvd, selected.TitleNumber, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
+                                ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
                                 continue;
                             }
 
@@ -363,7 +365,7 @@ public static class DvdNavigationWalker
                         }
                     }
 
-                    ReportPosition(dvd, selected.TitleNumber, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
+                    ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
                     continue;
                 }
 
@@ -385,7 +387,7 @@ public static class DvdNavigationWalker
 
                         if ((blocksWritten & 0xFF) == 0) // Every 256 blocks (~512 KB)
                         {
-                            ReportPosition(dvd, selected.TitleNumber, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
+                            ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
                         }
                         break;
 
@@ -1386,6 +1388,7 @@ public static class DvdNavigationWalker
     private static void ReportPosition(
         IntPtr dvd,
         int titleNumber,
+        TimeSpan playableDuration,
         TimeSpan elapsed,
         int badSectorCount,
         ref int lastPercent,
@@ -1393,21 +1396,26 @@ public static class DvdNavigationWalker
         IProgress<BurnProgress>? progress)
     {
         if (progress is null) return;
-        if (DvdNavInterop.dvdnav_get_position(dvd, out uint pos, out uint totalLen) != DvdNavInterop.DVDNAV_STATUS_OK || totalLen == 0)
-            return;
 
-        int percent = (int)Math.Clamp((double)pos / totalLen * 100.0, 0, 99);
+        long curTicks = DvdNavInterop.dvdnav_get_current_time(dvd);
+        uint pos = 0, totalLen = 0;
+        if (DvdNavInterop.dvdnav_get_position(dvd, out pos, out totalLen) != DvdNavInterop.DVDNAV_STATUS_OK)
+        {
+            pos = 0;
+            totalLen = 0;
+        }
+
+        var computed = ComputeWalkProgress(curTicks, playableDuration, pos, totalLen, elapsed, Math.Max(0, lastPercent));
+        if (computed is not var (percent, remaining))
+        {
+            if (badSectorCount == lastReportedErrors) return;
+            percent = Math.Max(0, lastPercent);
+            remaining = TimeSpan.Zero;
+        }
+
         if (percent == lastPercent && badSectorCount == lastReportedErrors) return;
         lastPercent = percent;
         lastReportedErrors = badSectorCount;
-
-        TimeSpan remaining = TimeSpan.Zero;
-        if (pos > 0 && pos < totalLen && elapsed.TotalSeconds > 0.5)
-        {
-            double blocksPerSec = pos / elapsed.TotalSeconds;
-            if (blocksPerSec > 0)
-                remaining = TimeSpan.FromSeconds((totalLen - pos) / blocksPerSec);
-        }
 
         string errSuffix = badSectorCount > 0
             ? $" (Skipped bad sectors: {badSectorCount:N0})"
@@ -1419,6 +1427,48 @@ public static class DvdNavigationWalker
             TimeRemaining: remaining,
             Message: $"Reading DVD title {titleNumber} (navigated)... {percent}%{errSuffix}",
             ReadErrors: badSectorCount));
+    }
+
+    internal static (int Percent, TimeSpan Remaining)? ComputeWalkProgress(
+        long currentTimeTicks,
+        TimeSpan playableDuration,
+        uint pos,
+        uint totalLen,
+        TimeSpan elapsed,
+        int lastPercent)
+    {
+        const uint maxPhysicalDvd9Sectors = 4_500_000;
+
+        if (currentTimeTicks > 0 && playableDuration > TimeSpan.FromSeconds(5))
+        {
+            double currentSec = currentTimeTicks / 90_000.0;
+            double totalSec = playableDuration.TotalSeconds;
+            if (currentSec > 0 && currentSec <= totalSec * 1.15)
+            {
+                double fraction = Math.Clamp(currentSec / totalSec, 0.0, 0.99);
+                int pct = Math.Max(lastPercent, (int)Math.Clamp(fraction * 100.0, 0, 99));
+                TimeSpan rem = TimeSpan.Zero;
+                if (fraction >= 0.01 && elapsed.TotalSeconds > 0.5)
+                    rem = TimeSpan.FromSeconds(elapsed.TotalSeconds * (1.0 - fraction) / fraction);
+                return (pct, rem);
+            }
+        }
+
+        if (totalLen > 0 && totalLen <= maxPhysicalDvd9Sectors)
+        {
+            double fraction = Math.Clamp((double)pos / totalLen, 0.0, 0.99);
+            int pct = Math.Max(lastPercent, (int)Math.Clamp(fraction * 100.0, 0, 99));
+            TimeSpan rem = TimeSpan.Zero;
+            if (pos > 0 && pos < totalLen && elapsed.TotalSeconds > 0.5)
+            {
+                double blocksPerSec = pos / elapsed.TotalSeconds;
+                if (blocksPerSec > 0)
+                    rem = TimeSpan.FromSeconds((totalLen - pos) / blocksPerSec);
+            }
+            return (pct, rem);
+        }
+
+        return null;
     }
 
     private static void ThrowNavError(IntPtr dvd, string context)

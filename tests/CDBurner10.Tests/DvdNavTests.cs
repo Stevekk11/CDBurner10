@@ -334,4 +334,50 @@ public sealed class DvdNavTests
         };
         Assert.False(DvdNavigationWalker.HasMultipleSameDurationFeatureTitles(singleFeature));
     }
+
+    [Fact]
+    public void ComputeWalkProgress_PrefersPlayableTimeWhenArccosInflatesTotalLen()
+    {
+        // Simulate ARccOS-padded totalLen (e.g. ~1770 hours worth of virtual sectors)
+        // while playback time is 18 minutes into a 90-minute movie (20%).
+        var playableDuration = TimeSpan.FromMinutes(90);
+        long currentTimeTicks = 90_000L * (18 * 60);
+        var elapsed = TimeSpan.FromMinutes(3);
+
+        var result = DvdNavigationWalker.ComputeWalkProgress(
+            currentTimeTicks,
+            playableDuration,
+            pos: 50_000,
+            totalLen: 200_000_000,
+            elapsed,
+            lastPercent: 19);
+
+        Assert.NotNull(result);
+        Assert.Equal(20, result!.Value.Percent);
+        Assert.InRange(result.Value.Remaining.TotalMinutes, 11.9, 12.1);
+    }
+
+    [Fact]
+    public void ComputeWalkProgress_IgnoresBogusTotalLenWhenTimeUnavailable_AndUsesSaneSectorRange()
+    {
+        Assert.Null(DvdNavigationWalker.ComputeWalkProgress(
+            currentTimeTicks: 0,
+            playableDuration: TimeSpan.Zero,
+            pos: 1000,
+            totalLen: 200_000_000,
+            elapsed: TimeSpan.FromSeconds(5),
+            lastPercent: 0));
+
+        var sane = DvdNavigationWalker.ComputeWalkProgress(
+            currentTimeTicks: 0,
+            playableDuration: TimeSpan.Zero,
+            pos: 50_000,
+            totalLen: 200_000,
+            elapsed: TimeSpan.FromSeconds(10),
+            lastPercent: 10);
+
+        Assert.NotNull(sane);
+        Assert.Equal(25, sane!.Value.Percent);
+        Assert.Equal(TimeSpan.FromSeconds(30), sane.Value.Remaining);
+    }
 }
