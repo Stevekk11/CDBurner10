@@ -422,6 +422,7 @@ public sealed partial class DvdToMp4Page : Page
             _info = info;
             PopulateTracks(info);
             TitleNumberBox.IsEnabled = !info.IsUnfinalizedRaw && !info.IsPreWalkedStream && !_isBusy;
+            ChaptersComboBox.IsEnabled = !info.IsUnfinalizedRaw && !info.IsPreWalkedStream && !_isBusy;
             string titleLabel = info.IsUnfinalizedRaw
                 ? "Unfinalized DVD (raw MPEG-2 recovery)"
                 : info.IsPreWalkedStream
@@ -483,6 +484,11 @@ public sealed partial class DvdToMp4Page : Page
             SubtitleComboBox.ItemsSource = subtitleChoices;
             SubtitleComboBox.DisplayMemberPath = nameof(DvdSubtitleChoice.DisplayName);
             SubtitleComboBox.SelectedIndex = 0;
+
+            var chapterChoices = DvdNavigationWalker.BuildChapterChoices(info.Chapters);
+            ChaptersComboBox.ItemsSource = chapterChoices;
+            ChaptersComboBox.DisplayMemberPath = nameof(DvdChapterChoice.DisplayName);
+            ChaptersComboBox.SelectedIndex = 0;
         }
         finally
         {
@@ -644,6 +650,7 @@ public sealed partial class DvdToMp4Page : Page
     {
         AudioComboBox.ItemsSource = null;
         SubtitleComboBox.ItemsSource = null;
+        ChaptersComboBox.ItemsSource = null;
         SubtitleOcrPanel.Visibility = Visibility.Collapsed;
         AnglePanel.Visibility = Visibility.Collapsed;
         AngleComboBox.ItemsSource = null;
@@ -793,10 +800,16 @@ public sealed partial class DvdToMp4Page : Page
             ? null
             : TessdataPathBox.Text.Trim();
 
+        var selectedChapter = ChaptersComboBox.SelectedItem as DvdChapterChoice;
+        DvdChapterMode chapterMode = selectedChapter?.Mode ?? DvdChapterMode.AllChapters;
+        int chapterNumber = selectedChapter?.ChapterNumber ?? 0;
+
         var options = new DvdMp4Options
         {
             TitleNumber = GetSelectedTitleNumber(),
             AngleNumber = GetSelectedAngleNumber(),
+            ChapterMode = chapterMode,
+            ChapterNumber = chapterNumber,
             AudioOrdinal = selectedAudio?.Ordinal ?? 0,
             SubtitleOrdinal = selectedSubtitle?.Ordinal,
             SubtitleOutputMode = subtitleOutputMode,
@@ -837,7 +850,7 @@ public sealed partial class DvdToMp4Page : Page
         }
 
         AppendLog($"Source: {source} (Title {info.TitleNumber}, {FormatHelper.FormatDuration(info.Duration)}, {info.Width}×{info.Height})");
-        AppendLog($"Output: {destination}");
+        AppendLog($"Output: {destination} • Chapters: {selectedChapter?.DisplayName ?? "All chapters"}");
         AppendLog($"Encoder: {resolvedEncoder}, CRF {crf} ({preset}), Audio: {selectedAudio?.DisplayName ?? "None"}, Subtitles: {selectedSubtitle?.DisplayName ?? "None"}, Deinterlace: {options.Deinterlace}");
         if (IsOpticalMode)
             AppendLog($"Read speed: {(readSpeed > 0 ? readSpeed + " KB/s" : "Maximum")}");
@@ -887,19 +900,32 @@ public sealed partial class DvdToMp4Page : Page
 
         try
         {
-            await DvdVideoConverter.ConvertAsync(source, destination, info, options, progress, _cts.Token);
+            var outputs = await DvdVideoConverter.ConvertChaptersAsync(source, destination, info, options, progress, _cts.Token);
+            _lastOutput = outputs.FirstOrDefault() ?? destination;
             ConvertProgressBar.Value = 100;
             ProgressPercentText.Text = "100%";
             ProgressStatusText.Text = "Conversion complete.";
-            ProgressDetailText.Text = $"Saved {Path.GetFileName(destination)}";
-            long outSize = File.Exists(destination) ? new FileInfo(destination).Length : 0;
-            AppendLog(outSize > 0
-                ? $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved '{Path.GetFileName(destination)}' ({FormatHelper.FormatBytes(outSize)})."
-                : $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved '{Path.GetFileName(destination)}'.");
+            long outSize = outputs.Where(File.Exists).Sum(f => new FileInfo(f).Length);
+            if (outputs.Count > 1)
+            {
+                ProgressDetailText.Text = $"Saved {outputs.Count} chapter files";
+                AppendLog(outSize > 0
+                    ? $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved {outputs.Count} chapter MP4 files ({FormatHelper.FormatBytes(outSize)})."
+                    : $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved {outputs.Count} chapter MP4 files.");
+                ShowStatus(InfoBarSeverity.Success, "Chapter MP4s Created", $"Saved {outputs.Count} chapter MP4 files.");
+                op.Complete($"Saved {outputs.Count} chapter MP4 files.");
+            }
+            else
+            {
+                ProgressDetailText.Text = $"Saved {Path.GetFileName(_lastOutput)}";
+                AppendLog(outSize > 0
+                    ? $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved '{Path.GetFileName(_lastOutput)}' ({FormatHelper.FormatBytes(outSize)})."
+                    : $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved '{Path.GetFileName(_lastOutput)}'.");
+                ShowStatus(InfoBarSeverity.Success, "MP4 Created", $"Saved '{Path.GetFileName(_lastOutput)}'.");
+                op.Complete($"Saved '{Path.GetFileName(_lastOutput)}'.");
+            }
             OpenMp4Button.Visibility = Visibility.Visible;
             ShowInFolderButton.Visibility = Visibility.Visible;
-            ShowStatus(InfoBarSeverity.Success, "MP4 Created", $"Saved '{Path.GetFileName(destination)}'.");
-            op.Complete($"Saved '{Path.GetFileName(destination)}'.");
         }
         catch (OperationCanceledException)
         {
@@ -983,6 +1009,7 @@ public sealed partial class DvdToMp4Page : Page
         DeinterlaceCheckBox.IsEnabled = !busy;
         AspectRatioComboBox.IsEnabled = !busy;
         TitleNumberBox.IsEnabled = !busy && _info is not { IsUnfinalizedRaw: true } and not { IsPreWalkedStream: true };
+        ChaptersComboBox.IsEnabled = !busy && _info is not { IsUnfinalizedRaw: true } and not { IsPreWalkedStream: true };
     }
 
     private void InitializeOcrUiFromSettings()
@@ -1237,6 +1264,7 @@ public sealed partial class DvdToMp4Page : Page
             ? (ReadSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0
             : 0;
         string? ocrLang = ResolveSelectedOcrLanguageCode();
+        var selectedChapter = ChaptersComboBox.SelectedItem as DvdChapterChoice;
 
         try
         {
@@ -1248,6 +1276,8 @@ public sealed partial class DvdToMp4Page : Page
                 ReadSpeedKBps = readSpeed,
                 DvdTitleNumber = GetSelectedTitleNumber(),
                 DvdAngleNumber = GetSelectedAngleNumber(),
+                DvdChapterMode = selectedChapter?.Mode ?? DvdChapterMode.AllChapters,
+                DvdChapterNumber = selectedChapter?.ChapterNumber ?? 0,
                 DvdCrf = Math.Clamp(crf, 14, 32),
                 DvdPreset = LanSecurity.SanitizeFfmpegPreset(preset),
                 DvdEncoder = encoderPref,

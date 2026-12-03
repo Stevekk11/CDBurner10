@@ -214,4 +214,87 @@ public sealed class DvdVideoConverterTests
         Assert.True(fallbackDvd.Count > 1);
         Assert.Equal(0, new DvdMp4Options().ReadSpeedKBps);
     }
+
+    [Fact]
+    public void BuildFfmpegArguments_EmitsChapterRangeAndConcatDemuxerFlags()
+    {
+        var info = new DvdVideoInfo(
+            TimeSpan.FromMinutes(63),
+            720,
+            576,
+            [new DvdAudioTrack(1, 0, "ac3", 2, "ces", null)],
+            []);
+
+        var singleChapterArgs = DvdVideoConverter.BuildFfmpegArguments(
+            @"E:\",
+            @"C:\ch2.mp4",
+            info,
+            new DvdMp4Options { TitleNumber = 1, ChapterNumber = 2 },
+            "libx264");
+
+        Assert.Equal("2", singleChapterArgs[singleChapterArgs.IndexOf("-chapter_start") + 1]);
+        Assert.Equal("2", singleChapterArgs[singleChapterArgs.IndexOf("-chapter_end") + 1]);
+
+        var concatArgs = DvdVideoConverter.BuildFfmpegArguments(
+            @"C:\tmp\concat.txt",
+            @"C:\all.mp4",
+            info,
+            new DvdMp4Options { TitleNumber = 1 },
+            "libx264",
+            isConcatDemuxer: true);
+
+        Assert.Contains("-f", concatArgs);
+        Assert.Equal("concat", concatArgs[concatArgs.IndexOf("-f") + 1]);
+        Assert.DoesNotContain("dvdvideo", concatArgs);
+        Assert.Equal(@"C:\tmp\concat.txt", concatArgs[concatArgs.IndexOf("-i") + 1]);
+    }
+
+    [Fact]
+    public void ParseProbeJson_ParsesChaptersAndShiftsMultiPgcSrtOffsets()
+    {
+        const string json = """
+        {
+          "format": { "duration": "840.5" },
+          "streams": [
+            { "index": 0, "codec_type": "video", "codec_name": "mpeg2video", "width": 720, "height": 576 }
+          ],
+          "chapters": [
+            { "id": 0, "start_time": "0.000000", "end_time": "420.000000" },
+            { "id": 1, "start_time": "420.000000", "end_time": "840.500000" }
+          ]
+        }
+        """;
+
+        var info = DvdVideoConverter.ParseProbeJson(json);
+        Assert.Equal(2, info.Chapters.Count);
+        Assert.Equal(TimeSpan.FromSeconds(420), info.Chapters[0].Duration);
+        Assert.Equal(TimeSpan.FromSeconds(420.5), info.Chapters[1].Duration);
+
+        var sb = new System.Text.StringBuilder();
+        const string srt = "1\n00:00:01,500 --> 00:00:04,000\nHello\n";
+        int next = DvdVideoConverter.AppendShiftedSrtCues(srt, TimeSpan.FromMinutes(7), 5, sb);
+        Assert.Equal(6, next);
+        Assert.Contains("00:07:01,500 --> 00:07:04,000", sb.ToString());
+    }
+
+    [Fact]
+    public void LanOperationRequest_RoundTripsChapterModeAndNumber()
+    {
+        var req = new CDBurner10.Core.Lan.LanOperationRequest
+        {
+            OperationType = CDBurner10.Core.Lan.LanOperationType.DvdToMp4,
+            DvdTitleNumber = 1,
+            DvdChapterMode = CDBurner10.Core.Burning.DvdChapterMode.EachChapterSeparately,
+            DvdChapterNumber = 4
+        };
+
+        string json = System.Text.Json.JsonSerializer.Serialize(req, CDBurner10.Core.Lan.LanProtocol.JsonOptions);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<CDBurner10.Core.Lan.LanOperationRequest>(
+            json,
+            CDBurner10.Core.Lan.LanProtocol.JsonOptions);
+
+        Assert.NotNull(restored);
+        Assert.Equal(CDBurner10.Core.Burning.DvdChapterMode.EachChapterSeparately, restored!.DvdChapterMode);
+        Assert.Equal(4, restored.DvdChapterNumber);
+    }
 }

@@ -3,12 +3,31 @@ using CDBurner10.Core.Native;
 
 namespace CDBurner10.Core.Burning;
 
+public enum DvdChapterMode
+{
+    AllChapters = 0,
+    EachChapterSeparately = 1
+}
+
+public sealed record DvdChapterInfo(
+    int ChapterNumber,
+    TimeSpan Duration,
+    int Pgcn = 0,
+    long Sectors = 0);
+
+public sealed record DvdChapterChoice(
+    DvdChapterMode Mode,
+    int ChapterNumber,
+    string DisplayName);
+
 public sealed record DvdTitleInfo(
     int TitleNumber,
     int Parts,
     TimeSpan Duration,
     int Angles = 1,
-    long Sectors = 0);
+    long Sectors = 0,
+    bool IsMultiPgc = false,
+    IReadOnlyList<DvdChapterInfo>? Chapters = null);
 
 public sealed record DvdAngleResolution(
     int AngleNumber,
@@ -67,6 +86,11 @@ public sealed class DvdWalkOptions
     /// Target DVD angle (0 = auto/VM default, 1..9 = explicit angle).
     /// </summary>
     public int TargetAngle { get; init; } = 0;
+
+    /// <summary>
+    /// 1-based DVD chapter (PTT) number to extract, or 0 to walk the entire title.
+    /// </summary>
+    public int TargetChapter { get; init; } = 0;
 
     /// <summary>
     /// Optional preferred ISO-639 language code (e.g. "eng", "en", "ces", "cs") passed to libdvdnav's
@@ -207,10 +231,40 @@ public static class DvdNavigationWalker
 
             ApplyPreferredLanguage(dvd, opts.PreferredLanguage);
 
-            if (DvdNavInterop.dvdnav_title_play(dvd, selected.TitleNumber) != DvdNavInterop.DVDNAV_STATUS_OK)
-                ThrowNavError(dvd, $"Failed to start DVD title {selected.TitleNumber}");
+            var playableChapters = GetPlayableChapters(selected);
+            int targetChapter = opts.TargetChapter > 0 ? opts.TargetChapter : 0;
+            if (targetChapter > 0 && selected.Parts > 0 && targetChapter > selected.Parts)
+                throw new InvalidOperationException(
+                    $"DVD chapter {targetChapter} does not exist in Title {selected.TitleNumber} ({selected.Parts} chapter(s)).");
 
-            TimeSpan playableDuration = GetPlayableCellDurationForTitle(dvd, selected.TitleNumber, selected.Duration);
+            bool useMultiPgcChain = targetChapter == 0 && selected.IsMultiPgc && playableChapters.Count > 1;
+            int multiPgcIndex = 0;
+
+            if (targetChapter > 0)
+            {
+                if (DvdNavInterop.dvdnav_part_play(dvd, selected.TitleNumber, targetChapter) != DvdNavInterop.DVDNAV_STATUS_OK)
+                    ThrowNavError(dvd, $"Failed to start DVD title {selected.TitleNumber} chapter {targetChapter}");
+            }
+            else if (useMultiPgcChain && playableChapters[0].ChapterNumber > 1)
+            {
+                if (DvdNavInterop.dvdnav_part_play(dvd, selected.TitleNumber, playableChapters[0].ChapterNumber) != DvdNavInterop.DVDNAV_STATUS_OK)
+                    ThrowNavError(dvd, $"Failed to start DVD title {selected.TitleNumber} chapter {playableChapters[0].ChapterNumber}");
+            }
+            else
+            {
+                if (DvdNavInterop.dvdnav_title_play(dvd, selected.TitleNumber) != DvdNavInterop.DVDNAV_STATUS_OK)
+                    ThrowNavError(dvd, $"Failed to start DVD title {selected.TitleNumber}");
+            }
+
+            TimeSpan playableDuration = targetChapter > 0
+                ? (selected.Chapters?.FirstOrDefault(c => c.ChapterNumber == targetChapter)?.Duration ?? selected.Duration)
+                : (useMultiPgcChain ? selected.Duration : GetPlayableCellDurationForTitle(dvd, selected.TitleNumber, selected.Duration));
+            if (playableDuration <= TimeSpan.Zero)
+                playableDuration = selected.Duration;
+
+            long expectedTotalSectors = targetChapter > 0
+                ? (selected.Chapters?.FirstOrDefault(c => c.ChapterNumber == targetChapter)?.Sectors ?? 0)
+                : (useMultiPgcChain ? selected.Sectors : 0);
 
             if (opts.TargetAngle > 0 && selected.Angles > 1)
             {
@@ -218,13 +272,14 @@ public static class DvdNavigationWalker
                 DvdNavInterop.dvdnav_angle_change(dvd, clampedAngle);
             }
 
+            string chapterNote = targetChapter > 0 ? $", Chapter {targetChapter}" : string.Empty;
             string angleNote = opts.TargetAngle > 0 && selected.Angles > 1
                 ? $", Angle {Math.Clamp(opts.TargetAngle, 1, selected.Angles)}/{selected.Angles}"
                 : string.Empty;
             progress?.Report(new BurnProgress(
                 BurnPhase.Grabbing,
                 0,
-                Message: $"Reading DVD title {selected.TitleNumber} ({selected.Parts} chapter(s){angleNote}) via libdvdnav..."));
+                Message: $"Reading DVD title {selected.TitleNumber} ({selected.Parts} chapter(s){chapterNote}{angleNote}) via libdvdnav..."));
 
             var blockBuffer = new byte[BlockSize];
             var zeroBlock = opts.ZeroFillSkippedBlocks ? new byte[BlockSize] : null;
@@ -234,6 +289,7 @@ public static class DvdNavigationWalker
             int maxLoopStall = Math.Max(100, opts.MaxLoopStallEvents);
 
             long blocksWritten = 0;
+            long blocksWrittenInSegment = 0;
             long bytesWritten = 0;
             int lastPercent = -1;
             int lastReportedErrors = 0;
@@ -244,12 +300,48 @@ public static class DvdNavigationWalker
             bool triedStallRecovery = false;
             var stopwatch = Stopwatch.StartNew();
 
+            bool TryAdvanceNextMultiPgcChapter()
+            {
+                if (!useMultiPgcChain)
+                    return false;
+
+                int currentPgcn = playableChapters[multiPgcIndex].Pgcn;
+                while (multiPgcIndex + 1 < playableChapters.Count)
+                {
+                    multiPgcIndex++;
+                    var next = playableChapters[multiPgcIndex];
+                    if (next.Pgcn > 0 && next.Pgcn == currentPgcn)
+                        continue;
+
+                    if (DvdNavInterop.dvdnav_part_play(dvd, selected.TitleNumber, next.ChapterNumber) == DvdNavInterop.DVDNAV_STATUS_OK)
+                    {
+                        if (opts.TargetAngle > 0 && selected.Angles > 1)
+                        {
+                            int clampedAngle = Math.Clamp(opts.TargetAngle, 1, selected.Angles);
+                            DvdNavInterop.dvdnav_angle_change(dvd, clampedAngle);
+                        }
+                        blocksWrittenInSegment = 0;
+                        consecutiveNonBlockEvents = 0;
+                        consecutiveErrors = 0;
+                        consecutiveBadBlocks = 0;
+                        triedStallRecovery = false;
+                        return true;
+                    }
+                    return false;
+                }
+
+                return false;
+            }
+
             DvdWalkResult BuildResult()
             {
                 output.Flush();
+                string scopeLabel = targetChapter > 0
+                    ? $"title {selected.TitleNumber} chapter {targetChapter}"
+                    : $"title {selected.TitleNumber}";
                 string doneMsg = tracker.BadSectorCount > 0
-                    ? $"Navigated DVD title {selected.TitleNumber} complete ({blocksWritten:N0} blocks; {tracker.BadSectorCount:N0} unreadable sector(s) skipped)."
-                    : $"Navigated DVD title {selected.TitleNumber} complete ({blocksWritten:N0} blocks).";
+                    ? $"Navigated DVD {scopeLabel} complete ({blocksWritten:N0} blocks; {tracker.BadSectorCount:N0} unreadable sector(s) skipped)."
+                    : $"Navigated DVD {scopeLabel} complete ({blocksWritten:N0} blocks).";
                 progress?.Report(new BurnProgress(
                     BurnPhase.Completed,
                     100,
@@ -307,6 +399,7 @@ public static class DvdNavigationWalker
                             {
                                 output.Write(zeroBlock, 0, BlockSize);
                                 blocksWritten++;
+                                blocksWrittenInSegment++;
                                 bytesWritten += BlockSize;
                             }
                         }
@@ -319,9 +412,12 @@ public static class DvdNavigationWalker
                                 skippedPrograms++;
                                 consecutiveBadBlocks = 0;
                                 consecutiveErrors = 0;
-                                ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
+                                ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress, blocksWritten, expectedTotalSectors);
                                 continue;
                             }
+
+                            if (TryAdvanceNextMultiPgcChapter())
+                                continue;
 
                             return BuildResult();
                         }
@@ -338,6 +434,10 @@ public static class DvdNavigationWalker
                                 skippedPrograms++;
                                 consecutiveBadBlocks = 0;
                                 consecutiveErrors = 0;
+                            }
+                            else if (TryAdvanceNextMultiPgcChapter())
+                            {
+                                skippedPrograms++;
                             }
                             else
                             {
@@ -358,6 +458,10 @@ public static class DvdNavigationWalker
                                 consecutiveBadBlocks = 0;
                                 consecutiveErrors = 0;
                             }
+                            else if (TryAdvanceNextMultiPgcChapter())
+                            {
+                                skippedPrograms++;
+                            }
                             else
                             {
                                 return BuildResult();
@@ -365,7 +469,7 @@ public static class DvdNavigationWalker
                         }
                     }
 
-                    ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
+                    ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress, blocksWritten, expectedTotalSectors);
                     continue;
                 }
 
@@ -382,12 +486,13 @@ public static class DvdNavigationWalker
                         {
                             output.Write(blockBuffer, 0, len);
                             blocksWritten++;
+                            blocksWrittenInSegment++;
                             bytesWritten += len;
                         }
 
                         if ((blocksWritten & 0xFF) == 0) // Every 256 blocks (~512 KB)
                         {
-                            ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress);
+                            ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress, blocksWritten, expectedTotalSectors);
                         }
                         break;
 
@@ -398,7 +503,11 @@ public static class DvdNavigationWalker
                             if (!opts.IgnoreBadBlocks)
                                 ThrowNavError(dvd, "libdvdnav failed to skip still frame");
                             if (DvdNavInterop.dvdnav_next_pg_search(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
+                            {
+                                if (TryAdvanceNextMultiPgcChapter())
+                                    break;
                                 return BuildResult();
+                            }
                             skippedPrograms++;
                         }
                         break;
@@ -410,28 +519,46 @@ public static class DvdNavigationWalker
                             if (!opts.IgnoreBadBlocks)
                                 ThrowNavError(dvd, "libdvdnav failed to skip wait state");
                             if (DvdNavInterop.dvdnav_next_pg_search(dvd) != DvdNavInterop.DVDNAV_STATUS_OK)
+                            {
+                                if (TryAdvanceNextMultiPgcChapter())
+                                    break;
                                 return BuildResult();
+                            }
                             skippedPrograms++;
                         }
                         break;
 
                     case DvdNavInterop.DVDNAV_STOP:
+                        if (blocksWrittenInSegment > 0 && TryAdvanceNextMultiPgcChapter())
+                            break;
                         return BuildResult();
 
                     case DvdNavInterop.DVDNAV_VTS_CHANGE:
                     case DvdNavInterop.DVDNAV_CELL_CHANGE:
                         consecutiveNonBlockEvents++;
                         // If the disc VM jumped out of the target title (e.g. post-command to menu)
-                        // after we already read blocks, stop cleanly instead of looping in menus.
-                        if (blocksWritten > 0)
+                        // or crossed past the requested chapter after we already read blocks, stop
+                        // or advance to the next PGC chapter on multi-PGC discs.
+                        if (blocksWrittenInSegment > 0)
                         {
                             if (DvdNavInterop.dvdnav_is_domain_vts(dvd) == 0)
-                                return BuildResult();
-
-                            if (DvdNavInterop.dvdnav_current_title_info(dvd, out int currentTitle, out _) == DvdNavInterop.DVDNAV_STATUS_OK &&
-                                currentTitle != selected.TitleNumber)
                             {
+                                if (TryAdvanceNextMultiPgcChapter())
+                                    break;
                                 return BuildResult();
+                            }
+
+                            if (DvdNavInterop.dvdnav_current_title_info(dvd, out int currentTitle, out int currentPart) == DvdNavInterop.DVDNAV_STATUS_OK)
+                            {
+                                if (currentTitle != selected.TitleNumber)
+                                {
+                                    if (TryAdvanceNextMultiPgcChapter())
+                                        break;
+                                    return BuildResult();
+                                }
+
+                                if (targetChapter > 0 && currentPart > targetChapter)
+                                    return BuildResult();
                             }
                         }
                         break;
@@ -465,6 +592,80 @@ public static class DvdNavigationWalker
                 DvdNavInterop.dvdnav_close(dvd);
             hwEcScope?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Returns playable chapters for a title, excluding sub-1-second exit/padding markers (such as
+    /// final empty tail PGCs on episodic DVDs) when longer playable chapters exist.
+    /// </summary>
+    public static IReadOnlyList<DvdChapterInfo> GetPlayableChapters(DvdTitleInfo? title)
+    {
+        if (title is null)
+            return [];
+
+        if (title.Chapters is { Count: > 0 } raw)
+        {
+            var filtered = raw
+                .Where(c => c.Duration >= TimeSpan.FromSeconds(1) && (c.Sectors == 0 || c.Sectors >= 32))
+                .ToList();
+            return filtered.Count > 0 ? filtered : raw;
+        }
+
+        int count = Math.Clamp(title.Parts, 0, 99);
+        if (count == 0)
+            return [];
+
+        var fallback = new List<DvdChapterInfo>(count);
+        for (int ch = 1; ch <= count; ch++)
+            fallback.Add(new DvdChapterInfo(ch, count == 1 ? title.Duration : TimeSpan.Zero));
+        return fallback;
+    }
+
+    /// <summary>
+    /// Builds dropdown options for selecting all chapters combined, each chapter separately,
+    /// or an individual chapter.
+    /// </summary>
+    public static List<DvdChapterChoice> BuildChapterChoices(IReadOnlyList<DvdChapterInfo>? chapters)
+    {
+        var playable = chapters is { Count: > 0 }
+            ? GetPlayableChapters(new DvdTitleInfo(1, chapters.Count, TimeSpan.Zero, 1, 0, false, chapters))
+            : [];
+
+        if (playable.Count <= 1)
+        {
+            return [new DvdChapterChoice(DvdChapterMode.AllChapters, 0, "All chapters")];
+        }
+
+        var choices = new List<DvdChapterChoice>(playable.Count + 2)
+        {
+            new(DvdChapterMode.AllChapters, 0, $"All chapters ({playable.Count})"),
+            new(DvdChapterMode.EachChapterSeparately, 0, $"Each chapter separately ({playable.Count} files)")
+        };
+
+        foreach (var ch in playable)
+        {
+            string durSuffix = ch.Duration > TimeSpan.Zero
+                ? $" ({(ch.Duration.TotalHours >= 1 ? ch.Duration.ToString(@"h\:mm\:ss") : ch.Duration.ToString(@"mm\:ss"))})"
+                : string.Empty;
+            choices.Add(new DvdChapterChoice(DvdChapterMode.AllChapters, ch.ChapterNumber, $"Chapter {ch.ChapterNumber}{durSuffix}"));
+        }
+
+        return choices;
+    }
+
+    /// <summary>
+    /// Builds a per-chapter output file path (e.g. "Pat a Mat 6 - Chapter 01.mp4").
+    /// </summary>
+    public static string BuildChapterOutputPath(string baseOutputPath, int chapterNumber, int totalChapters = 99)
+    {
+        string dir = Path.GetDirectoryName(baseOutputPath) ?? string.Empty;
+        string name = Path.GetFileNameWithoutExtension(baseOutputPath);
+        if (string.IsNullOrWhiteSpace(name))
+            name = "DiscVideo";
+        string ext = Path.GetExtension(baseOutputPath);
+        int digits = Math.Max(2, totalChapters.ToString().Length);
+        string numStr = Math.Max(1, chapterNumber).ToString().PadLeft(digits, '0');
+        return Path.Combine(dir, $"{name} - Chapter {numStr}{ext}");
     }
 
     public static DvdWalkResult WalkTitleToFile(
@@ -1027,6 +1228,7 @@ public static class DvdNavigationWalker
                 parts = p;
 
             TimeSpan duration = TimeSpan.Zero;
+            List<DvdChapterInfo>? chapters = null;
             IntPtr timesPtr = IntPtr.Zero;
             try
             {
@@ -1035,6 +1237,18 @@ public static class DvdNavigationWalker
                 {
                     // libdvdnav durations are in 90 kHz PTS ticks.
                     duration = TimeSpan.FromSeconds(durationTicks / 90000.0);
+                    if (timesPtr != IntPtr.Zero && chapterCount <= 256)
+                    {
+                        chapters = new List<DvdChapterInfo>((int)chapterCount);
+                        ulong prev = 0;
+                        for (int c = 0; c < chapterCount; c++)
+                        {
+                            ulong endTick = (ulong)System.Runtime.InteropServices.Marshal.ReadInt64(timesPtr, c * sizeof(ulong));
+                            ulong delta = endTick > prev ? endTick - prev : 0;
+                            prev = Math.Max(prev, endTick);
+                            chapters.Add(new DvdChapterInfo(c + 1, TimeSpan.FromSeconds(delta / 90000.0)));
+                        }
+                    }
                 }
             }
             finally
@@ -1047,7 +1261,7 @@ public static class DvdNavigationWalker
             if (DvdNavInterop.dvdnav_get_number_of_angles(dvd, title, out int a) == DvdNavInterop.DVDNAV_STATUS_OK && a > 0)
                 angles = a;
 
-            result.Add(new DvdTitleInfo(title, parts, duration, angles));
+            result.Add(new DvdTitleInfo(title, parts, duration, angles, 0, false, chapters));
         }
 
         return result;
@@ -1141,6 +1355,8 @@ public static class DvdNavigationWalker
 
             TimeSpan duration = TimeSpan.Zero;
             long sectors = 0;
+            bool isMultiPgc = false;
+            List<DvdChapterInfo>? chapters = null;
 
             if (vtsIfos.TryGetValue(vts, out byte[]? ifo) && ifo.Length >= 2048)
             {
@@ -1152,39 +1368,80 @@ public static class DvdNavigationWalker
                     int pttOff = (int)pttOffLong;
                     int pgcitOff = (int)pgcitOffLong;
                     int nrPttSrpts = ReadBeU16(ifo, pttOff);
+                    int nrPgcs = ReadBeU16(ifo, pgcitOff);
                     if (vtsTtn >= 1 && vtsTtn <= nrPttSrpts && pttOff + 8 + vtsTtn * 4 <= ifo.Length)
                     {
                         uint relPtt = ReadBeU32(ifo, pttOff + 8 + (vtsTtn - 1) * 4);
                         long pttEntryLong = pttOffLong + relPtt;
-                        if (pttEntryLong + 4 <= ifo.Length)
+
+                        // Bound this TTN's PTT table using the next offset (or TTU table end / IFO length).
+                        long pttLimit = ifo.Length;
+                        uint pttEndByte = ReadBeU32(ifo, pttOff + 4);
+                        if (pttEndByte > 0 && pttOffLong + pttEndByte + 1 <= pttLimit)
+                            pttLimit = pttOffLong + pttEndByte + 1;
+                        if (vtsTtn < nrPttSrpts)
                         {
-                            int pgcn = ReadBeU16(ifo, (int)pttEntryLong);
-                            int nrPgcs = ReadBeU16(ifo, pgcitOff);
-                            if (pgcn >= 1 && pgcn <= nrPgcs && pgcitOff + 8 + pgcn * 8 <= ifo.Length)
+                            uint nextRel = ReadBeU32(ifo, pttOff + 8 + vtsTtn * 4);
+                            if (nextRel > relPtt && pttOffLong + nextRel < pttLimit)
+                                pttLimit = pttOffLong + nextRel;
+                        }
+
+                        int availablePtts = (int)Math.Max(0, (pttLimit - pttEntryLong) / 4);
+                        int pttCount = Math.Min(parts > 0 ? parts : availablePtts, availablePtts);
+                        if (pttCount > 0 && pttEntryLong + 4 <= ifo.Length)
+                        {
+                            var pttRefs = new List<(int Pgcn, int Pgn)>(pttCount);
+                            var distinctPgcns = new HashSet<int>();
+                            for (int p = 0; p < pttCount; p++)
                             {
-                                uint relPgc = ReadBeU32(ifo, pgcitOff + 8 + (pgcn - 1) * 8 + 4);
-                                long pgcOffLong = pgcitOffLong + relPgc;
-                                if (pgcOffLong + 0xEC <= ifo.Length)
+                                int entryPos = (int)pttEntryLong + p * 4;
+                                int pgcn = ReadBeU16(ifo, entryPos);
+                                int pgn = ReadBeU16(ifo, entryPos + 2);
+                                pttRefs.Add((pgcn, pgn));
+                                if (pgcn >= 1 && pgcn <= nrPgcs)
+                                    distinctPgcns.Add(pgcn);
+                            }
+
+                            isMultiPgc = distinctPgcns.Count >= 2;
+                            chapters = new List<DvdChapterInfo>(pttRefs.Count);
+
+                            if (!isMultiPgc)
+                            {
+                                int pgcn = pttRefs[0].Pgcn;
+                                if (TryReadPgcMetrics(ifo, pgcitOff, nrPgcs, pgcn, out var pgcDur, out var pgcSec, out var progRanges))
                                 {
-                                    int pgcOff = (int)pgcOffLong;
-                                    duration = ParseDvdBcdTime(ifo, pgcOff + 4);
-                                    int nrCells = ifo[pgcOff + 3];
-                                    int cellTblRel = ReadBeU16(ifo, pgcOff + 0xE8);
-                                    if (cellTblRel > 0 && nrCells > 0 && pgcOff + cellTblRel + nrCells * 24 <= ifo.Length)
+                                    duration = pgcDur;
+                                    sectors = pgcSec;
+                                    foreach (var (refPgcn, refPgn) in pttRefs)
                                     {
-                                        int cOff = pgcOff + cellTblRel;
-                                        for (int c = 0; c < nrCells; c++)
+                                        var (chDur, chSec) = refPgn >= 1 && refPgn <= progRanges.Count
+                                            ? progRanges[refPgn - 1]
+                                            : (pgcDur, pgcSec);
+                                        chapters.Add(new DvdChapterInfo(chapters.Count + 1, chDur, refPgcn, chSec));
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                var countedPgcns = new HashSet<int>();
+                                for (int idx = 0; idx < pttRefs.Count; idx++)
+                                {
+                                    var (refPgcn, refPgn) = pttRefs[idx];
+                                    if (TryReadPgcMetrics(ifo, pgcitOff, nrPgcs, refPgcn, out var pgcDur, out var pgcSec, out var progRanges))
+                                    {
+                                        if (countedPgcns.Add(refPgcn))
                                         {
-                                            int ce = cOff + c * 24;
-                                            int blockMode = (ifo[ce] >> 6) & 0x03;
-                                            // 00 = normal cell, 01 = first angle cell; skip 10/11 duplicate angle cells.
-                                            if (blockMode is 2 or 3)
-                                                continue;
-                                            uint firstSec = ReadBeU32(ifo, ce + 8);
-                                            uint lastSec = ReadBeU32(ifo, ce + 20);
-                                            if (lastSec >= firstSec)
-                                                sectors += (long)(lastSec - firstSec) + 1;
+                                            duration += pgcDur;
+                                            sectors += pgcSec;
                                         }
+                                        var (chDur, chSec) = progRanges.Count > 1 && refPgn >= 1 && refPgn <= progRanges.Count
+                                            ? progRanges[refPgn - 1]
+                                            : (pgcDur, pgcSec);
+                                        chapters.Add(new DvdChapterInfo(idx + 1, chDur, refPgcn, chSec));
+                                    }
+                                    else
+                                    {
+                                        chapters.Add(new DvdChapterInfo(idx + 1, TimeSpan.Zero, refPgcn, 0));
                                     }
                                 }
                             }
@@ -1193,10 +1450,85 @@ public static class DvdNavigationWalker
                 }
             }
 
-            result.Add(new DvdTitleInfo(i + 1, parts, duration, angles, sectors));
+            result.Add(new DvdTitleInfo(i + 1, parts, duration, angles, sectors, isMultiPgc, chapters));
         }
 
         return result;
+    }
+
+    private static bool TryReadPgcMetrics(
+        byte[] ifo,
+        int pgcitOff,
+        int nrPgcs,
+        int pgcn,
+        out TimeSpan pgcDuration,
+        out long totalSectors,
+        out List<(TimeSpan Duration, long Sectors)> programRanges)
+    {
+        pgcDuration = TimeSpan.Zero;
+        totalSectors = 0;
+        programRanges = [];
+
+        if (pgcn < 1 || pgcn > nrPgcs || pgcitOff + 8 + pgcn * 8 > ifo.Length)
+            return false;
+
+        uint relPgc = ReadBeU32(ifo, pgcitOff + 8 + (pgcn - 1) * 8 + 4);
+        long pgcOffLong = pgcitOff + relPgc;
+        if (pgcOffLong + 0xEC > ifo.Length)
+            return false;
+
+        int pgcOff = (int)pgcOffLong;
+        pgcDuration = ParseDvdBcdTime(ifo, pgcOff + 4);
+
+        int nrProgs = ifo[pgcOff + 2];
+        int nrCells = ifo[pgcOff + 3];
+        int progMapRel = ReadBeU16(ifo, pgcOff + 0xE6);
+        int cellTblRel = ReadBeU16(ifo, pgcOff + 0xE8);
+        if (cellTblRel <= 0 || nrCells <= 0 || pgcOff + cellTblRel + nrCells * 24 > ifo.Length)
+            return true;
+
+        int cOff = pgcOff + cellTblRel;
+        var cellDurs = new TimeSpan[nrCells];
+        var cellSecs = new long[nrCells];
+        for (int c = 0; c < nrCells; c++)
+        {
+            int ce = cOff + c * 24;
+            int blockMode = (ifo[ce] >> 6) & 0x03;
+            // 00 = normal cell, 01 = first angle cell; skip 10/11 duplicate angle cells.
+            if (blockMode is 2 or 3)
+                continue;
+
+            cellDurs[c] = ParseDvdBcdTime(ifo, ce + 4);
+            uint firstSec = ReadBeU32(ifo, ce + 8);
+            uint lastSec = ReadBeU32(ifo, ce + 20);
+            if (lastSec >= firstSec)
+            {
+                long sec = (long)(lastSec - firstSec) + 1;
+                cellSecs[c] = sec;
+                totalSectors += sec;
+            }
+        }
+
+        if (progMapRel > 0 && nrProgs > 0 && pgcOff + progMapRel + nrProgs <= ifo.Length)
+        {
+            for (int p = 0; p < nrProgs; p++)
+            {
+                int startCell = Math.Clamp((int)ifo[pgcOff + progMapRel + p] - 1, 0, nrCells);
+                int endCell = p + 1 < nrProgs
+                    ? Math.Clamp((int)ifo[pgcOff + progMapRel + p + 1] - 1, startCell, nrCells)
+                    : nrCells;
+                TimeSpan pDur = TimeSpan.Zero;
+                long pSec = 0;
+                for (int c = startCell; c < endCell; c++)
+                {
+                    pDur += cellDurs[c];
+                    pSec += cellSecs[c];
+                }
+                programRanges.Add((pDur, pSec));
+            }
+        }
+
+        return true;
     }
 
     private static string? ResolveVideoTsDirectory(string driveOrPath)
@@ -1393,24 +1725,45 @@ public static class DvdNavigationWalker
         int badSectorCount,
         ref int lastPercent,
         ref int lastReportedErrors,
-        IProgress<BurnProgress>? progress)
+        IProgress<BurnProgress>? progress,
+        long blocksWritten = 0,
+        long expectedSectors = 0)
     {
         if (progress is null) return;
 
-        long curTicks = DvdNavInterop.dvdnav_get_current_time(dvd);
-        uint pos = 0, totalLen = 0;
-        if (DvdNavInterop.dvdnav_get_position(dvd, out pos, out totalLen) != DvdNavInterop.DVDNAV_STATUS_OK)
-        {
-            pos = 0;
-            totalLen = 0;
-        }
+        int percent;
+        TimeSpan remaining;
 
-        var computed = ComputeWalkProgress(curTicks, playableDuration, pos, totalLen, elapsed, Math.Max(0, lastPercent));
-        if (computed is not var (percent, remaining))
+        if (expectedSectors > 0 && blocksWritten > 0)
         {
-            if (badSectorCount == lastReportedErrors) return;
-            percent = Math.Max(0, lastPercent);
-            remaining = TimeSpan.Zero;
+            double frac = Math.Clamp((double)blocksWritten / expectedSectors, 0.0, 0.99);
+            percent = Math.Max(Math.Max(0, lastPercent), (int)Math.Clamp(frac * 100.0, 0, 99));
+            remaining = frac >= 0.01 && elapsed.TotalSeconds > 0.5
+                ? TimeSpan.FromSeconds(elapsed.TotalSeconds * (1.0 - frac) / frac)
+                : TimeSpan.Zero;
+        }
+        else
+        {
+            long curTicks = DvdNavInterop.dvdnav_get_current_time(dvd);
+            uint pos = 0, totalLen = 0;
+            if (DvdNavInterop.dvdnav_get_position(dvd, out pos, out totalLen) != DvdNavInterop.DVDNAV_STATUS_OK)
+            {
+                pos = 0;
+                totalLen = 0;
+            }
+
+            var computed = ComputeWalkProgress(curTicks, playableDuration, pos, totalLen, elapsed, Math.Max(0, lastPercent));
+            if (computed is var (pct, rem))
+            {
+                percent = pct;
+                remaining = rem;
+            }
+            else
+            {
+                if (badSectorCount == lastReportedErrors) return;
+                percent = Math.Max(0, lastPercent);
+                remaining = TimeSpan.Zero;
+            }
         }
 
         if (percent == lastPercent && badSectorCount == lastReportedErrors) return;

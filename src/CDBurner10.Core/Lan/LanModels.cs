@@ -179,9 +179,11 @@ public sealed record LanOperationRequest
     public bool AllowUnfinalizedRecovery { get; init; }
     public bool PullOutputToCoordinator { get; init; }
 
-    // DVD to MP4 options
+    // DVD to MP4 & Chapter options
     public int DvdTitleNumber { get; init; }
     public int DvdAngleNumber { get; init; }
+    public DvdChapterMode DvdChapterMode { get; init; } = DvdChapterMode.AllChapters;
+    public int DvdChapterNumber { get; init; }
     public int DvdCrf { get; init; } = 21;
     public string DvdPreset { get; init; } = "medium";
     public DvdVideoEncoder DvdEncoder { get; init; } = DvdVideoEncoder.Auto;
@@ -269,9 +271,11 @@ public sealed record LanBatchOperationSpec
     public bool AllowUnfinalizedRecovery { get; init; }
     public bool PullOutputToCoordinator { get; init; }
 
-    // DVD to MP4 options
+    // DVD to MP4 & Chapter options
     public int DvdTitleNumber { get; init; }
     public int DvdAngleNumber { get; init; }
+    public DvdChapterMode DvdChapterMode { get; init; } = DvdChapterMode.AllChapters;
+    public int DvdChapterNumber { get; init; }
     public int DvdCrf { get; init; } = 21;
     public string DvdPreset { get; init; } = "medium";
     public DvdVideoEncoder DvdEncoder { get; init; } = DvdVideoEncoder.Auto;

@@ -51,6 +51,12 @@ public sealed record DvdVideoInfo(
     /// <summary>Feature title numbers sharing the longest duration on multi-edition / multi-language discs.</summary>
     public IReadOnlyList<int> AlternateEditionTitles { get; init; } = [];
 
+    /// <summary>True when the title spans multiple separate PGCs chained via Next/Post commands (e.g. episodic DVDs).</summary>
+    public bool IsMultiPgcTitle { get; init; }
+
+    /// <summary>Per-chapter metadata for the resolved title (populated from IFO or ffprobe chapters).</summary>
+    public IReadOnlyList<DvdChapterInfo> Chapters { get; init; } = [];
+
     /// <summary>True when ffmpeg's dvdvideo demuxer needed -trim 0 (padding cells in PGC).</summary>
     public bool DisableTrim { get; init; }
 
@@ -104,6 +110,12 @@ public sealed record DvdMp4Options
 
     /// <summary>DVD video angle (0 = auto/default Angle 1, 1..9 = explicit angle).</summary>
     public int AngleNumber { get; init; }
+
+    /// <summary>Chapter extraction mode when <see cref="ChapterNumber"/> is 0 (AllChapters vs EachChapterSeparately).</summary>
+    public DvdChapterMode ChapterMode { get; init; } = DvdChapterMode.AllChapters;
+
+    /// <summary>1-based DVD chapter (PTT) number to convert, or 0 to use <see cref="ChapterMode"/>.</summary>
+    public int ChapterNumber { get; init; }
 
     /// <summary>Zero-based audio track ordinal (0 = first track).</summary>
     public int AudioOrdinal { get; init; }
@@ -637,7 +649,10 @@ public static class DvdVideoConverter
         }
 
         int totalTitles = navTitles?.Count ?? 0;
-        int resolvedAngleCount = navTitles?.FirstOrDefault(t => t.TitleNumber == (resolvedTitle > 0 ? resolvedTitle : 1))?.Angles ?? 1;
+        var matchedNavTitle = navTitles?.FirstOrDefault(t => t.TitleNumber == (resolvedTitle > 0 ? resolvedTitle : 1));
+        int resolvedAngleCount = matchedNavTitle?.Angles ?? 1;
+        bool isMultiPgcTitle = matchedNavTitle?.IsMultiPgc ?? false;
+        IReadOnlyList<DvdChapterInfo> ifoChapters = matchedNavTitle?.Chapters ?? [];
         bool isXProject = DvdNavigationWalker.IsXProject99TitleProtected(navTitles);
         IReadOnlyList<int> editionTitles = DvdNavigationWalker.HasMultipleSameDurationFeatureTitles(navTitles)
             ? DvdNavigationWalker.GetSameDurationFeatureTitles(navTitles).Select(t => t.TitleNumber).ToArray()
@@ -648,13 +663,16 @@ public static class DvdVideoConverter
         var result = await RunFfprobeDvdAsync(ffprobe, normalized, resolvedTitle, disableTrim: false, ct);
         if (result.ExitCode == 0)
         {
-            return ParseProbeJson(result.StdOut) with
+            var parsed = ParseProbeJson(result.StdOut);
+            return parsed with
             {
                 TitleNumber = resolvedTitle > 0 ? resolvedTitle : 1,
                 TotalTitles = totalTitles,
                 AngleCount = Math.Max(1, resolvedAngleCount),
                 IsXProjectProtected = isXProject,
-                AlternateEditionTitles = editionTitles
+                AlternateEditionTitles = editionTitles,
+                IsMultiPgcTitle = isMultiPgcTitle,
+                Chapters = ifoChapters.Count > 0 ? ifoChapters : parsed.Chapters
             };
         }
 
@@ -664,13 +682,16 @@ public static class DvdVideoConverter
             var retry = await RunFfprobeDvdAsync(ffprobe, normalized, resolvedTitle, disableTrim: true, ct);
             if (retry.ExitCode == 0)
             {
-                return ParseProbeJson(retry.StdOut) with
+                var parsed = ParseProbeJson(retry.StdOut);
+                return parsed with
                 {
                     TitleNumber = resolvedTitle > 0 ? resolvedTitle : 1,
                     TotalTitles = totalTitles,
                     AngleCount = Math.Max(1, resolvedAngleCount),
                     IsXProjectProtected = isXProject,
                     AlternateEditionTitles = editionTitles,
+                    IsMultiPgcTitle = isMultiPgcTitle,
+                    Chapters = ifoChapters.Count > 0 ? ifoChapters : parsed.Chapters,
                     DisableTrim = true
                 };
             }
@@ -697,6 +718,8 @@ public static class DvdVideoConverter
                 AngleCount = Math.Max(1, selected.Angles),
                 IsXProjectProtected = isXProject,
                 AlternateEditionTitles = editionTitles,
+                IsMultiPgcTitle = selected.IsMultiPgc,
+                Chapters = selected.Chapters ?? [],
                 UseNavigatedWalker = true
             };
         }
@@ -797,6 +820,7 @@ public static class DvdVideoConverter
 
         args.AddRange(new[]
         {
+            "-show_chapters",
             "-show_entries",
             "format=duration:stream=index,id,codec_type,codec_name,channels,width,height,duration:stream_tags=language,title,DURATION",
             "-of", "json",
@@ -880,6 +904,22 @@ public static class DvdVideoConverter
             }
         }
 
+        var chapters = new List<DvdChapterInfo>();
+        if (root.TryGetProperty("chapters", out var chaptersEl) && chaptersEl.ValueKind == JsonValueKind.Array)
+        {
+            int idx = 1;
+            foreach (var ch in chaptersEl.EnumerateArray())
+            {
+                double startSec = 0, endSec = 0;
+                if (ch.TryGetProperty("start_time", out var st))
+                    double.TryParse(st.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out startSec);
+                if (ch.TryGetProperty("end_time", out var et))
+                    double.TryParse(et.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out endSec);
+                TimeSpan chDur = endSec > startSec ? TimeSpan.FromSeconds(endSec - startSec) : TimeSpan.Zero;
+                chapters.Add(new DvdChapterInfo(idx++, chDur));
+            }
+        }
+
         if (durationSeconds <= 0 && fallbackStreamDuration > 0)
             durationSeconds = fallbackStreamDuration;
 
@@ -888,7 +928,10 @@ public static class DvdVideoConverter
             width,
             height,
             audio,
-            subtitles);
+            subtitles)
+        {
+            Chapters = chapters
+        };
     }
 
     private static string? GetTag(JsonElement stream, string name)
@@ -905,7 +948,8 @@ public static class DvdVideoConverter
         string? videoEncoderOverride = null,
         bool isPreWalkedMpegStream = false,
         bool isPipedMpegStream = false,
-        string? ocrSrtPath = null)
+        string? ocrSrtPath = null,
+        bool isConcatDemuxer = false)
     {
         var args = new List<string>
         {
@@ -916,6 +960,11 @@ public static class DvdVideoConverter
         {
             args.AddRange(new[]
                 { "-fflags", "+genpts+igndts", "-err_detect", "ignore_err", "-f", "mpeg", "-i", "pipe:0" });
+        }
+        else if (isConcatDemuxer)
+        {
+            args.AddRange(new[]
+                { "-nostdin", "-fflags", "+genpts+igndts", "-err_detect", "ignore_err", "-f", "concat", "-safe", "0", "-i", normalizedSource });
         }
         else
         {
@@ -932,6 +981,11 @@ public static class DvdVideoConverter
                 {
                     args.Add("-title");
                     args.Add(Math.Clamp(effectiveTitle, 1, 99).ToString(CultureInfo.InvariantCulture));
+                }
+                if (options.ChapterNumber > 0)
+                {
+                    string ch = Math.Clamp(options.ChapterNumber, 1, 99).ToString(CultureInfo.InvariantCulture);
+                    args.AddRange(new[] { "-chapter_start", ch, "-chapter_end", ch });
                 }
                 if (options.AngleNumber > 1)
                 {
@@ -1155,9 +1209,13 @@ public static class DvdVideoConverter
         if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
 
         string? tempWalkedMpg = null;
+        string? tempMultiPgcDir = null;
         string? tempOcrWorkspace = null;
         string? ocrSrtPath = null;
+        List<string>? multiPgcChapterMpgs = null;
+        List<TimeSpan>? multiPgcChapterDurations = null;
         string inputForFfmpeg = normalizedSource;
+        bool isConcatDemuxer = false;
         bool isPreWalked = info.IsPreWalkedStream ||
                            (!TryExtractDriveLetter(normalizedSource, out _) && IsMpegStreamFile(normalizedSource));
         char rawDriveLetter = '\0';
@@ -1171,7 +1229,18 @@ public static class DvdVideoConverter
         bool needsVobSubOcr = selectedSubtitle is not null &&
                               string.Equals(selectedSubtitle.Codec, "dvd_subtitle", StringComparison.OrdinalIgnoreCase);
 
-        bool needsWalk = !isPipedUnfinalized && !isPreWalked && (info.UseNavigatedWalker || needsVobSubOcr);
+        var multiPgcPlayableChapters = info.IsMultiPgcTitle && info.Chapters.Count > 1
+            ? DvdNavigationWalker.GetPlayableChapters(new DvdTitleInfo(
+                info.TitleNumber, info.Chapters.Count, info.Duration, info.AngleCount, 0, true, info.Chapters))
+            : [];
+
+        bool isMultiPgcAllChapters = !isPipedUnfinalized &&
+                                     !isPreWalked &&
+                                     options.ChapterNumber <= 0 &&
+                                     options.ChapterMode == DvdChapterMode.AllChapters &&
+                                     multiPgcPlayableChapters.Count > 1;
+
+        bool needsWalk = !isPipedUnfinalized && !isPreWalked && (isMultiPgcAllChapters || info.UseNavigatedWalker || needsVobSubOcr);
 
         // Staged progress ranges:
         // - Walk + OCR + Encode: Walk 0..35%, OCR 35..60%, Encode 60..100%
@@ -1194,7 +1263,82 @@ public static class DvdVideoConverter
                 Directory.CreateDirectory(tempOcrWorkspace);
             }
 
-            if (needsWalk)
+            if (isMultiPgcAllChapters)
+            {
+                if (!DvdNavigationWalker.IsAvailable)
+                {
+                    throw new InvalidOperationException(
+                        "libdvdnav is required to extract multi-PGC DVD titles across chapters.");
+                }
+
+                int walkMaxPercent = needsVobSubOcr ? 35 : 50;
+                tempMultiPgcDir = Path.Combine(Path.GetTempPath(), $"cdburner10_multipgc_{Guid.NewGuid():N}");
+                Directory.CreateDirectory(tempMultiPgcDir);
+
+                multiPgcChapterMpgs = new List<string>(multiPgcPlayableChapters.Count);
+                multiPgcChapterDurations = new List<TimeSpan>(multiPgcPlayableChapters.Count);
+
+                int walkTitle = options.TitleNumber > 0 ? options.TitleNumber : info.TitleNumber;
+                string? selectedAudioLang = options.AudioOrdinal >= 0 && options.AudioOrdinal < info.AudioTracks.Count
+                    ? info.AudioTracks[options.AudioOrdinal].Language
+                    : null;
+
+                var concatLines = new List<string>(multiPgcPlayableChapters.Count);
+                var walkWatch = Stopwatch.StartNew();
+
+                for (int cIdx = 0; cIdx < multiPgcPlayableChapters.Count; cIdx++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var ch = multiPgcPlayableChapters[cIdx];
+                    string chMpgPath = Path.Combine(tempMultiPgcDir, $"ch_{ch.ChapterNumber:D3}.mpg");
+                    int localIdx = cIdx;
+
+                    var chWalkProgress = new Progress<BurnProgress>(bp =>
+                    {
+                        double overallFrac = (localIdx + Math.Clamp(bp.Percent, 0, 100) / 100.0) / multiPgcPlayableChapters.Count;
+                        int mapped = Math.Clamp((int)Math.Round(overallFrac * walkMaxPercent), 0, walkMaxPercent);
+                        progress?.Report(new DvdMp4Progress(
+                            mapped,
+                            0,
+                            0,
+                            bp.TimeRemaining,
+                            $"Reading multi-PGC chapter {localIdx + 1}/{multiPgcPlayableChapters.Count} (Ch {ch.ChapterNumber})... {bp.Percent}%"));
+                    });
+
+                    var walkOpts = new DvdWalkOptions
+                    {
+                        IgnoreBadBlocks = true,
+                        NumberOfReadRetries = 2,
+                        EnableAdaptiveSkip = true,
+                        TargetAngle = options.AngleNumber,
+                        TargetChapter = ch.ChapterNumber,
+                        PreferredLanguage = selectedAudioLang
+                    };
+
+                    await Task.Run(() =>
+                            DvdNavigationWalker.WalkTitleToFile(normalizedSource, chMpgPath, walkTitle, chWalkProgress,
+                                ct, walkOpts),
+                        ct);
+
+                    if (File.Exists(chMpgPath) && new FileInfo(chMpgPath).Length > 0)
+                    {
+                        multiPgcChapterMpgs.Add(chMpgPath);
+                        multiPgcChapterDurations.Add(ch.Duration);
+                        string escaped = chMpgPath.Replace("'", "'\\''");
+                        concatLines.Add($"file '{escaped}'");
+                    }
+                }
+
+                if (concatLines.Count == 0)
+                    throw new InvalidOperationException("No readable chapters were extracted from this multi-PGC DVD title.");
+
+                string concatPath = Path.Combine(tempMultiPgcDir, "concat.txt");
+                await File.WriteAllLinesAsync(concatPath, concatLines, System.Text.Encoding.ASCII, ct);
+
+                inputForFfmpeg = concatPath;
+                isConcatDemuxer = true;
+            }
+            else if (needsWalk)
             {
                 if (!DvdNavigationWalker.IsAvailable)
                 {
@@ -1228,6 +1372,7 @@ public static class DvdVideoConverter
                     NumberOfReadRetries = 2,
                     EnableAdaptiveSkip = true,
                     TargetAngle = options.AngleNumber,
+                    TargetChapter = Math.Max(0, options.ChapterNumber),
                     PreferredLanguage = selectedAudioLang
                 };
                 await Task.Run(() =>
@@ -1248,6 +1393,7 @@ public static class DvdVideoConverter
                 }
 
                 int? targetStreamId = selectedSubtitle!.StreamId;
+                string ocrProbeInput = multiPgcChapterMpgs is { Count: > 0 } ? multiPgcChapterMpgs[0] : inputForFfmpeg;
                 if (targetStreamId is null && FindFfprobe() is { } ffprobeExe)
                 {
                     var probeArgs = new[]
@@ -1257,7 +1403,7 @@ public static class DvdVideoConverter
                         "-probesize", "50000000",
                         "-show_entries", "format=duration:stream=index,id,codec_type,codec_name:stream_tags=language",
                         "-of", "json",
-                        inputForFfmpeg
+                        ocrProbeInput
                     };
                     var probeRes = await RunCaptureAsync(ffprobeExe, probeArgs, ct);
                     if (probeRes.ExitCode == 0)
@@ -1281,33 +1427,73 @@ public static class DvdVideoConverter
                     : DvdSubtitleOcr.MapIsoLanguageToTesseract(selectedSubtitle!.Language);
 
                 string candidateSrt = Path.Combine(tempOcrWorkspace!, "subtitles.srt");
-                var ocrProgress = new Progress<(int Current, int Total, TimeSpan Remaining)>(p =>
+                if (multiPgcChapterMpgs is { Count: > 0 } && multiPgcChapterDurations is not null)
                 {
-                    double frac = p.Total > 0 ? (double)p.Current / p.Total : 0;
-                    int mapped = Math.Clamp(ocrStart + (int)Math.Round(frac * (ocrEnd - ocrStart)), ocrStart, ocrEnd);
+                    var mergedSrt = new System.Text.StringBuilder();
+                    int nextCueIndex = 1;
+                    TimeSpan offset = TimeSpan.Zero;
+                    for (int mIdx = 0; mIdx < multiPgcChapterMpgs.Count; mIdx++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        int localMIdx = mIdx;
+                        string partSrt = Path.Combine(tempOcrWorkspace!, $"sub_ch_{mIdx:D3}.srt");
+                        var partOcrProgress = new Progress<(int Current, int Total, TimeSpan Remaining)>(p =>
+                        {
+                            double innerFrac = p.Total > 0 ? (double)p.Current / p.Total : 0;
+                            double totalFrac = (localMIdx + innerFrac) / multiPgcChapterMpgs.Count;
+                            int mapped = Math.Clamp(ocrStart + (int)Math.Round(totalFrac * (ocrEnd - ocrStart)), ocrStart, ocrEnd);
+                            progress?.Report(new DvdMp4Progress(
+                                mapped,
+                                0,
+                                0,
+                                p.Remaining,
+                                $"Recognizing DVD subtitles ({ocrLang}, ch {localMIdx + 1}/{multiPgcChapterMpgs.Count})..."));
+                        });
+                        await DvdSubtitleOcr.ExtractAndOcrToSrtAsync(
+                            multiPgcChapterMpgs[mIdx],
+                            targetStreamId.Value,
+                            partSrt,
+                            ocrLang,
+                            options.TessdataPath,
+                            partOcrProgress,
+                            ct);
+                        if (File.Exists(partSrt))
+                            nextCueIndex = AppendShiftedSrtCues(await File.ReadAllTextAsync(partSrt, ct), offset, nextCueIndex, mergedSrt);
+                        offset += multiPgcChapterDurations[mIdx];
+                    }
+                    await File.WriteAllTextAsync(candidateSrt, mergedSrt.ToString(), new System.Text.UTF8Encoding(false), ct);
+                    ocrSrtPath = candidateSrt;
+                }
+                else
+                {
+                    var ocrProgress = new Progress<(int Current, int Total, TimeSpan Remaining)>(p =>
+                    {
+                        double frac = p.Total > 0 ? (double)p.Current / p.Total : 0;
+                        int mapped = Math.Clamp(ocrStart + (int)Math.Round(frac * (ocrEnd - ocrStart)), ocrStart, ocrEnd);
+                        progress?.Report(new DvdMp4Progress(
+                            mapped,
+                            0,
+                            0,
+                            p.Remaining,
+                            $"Recognizing DVD subtitles ({ocrLang})... {p.Current}/{p.Total}"));
+                    });
+
                     progress?.Report(new DvdMp4Progress(
-                        mapped,
+                        ocrStart,
                         0,
                         0,
-                        p.Remaining,
-                        $"Recognizing DVD subtitles ({ocrLang})... {p.Current}/{p.Total}"));
-                });
+                        TimeSpan.Zero,
+                        $"Recognizing DVD subtitles ({ocrLang})..."));
 
-                progress?.Report(new DvdMp4Progress(
-                    ocrStart,
-                    0,
-                    0,
-                    TimeSpan.Zero,
-                    $"Recognizing DVD subtitles ({ocrLang})..."));
-
-                ocrSrtPath = await DvdSubtitleOcr.ExtractAndOcrToSrtAsync(
-                    inputForFfmpeg,
-                    targetStreamId.Value,
-                    candidateSrt,
-                    ocrLang,
-                    options.TessdataPath,
-                    ocrProgress,
-                    ct);
+                    ocrSrtPath = await DvdSubtitleOcr.ExtractAndOcrToSrtAsync(
+                        inputForFfmpeg,
+                        targetStreamId.Value,
+                        candidateSrt,
+                        ocrLang,
+                        options.TessdataPath,
+                        ocrProgress,
+                        ct);
+                }
             }
 
             var args = BuildFfmpegArguments(
@@ -1317,7 +1503,8 @@ public static class DvdVideoConverter
                 options,
                 isPreWalkedMpegStream: isPreWalked,
                 isPipedMpegStream: isPipedUnfinalized,
-                ocrSrtPath: ocrSrtPath);
+                ocrSrtPath: ocrSrtPath,
+                isConcatDemuxer: isConcatDemuxer);
 
             var startInfo = new ProcessStartInfo
             {
@@ -1332,7 +1519,12 @@ public static class DvdVideoConverter
 
             using var process = new Process { StartInfo = startInfo };
             var errors = new ConcurrentQueue<string>();
-            double effectiveDurationMs = info.Duration.TotalMilliseconds;
+            TimeSpan chapterDuration = options.ChapterNumber > 0
+                ? (info.Chapters.FirstOrDefault(c => c.ChapterNumber == options.ChapterNumber)?.Duration ?? TimeSpan.Zero)
+                : TimeSpan.Zero;
+            double effectiveDurationMs = chapterDuration > TimeSpan.Zero
+                ? chapterDuration.TotalMilliseconds
+                : info.Duration.TotalMilliseconds;
             if (options.MaxDuration is TimeSpan maxDur && maxDur > TimeSpan.Zero)
             {
                 effectiveDurationMs = effectiveDurationMs > 0
@@ -1505,9 +1697,142 @@ public static class DvdVideoConverter
             if (!string.IsNullOrEmpty(tempWalkedMpg))
                 TryDelete(tempWalkedMpg);
 
+            if (!string.IsNullOrEmpty(tempMultiPgcDir))
+                TryDeleteDirectory(tempMultiPgcDir);
+
             if (!string.IsNullOrEmpty(tempOcrWorkspace))
                 TryDeleteDirectory(tempOcrWorkspace);
         }
+    }
+
+    /// <summary>
+    /// Converts a DVD title supporting either single-file output (<see cref="DvdChapterMode.AllChapters"/> or
+    /// explicit <see cref="DvdMp4Options.ChapterNumber"/>) or per-chapter split files (<see cref="DvdChapterMode.EachChapterSeparately"/>).
+    /// Returns every MP4 file path created.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> ConvertChaptersAsync(
+        string source,
+        string destination,
+        DvdVideoInfo info,
+        DvdMp4Options options,
+        IProgress<DvdMp4Progress>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (options.ChapterNumber > 0 || options.ChapterMode != DvdChapterMode.EachChapterSeparately)
+        {
+            await ConvertAsync(source, destination, info, options, progress, ct).ConfigureAwait(false);
+            return [destination];
+        }
+
+        var playableChapters = info.Chapters.Count > 0
+            ? DvdNavigationWalker.GetPlayableChapters(new DvdTitleInfo(
+                info.TitleNumber, info.Chapters.Count, info.Duration, info.AngleCount, 0, info.IsMultiPgcTitle, info.Chapters))
+            : [];
+
+        if (playableChapters.Count <= 1)
+        {
+            await ConvertAsync(source, destination, info, options with { ChapterMode = DvdChapterMode.AllChapters }, progress, ct)
+                .ConfigureAwait(false);
+            return [destination];
+        }
+
+        var outputs = new List<string>(playableChapters.Count);
+        int maxChapterNum = playableChapters.Max(c => c.ChapterNumber);
+        var batchWatch = Stopwatch.StartNew();
+
+        for (int i = 0; i < playableChapters.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var ch = playableChapters[i];
+            string chDest = DvdNavigationWalker.BuildChapterOutputPath(destination, ch.ChapterNumber, maxChapterNum);
+            int localIdx = i;
+
+            var chProgress = new Progress<DvdMp4Progress>(p =>
+            {
+                if (p.Percent < 0)
+                {
+                    if (!string.IsNullOrWhiteSpace(p.LogLine))
+                        progress?.Report(p);
+                    return;
+                }
+
+                double frac = (localIdx + Math.Clamp(p.Percent, 0, 100) / 100.0) / playableChapters.Count;
+                int mappedPct = Math.Clamp((int)Math.Round(frac * 100.0), 0, localIdx == playableChapters.Count - 1 ? 100 : 99);
+                TimeSpan rem = frac >= 0.01 && batchWatch.Elapsed.TotalSeconds > 0.5
+                    ? TimeSpan.FromSeconds(batchWatch.Elapsed.TotalSeconds * (1.0 - frac) / frac)
+                    : p.TimeRemaining;
+                string msg = $"Chapter {localIdx + 1}/{playableChapters.Count} (Ch {ch.ChapterNumber}): {p.Message}";
+                progress?.Report(new DvdMp4Progress(mappedPct, p.Speed, p.Fps, rem, msg, p.LogLine));
+            });
+
+            progress?.Report(new DvdMp4Progress(
+                Math.Clamp(localIdx * 100 / playableChapters.Count, 0, 99),
+                0,
+                0,
+                TimeSpan.Zero,
+                $"Starting chapter {localIdx + 1}/{playableChapters.Count}...",
+                $"Converting Chapter {ch.ChapterNumber} → '{Path.GetFileName(chDest)}'..."));
+
+            var chOptions = options with
+            {
+                ChapterNumber = ch.ChapterNumber,
+                ChapterMode = DvdChapterMode.AllChapters
+            };
+            await ConvertAsync(source, chDest, info, chOptions, chProgress, ct).ConfigureAwait(false);
+            outputs.Add(chDest);
+        }
+
+        return outputs;
+    }
+
+    internal static int AppendShiftedSrtCues(
+        string srtContent,
+        TimeSpan offset,
+        int startingIndex,
+        System.Text.StringBuilder target)
+    {
+        if (string.IsNullOrWhiteSpace(srtContent))
+            return startingIndex;
+
+        var blocks = srtContent.Replace("\r\n", "\n").Split(["\n\n"], StringSplitOptions.RemoveEmptyEntries);
+        int index = startingIndex;
+        foreach (string block in blocks)
+        {
+            var lines = block.Split('\n');
+            int arrowLine = Array.FindIndex(lines, l => l.Contains("-->", StringComparison.Ordinal));
+            if (arrowLine < 0)
+                continue;
+
+            var parts = lines[arrowLine].Split("-->", StringSplitOptions.TrimEntries);
+            if (parts.Length != 2 ||
+                !TryParseSrtTimestamp(parts[0], out var start) ||
+                !TryParseSrtTimestamp(parts[1], out var end))
+            {
+                continue;
+            }
+
+            target.AppendLine((index++).ToString(CultureInfo.InvariantCulture));
+            target.AppendLine($"{FormatSrtTimestamp(start + offset)} --> {FormatSrtTimestamp(end + offset)}");
+            for (int l = arrowLine + 1; l < lines.Length; l++)
+                target.AppendLine(lines[l]);
+            target.AppendLine();
+        }
+
+        return index;
+    }
+
+    private static bool TryParseSrtTimestamp(string text, out TimeSpan value)
+    {
+        value = TimeSpan.Zero;
+        var norm = text.Trim().Replace(',', '.');
+        return TimeSpan.TryParseExact(norm, @"hh\:mm\:ss\.fff", CultureInfo.InvariantCulture, out value) ||
+               TimeSpan.TryParse(norm, CultureInfo.InvariantCulture, out value);
+    }
+
+    private static string FormatSrtTimestamp(TimeSpan ts)
+    {
+        if (ts < TimeSpan.Zero) ts = TimeSpan.Zero;
+        return $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2},{ts.Milliseconds:D3}";
     }
 
     private static void TryDeleteDirectory(string path)

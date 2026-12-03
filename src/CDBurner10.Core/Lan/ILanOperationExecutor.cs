@@ -13,7 +13,8 @@ public sealed record LanExecutionUpdate(
     TimeSpan TimeRemaining = default,
     string Message = "",
     string DriveDisplayName = "",
-    string? OutputFilePath = null);
+    string? OutputFilePath = null,
+    IReadOnlyList<string>? OutputFilePaths = null);
 
 /// <summary>
 /// Abstraction for executing optical media operations on the local machine (for both local and remote-triggered LAN tasks).
@@ -311,6 +312,9 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
             IsDvdVideo = request.CopyMainTitleMpg || DvdNavigationWalker.IsDvdVideoDrive(sourceDrive),
             ReadMode = request.CopyMainTitleMpg ? DiscReadMode.Navigated : DiscReadMode.Linear,
             TargetTitle = Math.Clamp(request.DvdTitleNumber, 0, 99),
+            TargetChapter = Math.Clamp(request.DvdChapterNumber, 0, 99),
+            ChapterMode = request.DvdChapterMode,
+            EnableMenuVmTitleProbe = _settings.Current.DvdMenuProbeTitleDetection,
             AllowUnfinalizedRecovery = request.AllowUnfinalizedRecovery
         };
 
@@ -331,8 +335,10 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
                 driveName));
         });
 
-        var result = await grabber.GrabDiscAsync(grabOpts, grabProgress, ct).ConfigureAwait(false);
-        long size = File.Exists(outputPath) ? new FileInfo(outputPath).Length : result.BytesWritten;
+        var (result, outputFiles) = await grabber.GrabDiscChaptersAsync(grabOpts, grabProgress, ct).ConfigureAwait(false);
+        long size = outputFiles.Where(File.Exists).Sum(f => new FileInfo(f).Length);
+        if (size <= 0)
+            size = result.BytesWritten;
 
         if (request.EjectAfterCopy)
         {
@@ -340,12 +346,16 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
         }
 
         string badNote = result.BadSectorCount > 0 ? $" • {result.BadSectorCount} bad sector(s) zero-filled" : "";
+        string savedSummary = outputFiles.Count > 1
+            ? $"Saved {outputFiles.Count} chapter file(s) ({FileSizeFormatter.Format(size)}){badNote}"
+            : $"Saved '{Path.GetFileName(outputFiles[0])}' ({FileSizeFormatter.Format(size)}){badNote}";
         progress.Report(new LanExecutionUpdate(
             LanPeerOpState.Completed,
             100,
-            Message: $"Saved '{Path.GetFileName(outputPath)}' ({FileSizeFormatter.Format(size)}){badNote}",
+            Message: savedSummary,
             DriveDisplayName: driveName,
-            OutputFilePath: outputPath));
+            OutputFilePath: outputFiles.FirstOrDefault(),
+            OutputFilePaths: outputFiles));
     }
 
     private async Task ExecuteCopyDiscToDiscAsync(
@@ -513,6 +523,8 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
         {
             TitleNumber = info.TitleNumber,
             AngleNumber = Math.Clamp(request.DvdAngleNumber, 0, 9),
+            ChapterMode = request.DvdChapterMode,
+            ChapterNumber = Math.Clamp(request.DvdChapterNumber, 0, 99),
             AudioOrdinal = audioOrdinal,
             SubtitleOrdinal = subOrdinal,
             SubtitleOutputMode = request.DvdSubtitleOutputMode,
@@ -546,21 +558,25 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
                 driveName));
         });
 
-        await DvdVideoConverter.ConvertAsync(sourceRoot, outputPath, info, mp4Options, convProgress, ct)
+        var outputFiles = await DvdVideoConverter.ConvertChaptersAsync(sourceRoot, outputPath, info, mp4Options, convProgress, ct)
             .ConfigureAwait(false);
 
-        long outSize = File.Exists(outputPath) ? new FileInfo(outputPath).Length : 0;
+        long outSize = outputFiles.Where(File.Exists).Sum(f => new FileInfo(f).Length);
         if (request.EjectAfterCopy)
         {
             try { await sourceDrive.EjectAsync().ConfigureAwait(false); } catch { }
         }
 
+        string savedMsg = outputFiles.Count > 1
+            ? $"Saved {outputFiles.Count} chapter MP4 file(s) ({FileSizeFormatter.Format(outSize)})"
+            : $"Saved '{Path.GetFileName(outputFiles[0])}' ({FileSizeFormatter.Format(outSize)})";
         progress.Report(new LanExecutionUpdate(
             LanPeerOpState.Completed,
             100,
-            Message: $"Saved '{Path.GetFileName(outputPath)}' ({FileSizeFormatter.Format(outSize)})",
+            Message: savedMsg,
             DriveDisplayName: driveName,
-            OutputFilePath: outputPath));
+            OutputFilePath: outputFiles.FirstOrDefault(),
+            OutputFilePaths: outputFiles));
     }
 
     private async Task ExecuteCopyMoviesAsync(

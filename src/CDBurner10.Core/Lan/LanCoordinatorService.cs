@@ -763,6 +763,8 @@ public sealed class LanCoordinatorService : IDisposable
             PullOutputToCoordinator = spec.PullOutputToCoordinator,
             DvdTitleNumber = spec.DvdTitleNumber,
             DvdAngleNumber = spec.DvdAngleNumber,
+            DvdChapterMode = spec.DvdChapterMode,
+            DvdChapterNumber = spec.DvdChapterNumber,
             DvdCrf = spec.DvdCrf,
             DvdPreset = spec.DvdPreset,
             DvdEncoder = spec.DvdEncoder,

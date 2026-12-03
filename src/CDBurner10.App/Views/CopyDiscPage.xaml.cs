@@ -26,6 +26,9 @@ public sealed partial class CopyDiscPage : Page
     private bool _sourceIsUnfinalizedDvd;
     private UnfinalizedDvdScanResult? _unfinalizedScan;
     private string? _lastGrabbedVideoFile;
+    private IReadOnlyList<DvdTitleInfo> _enumeratedTitles = [];
+    private int _resolvedMainTitleNumber;
+    private bool _populatingDvdTitles;
 
     public CopyDiscPage()
     {
@@ -225,9 +228,10 @@ public sealed partial class CopyDiscPage : Page
 
     private void UpdateDvdAndTargetUi(IReadOnlyList<DvdTitleInfo> titles, int? vmVerifiedTitle = null)
     {
-        if (DvdReadModePanel is null || DvdTitleComboBox is null || TargetImagePathBox is null || HardDiscHintText is null)
+        if (DvdReadModePanel is null || DvdTitleComboBox is null || DvdChapterComboBox is null || TargetImagePathBox is null || HardDiscHintText is null)
             return;
 
+        _enumeratedTitles = titles;
         DvdReadModePanel.Visibility = _sourceIsDvdVideo ? Visibility.Visible : Visibility.Collapsed;
 
         var mainTitle = titles.Count > 0
@@ -235,6 +239,7 @@ public sealed partial class CopyDiscPage : Page
                 ? titles.FirstOrDefault(t => t.TitleNumber == vmVerifiedTitle.Value) ?? DvdNavigationWalker.SelectMainTitle(titles)
                 : DvdNavigationWalker.SelectMainTitle(titles))
             : null;
+        _resolvedMainTitleNumber = mainTitle?.TitleNumber ?? 0;
         var titleChoices = new List<DvdTitleChoice>
         {
             new(0, mainTitle is not null
@@ -260,16 +265,39 @@ public sealed partial class CopyDiscPage : Page
                 $"Title {t.TitleNumber} — {FormatHelper.FormatDuration(t.Duration)} ({t.Parts} ch){tag}"));
         }
 
-        int prevTitle = (DvdTitleComboBox.SelectedItem as DvdTitleChoice)?.TitleNumber ?? 0;
-        DvdTitleComboBox.ItemsSource = titleChoices;
-        DvdTitleComboBox.SelectedItem = titleChoices.FirstOrDefault(c => c.TitleNumber == prevTitle) ?? titleChoices[0];
-        DvdTitleComboBox.Visibility = IsNavigatedMpgMode ? Visibility.Visible : Visibility.Collapsed;
+        _populatingDvdTitles = true;
+        try
+        {
+            int prevTitle = (DvdTitleComboBox.SelectedItem as DvdTitleChoice)?.TitleNumber ?? 0;
+            DvdTitleComboBox.ItemsSource = titleChoices;
+            DvdTitleComboBox.SelectedItem = titleChoices.FirstOrDefault(c => c.TitleNumber == prevTitle) ?? titleChoices[0];
+            DvdTitleComboBox.Visibility = IsNavigatedMpgMode ? Visibility.Visible : Visibility.Collapsed;
+        }
+        finally
+        {
+            _populatingDvdTitles = false;
+        }
+
+        PopulateDvdChaptersForSelectedTitle();
 
         OpenInDvdToMp4Button.Visibility = (_sourceIsDvdVideo || _sourceIsUnfinalizedDvd) && !_isBusy
             ? Visibility.Visible
             : Visibility.Collapsed;
 
         SyncTargetFormatUi();
+    }
+
+    private void PopulateDvdChaptersForSelectedTitle()
+    {
+        if (DvdChapterComboBox is null) return;
+
+        int chosenTitle = (DvdTitleComboBox?.SelectedItem as DvdTitleChoice)?.TitleNumber ?? 0;
+        int effectiveTitle = chosenTitle > 0 ? chosenTitle : _resolvedMainTitleNumber;
+        var titleInfo = _enumeratedTitles.FirstOrDefault(t => t.TitleNumber == effectiveTitle);
+
+        var chapterChoices = DvdNavigationWalker.BuildChapterChoices(titleInfo?.Chapters);
+        DvdChapterComboBox.ItemsSource = chapterChoices;
+        DvdChapterComboBox.SelectedIndex = 0;
     }
 
     private void SyncTargetFormatUi()
@@ -303,6 +331,8 @@ public sealed partial class CopyDiscPage : Page
 
         if (DvdTitleComboBox is not null)
             DvdTitleComboBox.Visibility = IsNavigatedMpgMode ? Visibility.Visible : Visibility.Collapsed;
+        if (DvdChapterComboBox is not null)
+            DvdChapterComboBox.Visibility = IsNavigatedMpgMode ? Visibility.Visible : Visibility.Collapsed;
 
         if (_sourceIsUnfinalizedDvd)
         {
@@ -364,6 +394,12 @@ public sealed partial class CopyDiscPage : Page
     private void DvdGrabModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         SyncTargetFormatUi();
+    }
+
+    private void DvdTitleComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_populatingDvdTitles)
+            PopulateDvdChaptersForSelectedTitle();
     }
 
     private void TargetModeRadio_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -553,6 +589,9 @@ public sealed partial class CopyDiscPage : Page
         {
             int readSpeed = (ReadSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
             int selectedTitle = (DvdTitleComboBox.SelectedItem as DvdTitleChoice)?.TitleNumber ?? 0;
+            var selectedChapter = DvdChapterComboBox.SelectedItem as DvdChapterChoice;
+            DvdChapterMode chapterMode = navigatedMpg ? (selectedChapter?.Mode ?? DvdChapterMode.AllChapters) : DvdChapterMode.AllChapters;
+            int targetChapter = navigatedMpg ? (selectedChapter?.ChapterNumber ?? 0) : 0;
 
             AppendLog($"Source: {sourceDrive.DisplayName}");
             AppendLog(toHardDisc
@@ -566,10 +605,11 @@ public sealed partial class CopyDiscPage : Page
 
             if (toHardDisc)
             {
+                string chapterLabel = navigatedMpg && selectedChapter is not null ? $", {selectedChapter.DisplayName}" : string.Empty;
                 string modeDesc = unfinalizedMpg
                     ? $"unfinalized raw MPEG-2 recovery (sector {_unfinalizedScan?.FirstMpegSector ?? 0:N0})"
                     : navigatedMpg
-                        ? $"libdvdnav title stream ({(selectedTitle > 0 ? $"Title {selectedTitle}" : "Auto longest title")})"
+                        ? $"libdvdnav title stream ({(selectedTitle > 0 ? $"Title {selectedTitle}" : "Auto longest title")}{chapterLabel})"
                         : "linear 1:1 sector image (.iso)";
                 AppendLog($"Grabbing disc ({modeDesc}) from {sourceDrive.DisplayName} to '{targetPath}'...");
 
@@ -589,13 +629,17 @@ public sealed partial class CopyDiscPage : Page
                             ? DiscReadMode.Navigated
                             : DiscReadMode.Linear,
                     TargetTitle = selectedTitle,
+                    TargetChapter = targetChapter,
+                    ChapterMode = chapterMode,
                     EnableMenuVmTitleProbe = s.DvdMenuProbeTitleDetection,
                     AllowUnfinalizedRecovery = unfinalizedMpg,
                     ForceUnfinalizedRecovery = unfinalizedMpg
                 };
 
-                var grabResult = await _grabber.GrabDiscAsync(grabOpts, progress, _cts.Token);
-                long imgSize = File.Exists(targetPath) ? new FileInfo(targetPath).Length : grabResult.BytesWritten;
+                var (grabResult, outputFiles) = await _grabber.GrabDiscChaptersAsync(grabOpts, progress, _cts.Token);
+                long imgSize = outputFiles.Where(File.Exists).Sum(f => new FileInfo(f).Length);
+                if (imgSize <= 0) imgSize = grabResult.BytesWritten;
+                string primaryOut = outputFiles.FirstOrDefault() ?? targetPath;
 
                 if (grabResult.BadSectorCount > 0)
                 {
@@ -605,19 +649,30 @@ public sealed partial class CopyDiscPage : Page
                         $"{grabResult.BadRanges.Count} LBA range(s): {grabResult.FormatRangesSummary(12)}");
                 }
 
-                AppendLog(imgSize > 0
-                    ? $"Saved '{Path.GetFileName(targetPath)}' ({FormatHelper.FormatBytes(imgSize)}) in {FormatHelper.FormatDuration(sw.Elapsed)}."
-                    : $"Grab completed in {FormatHelper.FormatDuration(sw.Elapsed)}.");
+                if (outputFiles.Count > 1)
+                {
+                    AppendLog($"Saved {outputFiles.Count} chapter MPEG-2 files ({FormatHelper.FormatBytes(imgSize)}) in {FormatHelper.FormatDuration(sw.Elapsed)}.");
+                }
+                else
+                {
+                    AppendLog(imgSize > 0
+                        ? $"Saved '{Path.GetFileName(primaryOut)}' ({FormatHelper.FormatBytes(imgSize)}) in {FormatHelper.FormatDuration(sw.Elapsed)}."
+                        : $"Grab completed in {FormatHelper.FormatDuration(sw.Elapsed)}.");
+                }
 
                 bool canConvertToMp4 =
                     (sourceWasVideoCapable || grabResult.WasUnfinalizedRecovery || grabResult.ModeUsed == DiscReadMode.Navigated) &&
-                    File.Exists(targetPath);
+                    File.Exists(primaryOut);
 
                 if (canConvertToMp4)
                 {
-                    _lastGrabbedVideoFile = targetPath;
+                    _lastGrabbedVideoFile = primaryOut;
                     ConvertToMp4Button.Visibility = Visibility.Visible;
                 }
+
+                string savedSummary = outputFiles.Count > 1
+                    ? $"{outputFiles.Count} chapter files"
+                    : $"'{Path.GetFileName(primaryOut)}'";
 
                 if (grabResult.BadSectorCount > 0)
                 {
@@ -626,16 +681,16 @@ public sealed partial class CopyDiscPage : Page
                     ShowStatus(
                         InfoBarSeverity.Warning,
                         "Grab Completed with Read Errors",
-                        $"Saved '{Path.GetFileName(targetPath)}' with {grabResult.BadSectorCount} unreadable sector(s) {actionVerb}. Check the Event Log for affected LBA ranges.");
-                    op.Complete($"Saved '{Path.GetFileName(targetPath)}' ({grabResult.BadSectorCount} sector(s) {shortVerb}).");
+                        $"Saved {savedSummary} with {grabResult.BadSectorCount} unreadable sector(s) {actionVerb}. Check the Event Log for affected LBA ranges.");
+                    op.Complete($"Saved {savedSummary} ({grabResult.BadSectorCount} sector(s) {shortVerb}).");
                 }
                 else
                 {
                     ShowStatus(
                         InfoBarSeverity.Success,
                         wantsMpg ? "Video Stream Extracted" : "Grab Completed",
-                        $"Saved '{Path.GetFileName(targetPath)}'.");
-                    op.Complete($"Saved '{Path.GetFileName(targetPath)}'.");
+                        $"Saved {savedSummary}.");
+                    op.Complete($"Saved {savedSummary}.");
                 }
             }
             else
@@ -784,6 +839,7 @@ public sealed partial class CopyDiscPage : Page
         BrowseTargetImageButton.IsEnabled = !busy;
         DvdGrabModeComboBox.IsEnabled = !busy;
         DvdTitleComboBox.IsEnabled = !busy;
+        DvdChapterComboBox.IsEnabled = !busy;
 
         IgnoreBadBlocksCheckBox.IsEnabled = !busy;
         DisableHwEcCheckBox.IsEnabled = !busy;
@@ -827,6 +883,7 @@ public sealed partial class CopyDiscPage : Page
         int readSpeed = (ReadSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
         int writeSpeed = (WriteSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
         int selectedTitle = (DvdTitleComboBox.SelectedItem as DvdTitleChoice)?.TitleNumber ?? 0;
+        var selectedChapter = DvdChapterComboBox.SelectedItem as DvdChapterChoice;
         int copies = Math.Clamp((int)CopiesBox.Value, 1, 99);
         bool copyMainTitleMpg = IsNavigatedMpgMode;
 
@@ -889,6 +946,8 @@ public sealed partial class CopyDiscPage : Page
                         DecryptCss = true,
                         CopyMainTitleMpg = copyMainTitleMpg,
                         DvdTitleNumber = selectedTitle,
+                        DvdChapterMode = copyMainTitleMpg ? (selectedChapter?.Mode ?? DvdChapterMode.AllChapters) : DvdChapterMode.AllChapters,
+                        DvdChapterNumber = copyMainTitleMpg ? (selectedChapter?.ChapterNumber ?? 0) : 0,
                         AllowUnfinalizedRecovery = _sourceIsUnfinalizedDvd || copyMainTitleMpg,
                         PullOutputToCoordinator = picked.PullOutputToCoordinator,
                         EjectAfterCopy = EjectCheckBox.IsChecked == true

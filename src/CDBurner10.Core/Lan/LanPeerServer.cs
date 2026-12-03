@@ -627,11 +627,21 @@ public sealed class LanPeerServer : IDisposable
                 }
             }, CancellationToken.None);
 
-            string? completedOutputPath = null;
+            var completedOutputPaths = new List<string>();
+            var completedOutputSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var progress = new SynchronousProgress<LanExecutionUpdate>(update =>
             {
-                if (!string.IsNullOrWhiteSpace(update.OutputFilePath))
-                    completedOutputPath = update.OutputFilePath;
+                if (!string.IsNullOrWhiteSpace(update.OutputFilePath) && completedOutputSet.Add(update.OutputFilePath))
+                    completedOutputPaths.Add(update.OutputFilePath);
+
+                if (update.OutputFilePaths is { Count: > 0 })
+                {
+                    foreach (string p in update.OutputFilePaths)
+                    {
+                        if (!string.IsNullOrWhiteSpace(p) && completedOutputSet.Add(p))
+                            completedOutputPaths.Add(p);
+                    }
+                }
 
                 string driveLabel = string.IsNullOrWhiteSpace(update.DriveDisplayName) ? resolvedDriveName : update.DriveDisplayName;
                 RaiseIncoming(request, remotePeerId, remotePeerName, opTitle, update.State, update.Percent, update.Message);
@@ -652,17 +662,19 @@ public sealed class LanPeerServer : IDisposable
             {
                 await _executor.ExecuteAsync(request, stagedPath, progress, opCts.Token).ConfigureAwait(false);
 
-                if (request.PullOutputToCoordinator &&
-                    !string.IsNullOrWhiteSpace(completedOutputPath) &&
-                    File.Exists(completedOutputPath))
+                if (request.PullOutputToCoordinator)
                 {
-                    await StreamOutputToCoordinatorAsync(
-                        ssl,
-                        writeLock,
-                        request.OperationId,
-                        completedOutputPath,
-                        resolvedDriveName,
-                        opCts.Token).ConfigureAwait(false);
+                    foreach (string outFile in completedOutputPaths)
+                    {
+                        if (!File.Exists(outFile)) continue;
+                        await StreamOutputToCoordinatorAsync(
+                            ssl,
+                            writeLock,
+                            request.OperationId,
+                            outFile,
+                            resolvedDriveName,
+                            opCts.Token).ConfigureAwait(false);
+                    }
                 }
 
                 await SendFrameSerializedAsync(

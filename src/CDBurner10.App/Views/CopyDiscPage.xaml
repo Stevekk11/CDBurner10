@@ -122,7 +122,8 @@
                             <Grid ColumnSpacing="14">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="2*" />
-                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="1.2*" />
+                                    <ColumnDefinition Width="1.2*" />
                                 </Grid.ColumnDefinitions>
                                 <ComboBox
                                     x:Name="DvdGrabModeComboBox"
@@ -139,6 +140,14 @@
                                     Grid.Column="1"
                                     HorizontalAlignment="Stretch"
                                     Header="DVD Title"
+                                    DisplayMemberPath="DisplayName"
+                                    SelectionChanged="DvdTitleComboBox_SelectionChanged"
+                                    Visibility="Collapsed" />
+                                <ComboBox
+                                    x:Name="DvdChapterComboBox"
+                                    Grid.Column="2"
+                                    HorizontalAlignment="Stretch"
+                                    Header="Chapters"
                                     DisplayMemberPath="DisplayName"
                                     Visibility="Collapsed" />
                             </Grid>

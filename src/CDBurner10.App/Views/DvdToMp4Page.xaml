@@ -187,27 +187,13 @@
 
                     <Grid ColumnSpacing="14">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="150" />
-                            <ColumnDefinition Width="180" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="190" />
                         </Grid.ColumnDefinitions>
-                        <CheckBox
-                            x:Name="StereoDownmixCheckBox"
-                            Grid.Column="0"
-                            Content="Stereo downmix"
-                            VerticalAlignment="Bottom"
-                            IsChecked="True" />
-                        <CheckBox
-                            x:Name="DeinterlaceCheckBox"
-                            Grid.Column="1"
-                            Content="Deinterlace interlaced video"
-                            VerticalAlignment="Bottom"
-                            IsChecked="True" />
                         <NumberBox
                             x:Name="TitleNumberBox"
-                            Grid.Column="2"
+                            Grid.Column="0"
                             Header="Title (0 = auto)"
                             Value="0"
                             Minimum="0"
@@ -215,8 +201,15 @@
                             SpinButtonPlacementMode="Compact"
                             ValueChanged="TitleNumberBox_ValueChanged" />
                         <ComboBox
+                            x:Name="ChaptersComboBox"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            Header="Chapters"
+                            PlaceholderText="All chapters"
+                            DisplayMemberPath="DisplayName" />
+                        <ComboBox
                             x:Name="AspectRatioComboBox"
-                            Grid.Column="3"
+                            Grid.Column="2"
                             HorizontalAlignment="Stretch"
                             Header="Aspect ratio"
                             SelectedIndex="0">
@@ -224,12 +217,31 @@
                             <ComboBoxItem Content="16:9 (Widescreen)" Tag="16:9" />
                             <ComboBoxItem Content="4:3 (Standard)" Tag="4:3" />
                         </ComboBox>
+                    </Grid>
+
+                    <Grid ColumnSpacing="18">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <CheckBox
+                            x:Name="StereoDownmixCheckBox"
+                            Grid.Column="0"
+                            Content="Stereo downmix"
+                            VerticalAlignment="Center"
+                            IsChecked="True" />
+                        <CheckBox
+                            x:Name="DeinterlaceCheckBox"
+                            Grid.Column="1"
+                            Content="Deinterlace interlaced video"
+                            VerticalAlignment="Center"
+                            IsChecked="True" />
                         <TextBlock
                             x:Name="FfmpegStatusText"
-                            Grid.Column="4"
+                            Grid.Column="2"
                             HorizontalAlignment="Right"
-                            VerticalAlignment="Bottom"
-                            Margin="0,0,0,6"
+                            VerticalAlignment="Center"
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Text="Checking ffmpeg..." />

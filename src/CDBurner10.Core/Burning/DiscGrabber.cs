@@ -61,6 +61,16 @@ public sealed class GrabOptions
     public int TargetTitle { get; init; } = 0;
 
     /// <summary>
+    /// 1-based DVD chapter (PTT) number for Navigated mode (0 = use <see cref="ChapterMode"/>).
+    /// </summary>
+    public int TargetChapter { get; init; } = 0;
+
+    /// <summary>
+    /// Chapter extraction mode when <see cref="TargetChapter"/> is 0 in Navigated mode.
+    /// </summary>
+    public DvdChapterMode ChapterMode { get; init; } = DvdChapterMode.AllChapters;
+
+    /// <summary>
     /// Opt-in PathPlayer-style DVD menu VM probe when TargetTitle == 0. Disabled by default.
     /// </summary>
     public bool EnableMenuVmTitleProbe { get; init; } = false;
@@ -128,6 +138,129 @@ public sealed class DiscGrabber
         }, ct);
     }
 
+    /// <summary>
+    /// Grabs a disc, supporting per-chapter split files when Navigated mode is selected with
+    /// <see cref="DvdChapterMode.EachChapterSeparately"/>. Returns the aggregate result and all output file paths.
+    /// </summary>
+    public async Task<(DiscGrabResult Summary, IReadOnlyList<string> OutputFiles)> GrabDiscChaptersAsync(
+        GrabOptions options,
+        IProgress<BurnProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        var readMode = ResolveReadMode(options);
+        if (options.ForceUnfinalizedRecovery ||
+            readMode != DiscReadMode.Navigated ||
+            options.TargetChapter > 0 ||
+            options.ChapterMode != DvdChapterMode.EachChapterSeparately)
+        {
+            var single = await GrabDiscAsync(options, progress, ct).ConfigureAwait(false);
+            return (single, [options.TargetPath]);
+        }
+
+        if (string.IsNullOrWhiteSpace(options.Drive.Letter))
+            throw new InvalidOperationException("The selected drive does not report a drive letter for libdvdnav.");
+
+        var chapters = await Task.Run(() =>
+        {
+            var titles = DvdNavigationWalker.EnumerateTitles(options.Drive.Letter);
+            if (titles.Count == 0)
+                return [];
+
+            DvdTitleInfo selected;
+            if (options.TargetTitle > 0)
+            {
+                selected = titles.FirstOrDefault(t => t.TitleNumber == options.TargetTitle)
+                    ?? throw new InvalidOperationException(
+                        $"DVD title {options.TargetTitle} does not exist (disc has {titles.Count} title(s)).");
+            }
+            else
+            {
+                int? vmTitle = options.EnableMenuVmTitleProbe
+                    ? DvdNavigationWalker.ProbeMainTitleViaMenuVm(options.Drive.Letter, titles, ct: ct)
+                    : null;
+                selected = vmTitle.HasValue
+                    ? titles.FirstOrDefault(t => t.TitleNumber == vmTitle.Value) ?? DvdNavigationWalker.SelectMainTitle(titles)
+                    : DvdNavigationWalker.SelectMainTitle(titles);
+            }
+
+            return DvdNavigationWalker.GetPlayableChapters(selected);
+        }, ct).ConfigureAwait(false);
+
+        if (chapters.Count <= 1)
+        {
+            var single = await GrabDiscAsync(options, progress, ct).ConfigureAwait(false);
+            return (single, [options.TargetPath]);
+        }
+
+        var outputFiles = new List<string>(chapters.Count);
+        var allRanges = new List<LbaRange>();
+        long totalBytes = 0;
+        int totalBad = 0;
+        int extractedTitle = options.TargetTitle;
+        int maxChapterNum = chapters.Max(c => c.ChapterNumber);
+        var totalWatch = System.Diagnostics.Stopwatch.StartNew();
+
+        for (int i = 0; i < chapters.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            int chNum = chapters[i].ChapterNumber;
+            string chPath = DvdNavigationWalker.BuildChapterOutputPath(options.TargetPath, chNum, maxChapterNum);
+
+            int idx = i;
+            var chProgress = new Progress<BurnProgress>(p =>
+            {
+                double frac = (idx + Math.Clamp(p.Percent, 0, 100) / 100.0) / chapters.Count;
+                int overallPct = idx == chapters.Count - 1 && p.Phase == BurnPhase.Completed
+                    ? 100
+                    : Math.Clamp((int)Math.Round(frac * 100.0), 0, 99);
+                TimeSpan rem = frac >= 0.01 && totalWatch.Elapsed.TotalSeconds > 0.5
+                    ? TimeSpan.FromSeconds(totalWatch.Elapsed.TotalSeconds * (1.0 - frac) / frac)
+                    : p.TimeRemaining;
+                string msg = $"Extracting chapter {idx + 1}/{chapters.Count} (Ch {chNum})... {p.Percent}%";
+                progress?.Report(new BurnProgress(
+                    idx == chapters.Count - 1 && p.Phase == BurnPhase.Completed ? BurnPhase.Completed : BurnPhase.Grabbing,
+                    overallPct,
+                    TimeRemaining: rem,
+                    Message: msg,
+                    ReadErrors: totalBad + p.ReadErrors));
+            });
+
+            var chOpts = new GrabOptions
+            {
+                Drive = options.Drive,
+                TargetPath = chPath,
+                ReadSpeedKBps = options.ReadSpeedKBps,
+                IgnoreBadBlocks = options.IgnoreBadBlocks,
+                DisableHardwareErrorCorrection = options.DisableHardwareErrorCorrection,
+                NumberOfReadRetries = options.NumberOfReadRetries,
+                DecryptCss = options.DecryptCss,
+                ReadMode = DiscReadMode.Navigated,
+                TargetTitle = options.TargetTitle,
+                TargetChapter = chNum,
+                ChapterMode = DvdChapterMode.AllChapters,
+                EnableMenuVmTitleProbe = options.EnableMenuVmTitleProbe,
+                AllowUnfinalizedRecovery = false,
+                ForceUnfinalizedRecovery = false
+            };
+
+            var chResult = await GrabDiscAsync(chOpts, chProgress, ct).ConfigureAwait(false);
+            extractedTitle = chResult.ExtractedTitle > 0 ? chResult.ExtractedTitle : extractedTitle;
+            totalBytes += chResult.BytesWritten;
+            totalBad += chResult.BadSectorCount;
+            if (chResult.BadRanges is { Count: > 0 })
+                allRanges.AddRange(chResult.BadRanges);
+            outputFiles.Add(chPath);
+        }
+
+        return (new DiscGrabResult(
+            DiscReadMode.Navigated,
+            totalBytes,
+            totalBad,
+            allRanges,
+            WasUnfinalizedRecovery: false,
+            ExtractedTitle: extractedTitle), outputFiles);
+    }
+
     public Task<DiscGrabResult> GrabDiscAsync(
         GrabOptions options,
         IProgress<BurnProgress>? progress = null,
@@ -165,6 +298,7 @@ public sealed class DiscGrabber
                             NumberOfReadRetries = Math.Max(0, options.NumberOfReadRetries),
                             DisableHardwareErrorCorrection = options.DisableHardwareErrorCorrection,
                             EnableAdaptiveSkip = true,
+                            TargetChapter = Math.Max(0, options.TargetChapter),
                             EnableMenuVmTitleProbe = options.EnableMenuVmTitleProbe
                         };
 

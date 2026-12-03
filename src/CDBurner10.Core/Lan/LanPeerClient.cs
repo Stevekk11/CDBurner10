@@ -179,6 +179,7 @@ public sealed class LanPeerClient
         FileStream? pullStream = null;
         string? pullTempPath = null;
         string? pulledFinalName = null;
+        int pulledFileCount = 0;
         IncrementalHash? pullHasher = null;
         long pullBytesReceived = 0;
 
@@ -249,6 +250,7 @@ public sealed class LanPeerClient
                             File.Move(pullTempPath, finalPath, overwrite: true);
                             pullTempPath = null;
                             pulledFinalName = Path.GetFileName(finalPath);
+                            pulledFileCount++;
                         }
                         break;
 
@@ -269,9 +271,11 @@ public sealed class LanPeerClient
                         var fin = LanProtocol.DeserializeJson<LanOperationFinishedPayload>(frame.Value.Payload);
                         if (fin.FinalState == LanPeerOpState.Completed)
                         {
-                            string doneMsg = !string.IsNullOrWhiteSpace(pulledFinalName)
-                                ? $"Saved '{pulledFinalName}' ({FileSizeFormatter.Format(pullBytesReceived)}) to this PC."
-                                : (string.IsNullOrWhiteSpace(fin.Message) ? "Completed successfully." : fin.Message);
+                            string doneMsg = pulledFileCount > 1
+                                ? $"Saved {pulledFileCount} file(s) ({FileSizeFormatter.Format(pullBytesReceived)}) to this PC."
+                                : !string.IsNullOrWhiteSpace(pulledFinalName)
+                                    ? $"Saved '{pulledFinalName}' ({FileSizeFormatter.Format(pullBytesReceived)}) to this PC."
+                                    : (string.IsNullOrWhiteSpace(fin.Message) ? "Completed successfully." : fin.Message);
                             Report(LanPeerOpState.Completed, 100, doneMsg);
                             return auth;
                         }

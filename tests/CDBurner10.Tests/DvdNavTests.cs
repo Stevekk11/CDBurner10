@@ -380,4 +380,100 @@ public sealed class DvdNavTests
         Assert.Equal(25, sane!.Value.Percent);
         Assert.Equal(TimeSpan.FromSeconds(30), sane.Value.Remaining);
     }
+
+    [Fact]
+    public void ParseTitlesFromIfoBuffers_SumsMultiPgcTitleDurationsAndExtractsChapters()
+    {
+        static void WriteBe16(byte[] buf, int off, ushort val)
+        {
+            buf[off] = (byte)(val >> 8);
+            buf[off + 1] = (byte)(val & 0xFF);
+        }
+        static void WriteBe32(byte[] buf, int off, uint val)
+        {
+            buf[off] = (byte)(val >> 24);
+            buf[off + 1] = (byte)((val >> 16) & 0xFF);
+            buf[off + 2] = (byte)((val >> 8) & 0xFF);
+            buf[off + 3] = (byte)(val & 0xFF);
+        }
+        static byte ToBcd(int v) => (byte)(((v / 10) << 4) | (v % 10));
+
+        // Synthetic VMG IFO: 1 title with 3 chapters in VTS_01 TTN 1
+        var vmg = new byte[4096];
+        WriteBe32(vmg, 0xC4, 1); // TT_SRPT at sector 1 (2048)
+        WriteBe16(vmg, 2048, 1); // nrTitles = 1
+        vmg[2048 + 8 + 1] = 1;   // angles = 1
+        WriteBe16(vmg, 2048 + 8 + 2, 3); // parts = 3
+        vmg[2048 + 8 + 6] = 1;   // vts = 1
+        vmg[2048 + 8 + 7] = 1;   // ttn = 1
+
+        // Synthetic VTS_01_0.IFO: 3 separate PGCs (7:00, 7:00, and 0:00 marker)
+        var vts = new byte[8192];
+        WriteBe32(vts, 0xC8, 1); // VTS_PTT_SRPT at sector 1 (2048)
+        WriteBe32(vts, 0xCC, 2); // VTS_PGCIT at sector 2 (4096)
+
+        WriteBe16(vts, 2048, 1);       // nrPttSrpts = 1
+        WriteBe32(vts, 2048 + 4, 23);  // end byte
+        WriteBe32(vts, 2048 + 8, 12);  // relPtt[0] = 12
+        WriteBe16(vts, 2048 + 12, 1); WriteBe16(vts, 2048 + 14, 1);
+        WriteBe16(vts, 2048 + 16, 2); WriteBe16(vts, 2048 + 18, 1);
+        WriteBe16(vts, 2048 + 20, 3); WriteBe16(vts, 2048 + 22, 1);
+
+        const int pgcit = 4096;
+        WriteBe16(vts, pgcit, 3); // nrPgcs = 3
+        for (int p = 0; p < 3; p++)
+        {
+            uint relPgc = (uint)(64 + p * 300);
+            WriteBe32(vts, pgcit + 8 + p * 8 + 4, relPgc);
+            int pgc = pgcit + (int)relPgc;
+            vts[pgc + 2] = 1; // nrProgs
+            vts[pgc + 3] = 1; // nrCells
+            vts[pgc + 4] = ToBcd(0);
+            vts[pgc + 5] = ToBcd(p < 2 ? 7 : 0);
+            vts[pgc + 6] = ToBcd(0);
+            vts[pgc + 7] = p < 2 ? (byte)0x80 : (byte)0x84; // 0.16s marker on PGC 3
+            WriteBe16(vts, pgc + 0xE6, 0xEC); // progMapRel
+            vts[pgc + 0xEC] = 1;
+            WriteBe16(vts, pgc + 0xE8, 0xF0); // cellTblRel
+            int ce = pgc + 0xF0;
+            vts[ce + 4] = vts[pgc + 4];
+            vts[ce + 5] = vts[pgc + 5];
+            vts[ce + 6] = vts[pgc + 6];
+            vts[ce + 7] = vts[pgc + 7];
+            uint secStart = (uint)(p * 10000);
+            uint secLen = p < 2 ? 9999u : 10u; // 10000 sectors vs 11 sectors
+            WriteBe32(vts, ce + 8, secStart);
+            WriteBe32(vts, ce + 20, secStart + secLen);
+        }
+
+        var parsed = DvdNavigationWalker.ParseTitlesFromIfoBuffers(vmg, new Dictionary<int, byte[]> { [1] = vts });
+        var title = Assert.Single(parsed);
+
+        Assert.True(title.IsMultiPgc);
+        Assert.Equal(3, title.Parts);
+        Assert.Equal(20011, title.Sectors);
+        Assert.InRange(title.Duration.TotalMinutes, 13.9, 14.1);
+        Assert.NotNull(title.Chapters);
+        Assert.Equal(3, title.Chapters!.Count);
+
+        var playable = DvdNavigationWalker.GetPlayableChapters(title);
+        Assert.Equal(2, playable.Count);
+        Assert.Equal([1, 2], playable.Select(c => c.ChapterNumber).ToArray());
+
+        var choices = DvdNavigationWalker.BuildChapterChoices(title.Chapters);
+        Assert.Equal(4, choices.Count);
+        Assert.Equal(DvdChapterMode.AllChapters, choices[0].Mode);
+        Assert.Equal(0, choices[0].ChapterNumber);
+        Assert.Equal(DvdChapterMode.EachChapterSeparately, choices[1].Mode);
+        Assert.Equal(0, choices[1].ChapterNumber);
+        Assert.Equal(1, choices[2].ChapterNumber);
+        Assert.Equal(2, choices[3].ChapterNumber);
+    }
+
+    [Fact]
+    public void BuildChapterOutputPath_PadsChapterNumbersUniformly()
+    {
+        string path = DvdNavigationWalker.BuildChapterOutputPath(@"C:\Videos\Pat a Mat 6.mp4", 3, 12);
+        Assert.Equal(@"C:\Videos\Pat a Mat 6 - Chapter 03.mp4", path);
+    }
 }
