@@ -190,6 +190,7 @@ public sealed record LanOperationRequest
     public DvdMp4AspectRatio DvdAspectRatio { get; init; } = DvdMp4AspectRatio.Auto;
     public bool DvdDeinterlace { get; init; } = true;
     public bool DvdStereoDownmix { get; init; } = true;
+    public bool DvdUseReadBufferPipe { get; init; }
     public bool DvdIncludeFirstSubtitle { get; init; }
     public DvdSubtitleOutputMode DvdSubtitleOutputMode { get; init; } = DvdSubtitleOutputMode.BurnIn;
     public string? DvdPreferredAudioLanguage { get; init; }
@@ -282,6 +283,7 @@ public sealed record LanBatchOperationSpec
     public DvdMp4AspectRatio DvdAspectRatio { get; init; } = DvdMp4AspectRatio.Auto;
     public bool DvdDeinterlace { get; init; } = true;
     public bool DvdStereoDownmix { get; init; } = true;
+    public bool DvdUseReadBufferPipe { get; init; }
     public bool DvdIncludeFirstSubtitle { get; init; }
     public DvdSubtitleOutputMode DvdSubtitleOutputMode { get; init; } = DvdSubtitleOutputMode.BurnIn;
     public string? DvdPreferredAudioLanguage { get; init; }

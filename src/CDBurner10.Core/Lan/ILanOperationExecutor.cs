@@ -538,7 +538,8 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
             AspectRatio = request.DvdAspectRatio,
             Deinterlace = request.DvdDeinterlace,
             StereoDownmix = request.DvdStereoDownmix,
-            ReadSpeedKBps = Math.Max(0, request.ReadSpeedKBps)
+            ReadSpeedKBps = Math.Max(0, request.ReadSpeedKBps),
+            UseReadBufferPipe = request.DvdUseReadBufferPipe
         };
 
         var convProgress = new Progress<DvdMp4Progress>(p =>

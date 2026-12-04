@@ -171,6 +171,7 @@ public sealed partial class DvdToMp4Page : Page
         bool optical = IsOpticalMode;
         OpticalSourcePanel.Visibility = optical ? Visibility.Visible : Visibility.Collapsed;
         FileSourcePanel.Visibility = optical ? Visibility.Collapsed : Visibility.Visible;
+        UseReadBufferPipeCheckBox.Visibility = optical ? Visibility.Visible : Visibility.Collapsed;
 
         if (optical)
         {
@@ -821,7 +822,8 @@ public sealed partial class DvdToMp4Page : Page
             Deinterlace = DeinterlaceCheckBox.IsChecked == true,
             Encoder = encoderPref,
             AspectRatio = aspectRatio,
-            ReadSpeedKBps = readSpeed
+            ReadSpeedKBps = readSpeed,
+            UseReadBufferPipe = IsOpticalMode && UseReadBufferPipeCheckBox.IsChecked == true
         };
 
         string resolvedEncoder = await Task.Run(() => DvdVideoConverter.ResolveVideoEncoder(encoderPref));
@@ -853,7 +855,7 @@ public sealed partial class DvdToMp4Page : Page
         AppendLog($"Output: {destination} • Chapters: {selectedChapter?.DisplayName ?? "All chapters"}");
         AppendLog($"Encoder: {resolvedEncoder}, CRF {crf} ({preset}), Audio: {selectedAudio?.DisplayName ?? "None"}, Subtitles: {selectedSubtitle?.DisplayName ?? "None"}, Deinterlace: {options.Deinterlace}");
         if (IsOpticalMode)
-            AppendLog($"Read speed: {(readSpeed > 0 ? readSpeed + " KB/s" : "Maximum")}");
+            AppendLog($"Read speed: {(readSpeed > 0 ? readSpeed + " KB/s" : "Maximum")} • 32 MB Drive Read Buffer pipe: {(options.UseReadBufferPipe ? "On" : "Off")}");
         if (IsOpticalMode && _sourceCssProtected)
             AppendLog("CSS copy protection detected. Decrypting the disc with libdvdcss...");
         if (info.IsUnfinalizedRaw)
@@ -1008,6 +1010,7 @@ public sealed partial class DvdToMp4Page : Page
         EncoderComboBox.IsEnabled = !busy;
         StereoDownmixCheckBox.IsEnabled = !busy;
         DeinterlaceCheckBox.IsEnabled = !busy;
+        UseReadBufferPipeCheckBox.IsEnabled = !busy;
         AspectRatioComboBox.IsEnabled = !busy;
         TitleNumberBox.IsEnabled = !busy && _info is not { IsUnfinalizedRaw: true } and not { IsPreWalkedStream: true };
         ChaptersComboBox.IsEnabled = !busy && _info is not { IsUnfinalizedRaw: true } and not { IsPreWalkedStream: true };
@@ -1019,6 +1022,7 @@ public sealed partial class DvdToMp4Page : Page
         try
         {
             var settings = AppServices.Current.Settings.Current;
+            UseReadBufferPipeCheckBox.IsChecked = settings.DvdUseReadBufferPipe;
             TessdataPathBox.Text = settings.TessdataPath;
             RefreshOcrLanguageChoices(settings.SubtitleOcrLanguage);
             UpdateSubtitleOcrPanelVisibility();
@@ -1027,6 +1031,13 @@ public sealed partial class DvdToMp4Page : Page
         {
             _updatingOcrUi = false;
         }
+    }
+
+    private void UseReadBufferPipeCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_updatingOcrUi || !_initialized) return;
+        AppServices.Current.Settings.Current.DvdUseReadBufferPipe = UseReadBufferPipeCheckBox.IsChecked == true;
+        AppServices.Current.Settings.Save();
     }
 
     private void RefreshOcrLanguageChoices(string? preferredCode = null)
@@ -1285,6 +1296,7 @@ public sealed partial class DvdToMp4Page : Page
                 DvdAspectRatio = aspectRatio,
                 DvdDeinterlace = DeinterlaceCheckBox.IsChecked == true,
                 DvdStereoDownmix = StereoDownmixCheckBox.IsChecked == true,
+                DvdUseReadBufferPipe = UseReadBufferPipeCheckBox.IsChecked == true,
                 DvdIncludeFirstSubtitle = subtitleChoice?.Ordinal is not null,
                 DvdSubtitleOutputMode = subtitleOutputMode,
                 DvdPreferredAudioLanguage = selectedAudio?.Language,

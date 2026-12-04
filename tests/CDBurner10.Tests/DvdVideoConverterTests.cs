@@ -285,7 +285,8 @@ public sealed class DvdVideoConverterTests
             OperationType = CDBurner10.Core.Lan.LanOperationType.DvdToMp4,
             DvdTitleNumber = 1,
             DvdChapterMode = CDBurner10.Core.Burning.DvdChapterMode.EachChapterSeparately,
-            DvdChapterNumber = 4
+            DvdChapterNumber = 4,
+            DvdUseReadBufferPipe = true
         };
 
         string json = System.Text.Json.JsonSerializer.Serialize(req, CDBurner10.Core.Lan.LanProtocol.JsonOptions);
@@ -296,6 +297,8 @@ public sealed class DvdVideoConverterTests
         Assert.NotNull(restored);
         Assert.Equal(CDBurner10.Core.Burning.DvdChapterMode.EachChapterSeparately, restored!.DvdChapterMode);
         Assert.Equal(4, restored.DvdChapterNumber);
+        Assert.True(restored.DvdUseReadBufferPipe);
+        Assert.False(new DvdMp4Options().UseReadBufferPipe);
     }
 
     [Fact]

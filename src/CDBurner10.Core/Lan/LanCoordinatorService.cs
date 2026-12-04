@@ -771,6 +771,7 @@ public sealed class LanCoordinatorService : IDisposable
             DvdAspectRatio = spec.DvdAspectRatio,
             DvdDeinterlace = spec.DvdDeinterlace,
             DvdStereoDownmix = spec.DvdStereoDownmix,
+            DvdUseReadBufferPipe = spec.DvdUseReadBufferPipe,
             DvdIncludeFirstSubtitle = spec.DvdIncludeFirstSubtitle,
             DvdSubtitleOutputMode = spec.DvdSubtitleOutputMode,
             DvdPreferredAudioLanguage = spec.DvdPreferredAudioLanguage,

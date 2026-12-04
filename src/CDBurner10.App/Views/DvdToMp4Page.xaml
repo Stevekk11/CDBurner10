@@ -247,6 +247,13 @@
                             Text="Checking ffmpeg..." />
                     </Grid>
 
+                    <CheckBox
+                        x:Name="UseReadBufferPipeCheckBox"
+                        Content="Stream optical DVD via 32 MB Drive Read Buffer pipe (smooths spin-downs; not recommended for seamless-branching Disney/Pixar discs)"
+                        IsChecked="False"
+                        Checked="UseReadBufferPipeCheckBox_Changed"
+                        Unchecked="UseReadBufferPipeCheckBox_Changed" />
+
                     <!-- DVD Subtitle OCR Options (visible when a subtitle track is selected) -->
                     <StackPanel x:Name="SubtitleOcrPanel" Spacing="8" Visibility="Collapsed">
                         <Grid ColumnSpacing="10">

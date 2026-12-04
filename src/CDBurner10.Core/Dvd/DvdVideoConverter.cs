@@ -149,6 +149,13 @@ public sealed record DvdMp4Options
     /// <summary>Optional optical drive read speed cap in KB/s (0 = maximum).</summary>
     public int ReadSpeedKBps { get; init; }
 
+    /// <summary>
+    /// Stream optical single-PGC DVD reads through a 32 MB Drive Read Buffer pipe instead of direct
+    /// ffmpeg -f dvdvideo reads (helps smooth laptop drive spin-down cycles and diagnose bottlenecks;
+    /// keep off on seamless-branching Disney/Pixar discs to avoid cell-cut timestamp pauses).
+    /// </summary>
+    public bool UseReadBufferPipe { get; init; }
+
     /// <summary>Optional limit, mainly useful for previews and tests.</summary>
     public TimeSpan? MaxDuration { get; init; }
 }
@@ -1254,7 +1261,8 @@ public static class DvdVideoConverter
 
         bool needsWalk = !isPipedUnfinalized && !isPreWalked && (isMultiPgcAllChapters || info.UseNavigatedWalker || needsVobSubOcr);
 
-        bool isPipedOpticalWalk = TryExtractDriveLetter(normalizedSource, out _) &&
+        bool isPipedOpticalWalk = options.UseReadBufferPipe &&
+                                  TryExtractDriveLetter(normalizedSource, out _) &&
                                   !isPipedUnfinalized &&
                                   !isPreWalked &&
                                   !needsWalk &&
