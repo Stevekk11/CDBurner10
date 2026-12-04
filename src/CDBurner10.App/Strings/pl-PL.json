@@ -933,7 +933,7 @@
   "Split Failed": "Podział nie powiódł się",
   "Started '{0}' across {1} machine(s).": "Uruchomiono '{0}' na {1} komputerach.",
   "Stream '{0}' over TLS and burn on all selected LAN machines using your current burn settings.": "Przesyła strumieniowo '{0}' przez TLS i nagrywa na wszystkich wybranych komputerach LAN z bieżącymi ustawieniami.",
-  "Stream optical DVD via 32 MB Drive Read Buffer pipe (smooths spin-downs; not recommended for seamless-branching Disney/Pixar discs)": "Strumieniuj optyczne DVD przez bufor odczytu 32 MB (wygładza zatrzymania napędu; niezalecane dla płyt Disney/Pixar z płynnym rozgałęzieniem)",
+  "Stream optical DVD via 32 MB Drive Read Buffer pipe  ": "Strumieniuj optyczne DVD przez bufor odczytu 32 MB (wygładza zatrzymania napędu; niezalecane dla płyt Disney/Pixar z płynnym rozgałęzieniem)",
   "The Windows print dialog could not be opened.": "Nie udało się otworzyć okna dialogowego drukowania systemu Windows.",
   "The disc has been erased successfully.": "Płyta została pomyślnie wymazana.",
   "The print job could not be completed.": "Nie udało się ukończyć zadania drukowania.",

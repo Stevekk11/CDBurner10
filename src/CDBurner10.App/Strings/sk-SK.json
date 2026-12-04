@@ -933,7 +933,7 @@
   "Split Failed": "Rozdelenie zlyhalo",
   "Started '{0}' across {1} machine(s).": "Spustené '{0}' na {1} počítačoch.",
   "Stream '{0}' over TLS and burn on all selected LAN machines using your current burn settings.": "Streamuje '{0}' cez TLS a napáli na všetkých vybraných LAN počítačoch s aktuálnym nastavením napaľovania.",
-  "Stream optical DVD via 32 MB Drive Read Buffer pipe (smooths spin-downs; not recommended for seamless-branching Disney/Pixar discs)": "Streamovať optické DVD cez 32 MB čítací buffer (zmierňuje roztáčanie mechaniky; neodporúča sa pre disky Disney/Pixar s vetvenými scénami)",
+  "Stream optical DVD via 32 MB Drive Read Buffer pipe  ": "Streamovať optické DVD cez 32 MB čítací buffer (zmierňuje roztáčanie mechaniky; neodporúča sa pre disky Disney/Pixar s vetvenými scénami)",
   "The Windows print dialog could not be opened.": "Dialóg tlače Windows sa nepodarilo otvoriť.",
   "The disc has been erased successfully.": "Disk bol úspešne vymazaný.",
   "The print job could not be completed.": "Tlačovú úlohu sa nepodarilo dokončiť.",

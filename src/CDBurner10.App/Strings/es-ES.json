@@ -933,7 +933,7 @@
   "Split Failed": "Error al dividir",
   "Started '{0}' across {1} machine(s).": "Iniciado '{0}' en {1} equipo(s).",
   "Stream '{0}' over TLS and burn on all selected LAN machines using your current burn settings.": "Transmite '{0}' por TLS y lo graba en todos los equipos LAN seleccionados usando su configuración de grabación actual.",
-  "Stream optical DVD via 32 MB Drive Read Buffer pipe (smooths spin-downs; not recommended for seamless-branching Disney/Pixar discs)": "Transmitir DVD óptico mediante búfer de lectura de 32 MB (suaviza paradas del lector; no recomendado para discos Disney/Pixar con ramificación)",
+  "Stream optical DVD via 32 MB Drive Read Buffer pipe  ": "Transmitir DVD óptico mediante búfer de lectura de 32 MB (suaviza paradas del lector; no recomendado para discos Disney/Pixar con ramificación)",
   "The Windows print dialog could not be opened.": "No se pudo abrir el cuadro de diálogo de impresión de Windows.",
   "The disc has been erased successfully.": "El disco se ha borrado correctamente.",
   "The print job could not be completed.": "No se pudo completar el trabajo de impresión.",
