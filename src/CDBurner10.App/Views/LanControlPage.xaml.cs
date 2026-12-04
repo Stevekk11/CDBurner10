@@ -111,8 +111,8 @@ public sealed partial class LanControlPage : Page
         else if (lan.IsServerRunning)
         {
             AgentStatusBadgeText.Text = s.LanAllowRemoteOperations
-                ? Loc.F("Online â€˘ TLS :{0} (Accepting Ops)", lan.ListeningPort)
-                : Loc.F("Online â€˘ TLS :{0} (Controller Only)", lan.ListeningPort);
+                ? Loc.F("Online • TLS :{0} (Accepting Ops)", lan.ListeningPort)
+                : Loc.F("Online • TLS :{0} (Controller Only)", lan.ListeningPort);
         }
         else
         {
@@ -470,7 +470,7 @@ public sealed partial class LanControlPage : Page
             vm.UpdateFromModel(updated);
             ShowStatus(InfoBarSeverity.Success,
                 Loc.T("Peer Verified"),
-                Loc.F("Connected securely to '{0}' â€˘ {1} drive(s) found.", updated.DisplayName, updated.Drives?.Count ?? 0));
+                Loc.F("Connected securely to '{0}' • {1} drive(s) found.", updated.DisplayName, updated.Drives?.Count ?? 0));
         }
         catch (LanCertificateMismatchException ex)
         {
@@ -591,8 +591,8 @@ public sealed partial class LanControlPage : Page
     private void ShowStatus(InfoBarSeverity severity, string title, string message)
     {
         StatusInfoBar.Severity = severity;
-        StatusInfoBar.Title = title;
-        StatusInfoBar.Message = message;
+        StatusInfoBar.Title = Loc.T(title);
+        StatusInfoBar.Message = Loc.T(message);
         StatusInfoBar.IsOpen = true;
     }
 }

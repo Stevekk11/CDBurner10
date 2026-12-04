@@ -297,7 +297,7 @@ public sealed partial class SettingsPage : Page
                 var updateDialog = new ContentDialog
                 {
                     Title = Loc.T("Update Available"),
-                    Content = $"A new version of CDBurner10 is available: v{result.LatestVersion} (installed: v{result.CurrentVersion}).",
+                    Content = Loc.F("A new version of CDBurner10 is available: v{0} (installed: v{1}).", result.LatestVersion, result.CurrentVersion),
                     PrimaryButtonText = Loc.T("Download"),
                     CloseButtonText = Loc.T("Later"),
                     DefaultButton = ContentDialogButton.Primary,
@@ -314,7 +314,7 @@ public sealed partial class SettingsPage : Page
                 var okDialog = new ContentDialog
                 {
                     Title = Loc.T("Up to Date"),
-                    Content = $"You are running the latest version of CDBurner10 (v{result.CurrentVersion}).",
+                    Content = Loc.F("You are running the latest version of CDBurner10 (v{0}).", result.CurrentVersion),
                     CloseButtonText = Loc.T("Close"),
                     XamlRoot = XamlRoot,
                     RequestedTheme = activeTheme

@@ -343,4 +343,44 @@ public static class Loc
             return string.Format(englishFormat, args);
         }
     }
+
+    public static List<CDBurner10.Core.Burning.DvdChapterChoice> LocalizeChapterChoices(
+        IReadOnlyList<CDBurner10.Core.Burning.DvdChapterChoice> choices)
+    {
+        var result = new List<CDBurner10.Core.Burning.DvdChapterChoice>(choices.Count);
+        foreach (var ch in choices)
+        {
+            string localized;
+            if (ch.Mode == CDBurner10.Core.Burning.DvdChapterMode.EachChapterSeparately)
+            {
+                int paren = ch.DisplayName.IndexOf('(');
+                string countStr = paren >= 0
+                    ? new string(ch.DisplayName[paren..].Where(char.IsDigit).ToArray())
+                    : string.Empty;
+                localized = int.TryParse(countStr, out int count)
+                    ? F("Each chapter separately ({0} files)", count)
+                    : T(ch.DisplayName);
+            }
+            else if (ch.ChapterNumber > 0)
+            {
+                int sp = ch.DisplayName.IndexOf(" (", StringComparison.Ordinal);
+                string suffix = sp >= 0 ? ch.DisplayName[sp..] : string.Empty;
+                localized = F("Chapter {0}", ch.ChapterNumber) + suffix;
+            }
+            else
+            {
+                int paren = ch.DisplayName.IndexOf('(');
+                string countStr = paren >= 0
+                    ? new string(ch.DisplayName[paren..].Where(char.IsDigit).ToArray())
+                    : string.Empty;
+                localized = int.TryParse(countStr, out int count)
+                    ? F("All chapters ({0})", count)
+                    : T("All chapters");
+            }
+
+            result.Add(ch with { DisplayName = localized });
+        }
+
+        return result;
+    }
 }

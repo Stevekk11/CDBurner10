@@ -295,7 +295,7 @@ public sealed partial class CopyDiscPage : Page
         int effectiveTitle = chosenTitle > 0 ? chosenTitle : _resolvedMainTitleNumber;
         var titleInfo = _enumeratedTitles.FirstOrDefault(t => t.TitleNumber == effectiveTitle);
 
-        var chapterChoices = DvdNavigationWalker.BuildChapterChoices(titleInfo?.Chapters);
+        var chapterChoices = Loc.LocalizeChapterChoices(DvdNavigationWalker.BuildChapterChoices(titleInfo?.Chapters));
         DvdChapterComboBox.ItemsSource = chapterChoices;
         DvdChapterComboBox.SelectedIndex = 0;
     }
@@ -554,10 +554,10 @@ public sealed partial class CopyDiscPage : Page
             _cancelGuard.ReportProgress(p);
             CopyProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
             ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{p.Phase} ({p.Percent}%)" : p.Message;
-            var rem = p.TimeRemaining > TimeSpan.Zero ? $" • Remaining: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
-            var buf = p.Phase == BurnPhase.Grabbing ? $" • Drive Read Buffer: {Math.Clamp(p.BufferPercent, 0, 100)}%" : string.Empty;
-            var errs = p.ReadErrors > 0 ? $" • Read errors: {p.ReadErrors}" : string.Empty;
-            ProgressTimeText.Text = $"Elapsed: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}{buf}{errs}";
+            var rem = p.TimeRemaining > TimeSpan.Zero ? $" • {Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
+            var buf = p.Phase == BurnPhase.Grabbing ? $" • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.BufferPercent, 0, 100)}%" : string.Empty;
+            var errs = p.ReadErrors > 0 ? $" • {Loc.T("Read errors")}: {p.ReadErrors}" : string.Empty;
+            ProgressTimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}{buf}{errs}";
             op.Report(p);
             if (!string.IsNullOrWhiteSpace(p.Message) && p.Message != lastLogged && p.Phase is not (BurnPhase.Burning or BurnPhase.Grabbing))
             {
@@ -989,8 +989,8 @@ public sealed partial class CopyDiscPage : Page
     private void ShowStatus(InfoBarSeverity severity, string title, string message)
     {
         StatusInfoBar.Severity = severity;
-        StatusInfoBar.Title = title;
-        StatusInfoBar.Message = message;
+        StatusInfoBar.Title = Loc.T(title);
+        StatusInfoBar.Message = Loc.T(message);
         StatusInfoBar.IsOpen = true;
     }
 }

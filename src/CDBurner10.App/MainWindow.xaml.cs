@@ -119,11 +119,11 @@ public sealed partial class MainWindow : Window
         {
             _pendingUpdate = result;
             UpdateInfoBar.Severity = InfoBarSeverity.Informational;
-            UpdateInfoBar.Title = $"CDBurner10 v{result.LatestVersion} is available";
+            UpdateInfoBar.Title = Loc.F("CDBurner10 v{0} is available", result.LatestVersion);
             UpdateInfoBar.Message = result.InstallerDownloadUrl is not null
-                ? $"You are running v{result.CurrentVersion}. Click Update Now to download and install automatically."
-                : $"You are running v{result.CurrentVersion}. Download the latest release from GitHub.";
-            UpdateDownloadButton.Content = result.InstallerDownloadUrl is not null ? "Update Now" : "Download";
+                ? Loc.F("You are running v{0}. Click Update Now to download and install automatically.", result.CurrentVersion)
+                : Loc.F("You are running v{0}. Download the latest release from GitHub.", result.CurrentVersion);
+            UpdateDownloadButton.Content = result.InstallerDownloadUrl is not null ? Loc.T("Update Now") : Loc.T("Download");
             UpdateInfoBar.IsOpen = true;
         });
     }
@@ -142,21 +142,21 @@ public sealed partial class MainWindow : Window
         if (AppServices.Current.Operations.HasActiveOperation)
         {
             UpdateInfoBar.Severity = InfoBarSeverity.Warning;
-            UpdateInfoBar.Message = "Finish or cancel the active burning/copying operation before installing the update.";
+            UpdateInfoBar.Message = Loc.T("Finish or cancel the active burning/copying operation before installing the update.");
             return;
         }
 
         _isDownloadingUpdate = true;
         UpdateDownloadButton.IsEnabled = false;
-        UpdateDownloadButton.Content = "Downloading...";
+        UpdateDownloadButton.Content = Loc.T("Downloading...");
         UpdateInfoBar.IsClosable = false;
         UpdateInfoBar.Severity = InfoBarSeverity.Informational;
-        UpdateInfoBar.Message = $"Downloading CDBurner10 v{_pendingUpdate.LatestVersion}...";
+        UpdateInfoBar.Message = Loc.F("Downloading CDBurner10 v{0}...", _pendingUpdate.LatestVersion);
 
         try
         {
             var progress = new Progress<double>(pct =>
-                UpdateInfoBar.Message = $"Downloading CDBurner10 v{_pendingUpdate.LatestVersion}... {(int)pct}%");
+                UpdateInfoBar.Message = Loc.F("Downloading CDBurner10 v{0}... {1}%", _pendingUpdate.LatestVersion, (int)pct));
 
             string msiPath = await CDBurner10.Core.Utilities.UpdateCheckService.DownloadInstallerAsync(
                 downloadUrl,
@@ -164,7 +164,7 @@ public sealed partial class MainWindow : Window
                 _pendingUpdate.InstallerSizeBytes,
                 progress);
 
-            UpdateInfoBar.Message = "Launching installer and restarting CDBurner10...";
+            UpdateInfoBar.Message = Loc.T("Launching installer and restarting CDBurner10...");
             CDBurner10.Core.Utilities.UpdateCheckService.LaunchInstallerAndScheduleRelaunch(
                 msiPath,
                 Environment.ProcessPath);
@@ -177,10 +177,10 @@ public sealed partial class MainWindow : Window
         {
             _isDownloadingUpdate = false;
             UpdateDownloadButton.IsEnabled = true;
-            UpdateDownloadButton.Content = "Retry Update";
+            UpdateDownloadButton.Content = Loc.T("Retry Update");
             UpdateInfoBar.IsClosable = true;
             UpdateInfoBar.Severity = InfoBarSeverity.Error;
-            UpdateInfoBar.Message = $"Auto-update failed: {ex.Message}";
+            UpdateInfoBar.Message = Loc.F("Auto-update failed: {0}", ex.Message);
         }
     }
 
@@ -435,14 +435,14 @@ public sealed partial class MainWindow : Window
 
         if (!hasDrive)
         {
-            MediaStatusText.Text = "No optical drive detected";
+            MediaStatusText.Text = Loc.T("No optical drive detected");
         }
         else
         {
             var disc = services.SelectedDriveDiscInfo;
             if (!disc.HasDisc)
             {
-                MediaStatusText.Text = "No disc inserted";
+                MediaStatusText.Text = Loc.T("No disc inserted");
             }
             else if (disc.IsBlank)
             {

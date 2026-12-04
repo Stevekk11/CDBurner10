@@ -176,8 +176,8 @@ public sealed partial class ConvertIsoPage : Page
     private void ShowStatus(InfoBarSeverity severity, string title, string message)
     {
         StatusInfoBar.Severity = severity;
-        StatusInfoBar.Title = title;
-        StatusInfoBar.Message = message;
+        StatusInfoBar.Title = Loc.T(title);
+        StatusInfoBar.Message = Loc.T(message);
         StatusInfoBar.IsOpen = true;
     }
 }

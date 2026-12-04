@@ -486,7 +486,7 @@ public sealed partial class DvdToMp4Page : Page
             SubtitleComboBox.DisplayMemberPath = nameof(DvdSubtitleChoice.DisplayName);
             SubtitleComboBox.SelectedIndex = 0;
 
-            var chapterChoices = DvdNavigationWalker.BuildChapterChoices(info.Chapters);
+            var chapterChoices = Loc.LocalizeChapterChoices(DvdNavigationWalker.BuildChapterChoices(info.Chapters));
             ChaptersComboBox.ItemsSource = chapterChoices;
             ChaptersComboBox.DisplayMemberPath = nameof(DvdChapterChoice.DisplayName);
             ChaptersComboBox.SelectedIndex = 0;
@@ -888,7 +888,7 @@ public sealed partial class DvdToMp4Page : Page
             var details = new List<string>();
             if (p.Fps > 0) details.Add($"{p.Fps:0} fps");
             if (p.Speed > 0) details.Add($"{p.Speed:0.0}×");
-            if (p.ReadBufferPercent >= 0) details.Add($"Drive Read Buffer: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%");
+            if (p.ReadBufferPercent >= 0) details.Add($"{Loc.T("Drive Read Buffer")}: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%");
             if (p.TimeRemaining > TimeSpan.Zero) details.Add($"ETA {FormatHelper.FormatDuration(p.TimeRemaining)}");
             ProgressDetailText.Text = string.Join(" • ", details);
 
@@ -911,20 +911,20 @@ public sealed partial class DvdToMp4Page : Page
             long outSize = outputs.Where(File.Exists).Sum(f => new FileInfo(f).Length);
             if (outputs.Count > 1)
             {
-                ProgressDetailText.Text = $"Saved {outputs.Count} chapter files";
+                ProgressDetailText.Text = Loc.F("Saved {0} chapter files", outputs.Count);
                 AppendLog(outSize > 0
                     ? $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved {outputs.Count} chapter MP4 files ({FormatHelper.FormatBytes(outSize)})."
                     : $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved {outputs.Count} chapter MP4 files.");
-                ShowStatus(InfoBarSeverity.Success, "Chapter MP4s Created", $"Saved {outputs.Count} chapter MP4 files.");
+                ShowStatus(InfoBarSeverity.Success, "Chapter MP4s Created", Loc.F("Saved {0} chapter MP4 files.", outputs.Count));
                 op.Complete($"Saved {outputs.Count} chapter MP4 files.");
             }
             else
             {
-                ProgressDetailText.Text = $"Saved {Path.GetFileName(_lastOutput)}";
+                ProgressDetailText.Text = Loc.F("Saved {0}", Path.GetFileName(_lastOutput));
                 AppendLog(outSize > 0
                     ? $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved '{Path.GetFileName(_lastOutput)}' ({FormatHelper.FormatBytes(outSize)})."
                     : $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved '{Path.GetFileName(_lastOutput)}'.");
-                ShowStatus(InfoBarSeverity.Success, "MP4 Created", $"Saved '{Path.GetFileName(_lastOutput)}'.");
+                ShowStatus(InfoBarSeverity.Success, "MP4 Created", Loc.F("Saved '{0}'.", Path.GetFileName(_lastOutput)));
                 op.Complete($"Saved '{Path.GetFileName(_lastOutput)}'.");
             }
             OpenMp4Button.Visibility = Visibility.Visible;
@@ -1318,8 +1318,8 @@ public sealed partial class DvdToMp4Page : Page
     private void ShowStatus(InfoBarSeverity severity, string title, string message)
     {
         StatusInfoBar.Severity = severity;
-        StatusInfoBar.Title = title;
-        StatusInfoBar.Message = message;
+        StatusInfoBar.Title = Loc.T(title);
+        StatusInfoBar.Message = Loc.T(message);
         StatusInfoBar.IsOpen = true;
     }
 }

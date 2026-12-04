@@ -285,7 +285,7 @@ public sealed partial class CopyMoviesPage : Page
             if (_copyCts?.IsCancellationRequested == true) return;
             CopyProgressBar.Value = p.Percent;
             ProgressText.Text = p.ReadBufferPercent >= 0 && !string.IsNullOrEmpty(p.CurrentFileName)
-                ? $"{p.Message} • Drive Read Buffer: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%"
+                ? $"{p.Message} • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%"
                 : p.Message;
 
             if (p.TotalToConvert > 0)
@@ -426,8 +426,8 @@ public sealed partial class CopyMoviesPage : Page
     private void ShowStatus(InfoBarSeverity severity, string title, string message)
     {
         StatusInfoBar.Severity = severity;
-        StatusInfoBar.Title = title;
-        StatusInfoBar.Message = message;
+        StatusInfoBar.Title = Loc.T(title);
+        StatusInfoBar.Message = Loc.T(message);
         StatusInfoBar.IsOpen = true;
     }
 }
