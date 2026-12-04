@@ -886,6 +886,7 @@ public sealed partial class DvdToMp4Page : Page
             var details = new List<string>();
             if (p.Fps > 0) details.Add($"{p.Fps:0} fps");
             if (p.Speed > 0) details.Add($"{p.Speed:0.0}×");
+            if (p.ReadBufferPercent >= 0) details.Add($"Drive Read Buffer: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%");
             if (p.TimeRemaining > TimeSpan.Zero) details.Add($"ETA {FormatHelper.FormatDuration(p.TimeRemaining)}");
             ProgressDetailText.Text = string.Join(" • ", details);
 

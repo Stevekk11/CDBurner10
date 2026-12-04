@@ -220,6 +220,7 @@ public sealed class DiscGrabber
                 progress?.Report(new BurnProgress(
                     idx == chapters.Count - 1 && p.Phase == BurnPhase.Completed ? BurnPhase.Completed : BurnPhase.Grabbing,
                     overallPct,
+                    BufferPercent: p.BufferPercent,
                     TimeRemaining: rem,
                     Message: msg,
                     ReadErrors: totalBad + p.ReadErrors));
@@ -497,12 +498,14 @@ public sealed class DiscGrabber
                     if (track.IsAudio)
                     {
                         var wavPath = Path.Combine(options.TargetPath, $"Track{trackNum}.wav");
+                        int lastAudioBufPct = 0;
                         var trackProg = new Progress<double>(pct =>
                         {
                             int overall = (int)Math.Clamp((idx * 100.0 + pct) / Math.Max(1, totalTracks), 0, 100);
                             progress?.Report(new BurnProgress(
                                 BurnPhase.Grabbing,
                                 overall,
+                                BufferPercent: Volatile.Read(ref lastAudioBufPct),
                                 CurrentTrack: idx + 1,
                                 TotalTracks: totalTracks,
                                 Message: $"Grabbing audio track {idx + 1}/{totalTracks}... {overall}%"));
@@ -515,7 +518,8 @@ public sealed class DiscGrabber
                             token,
                             options.ReadSpeedKBps,
                             Math.Max(0, options.NumberOfReadRetries),
-                            padUnreadableWithSilence: options.IgnoreBadBlocks);
+                            padUnreadableWithSilence: options.IgnoreBadBlocks,
+                            onBufferPercent: b => Volatile.Write(ref lastAudioBufPct, b));
                         tracks[trackNum] = new GrabTrackInfo(wavPath, IsAudio: true, track.SizeBlocks, audioTracker.BadSectorCount);
                     }
                     else
@@ -527,6 +531,7 @@ public sealed class DiscGrabber
                             progress?.Report(new BurnProgress(
                                 BurnPhase.Grabbing,
                                 overall,
+                                BufferPercent: bp.BufferPercent,
                                 CurrentTrack: idx + 1,
                                 TotalTracks: totalTracks,
                                 Message: $"Grabbing data track {idx + 1}/{totalTracks}... {overall}%",
@@ -582,10 +587,12 @@ public sealed class DiscGrabber
                 BadSectorTracker tracker;
                 if (isAudio)
                 {
+                    int lastAudioBufPct = 0;
                     var trackProg = new Progress<double>(pct =>
                         progress?.Report(new BurnProgress(
                             BurnPhase.Grabbing,
                             (int)Math.Clamp(pct, 0, 100),
+                            BufferPercent: Volatile.Read(ref lastAudioBufPct),
                             Message: $"Grabbing audio track {trackNumber}... {(int)pct}%")));
                     tracker = CdAudioDevice.RipTrackToWav(
                         options.Drive.Letter,
@@ -595,7 +602,8 @@ public sealed class DiscGrabber
                         token,
                         options.ReadSpeedKBps,
                         Math.Max(0, options.NumberOfReadRetries),
-                        padUnreadableWithSilence: options.IgnoreBadBlocks);
+                        padUnreadableWithSilence: options.IgnoreBadBlocks,
+                        onBufferPercent: b => Volatile.Write(ref lastAudioBufPct, b));
                 }
                 else
                 {

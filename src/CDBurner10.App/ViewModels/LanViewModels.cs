@@ -218,8 +218,14 @@ public sealed partial class LanPeerProgressViewModel : ObservableObject
         if (!IsTerminal && _lastTimeRemaining > TimeSpan.Zero)
             parts.Add($"{Loc.T("Remaining")}: ~{FormatHelper.FormatDuration(_lastTimeRemaining)}");
 
-        if (!IsTerminal && _lastBufferPercent > 0 && State is LanPeerOpState.Burning or LanPeerOpState.ClosingSession)
-            parts.Add($"{Loc.T("Buffer")}: {_lastBufferPercent}%");
+        if (!IsTerminal && (State is LanPeerOpState.Burning or LanPeerOpState.ClosingSession or LanPeerOpState.Grabbing
+            || (State == LanPeerOpState.Converting && _lastBufferPercent > 0)))
+        {
+            string label = State is LanPeerOpState.Grabbing or LanPeerOpState.Converting
+                ? Loc.T("Drive Read Buffer")
+                : Loc.T("Buffer");
+            parts.Add($"{label}: {_lastBufferPercent}%");
+        }
 
         DetailText = string.Join("  •  ", parts);
     }

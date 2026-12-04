@@ -297,4 +297,29 @@ public sealed class DvdVideoConverterTests
         Assert.Equal(CDBurner10.Core.Burning.DvdChapterMode.EachChapterSeparately, restored!.DvdChapterMode);
         Assert.Equal(4, restored.DvdChapterNumber);
     }
+
+    [Fact]
+    public void BuildFfmpegArguments_WhenPipedMpegStream_EmitsPipeProbeFlags()
+    {
+        var info = new DvdVideoInfo(
+            TimeSpan.FromMinutes(90),
+            720,
+            576,
+            [new DvdAudioTrack(1, 0, "ac3", 2, "ces", null, 0x80)],
+            []);
+
+        var args = DvdVideoConverter.BuildFfmpegArguments(
+            @"E:\",
+            @"C:\out.mp4",
+            info,
+            new DvdMp4Options { TitleNumber = 1 },
+            "libx264",
+            isPipedMpegStream: true);
+
+        Assert.Contains("pipe:0", args);
+        Assert.Contains("-probesize", args);
+        Assert.Equal("32000000", args[args.IndexOf("-probesize") + 1]);
+        Assert.Equal("mpeg", args[args.IndexOf("-f") + 1]);
+        Assert.DoesNotContain("dvdvideo", args);
+    }
 }

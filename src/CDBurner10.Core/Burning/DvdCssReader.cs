@@ -60,16 +60,19 @@ public static class DvdCssReader
             long writtenBytes = 0;
             int lastPct = -1;
             int lastReportedErrors = 0;
+            int lastReportedBufferPct = -1;
+            long lastBufferReportMs = 0;
             int consecutiveBadSectors = 0;
             var stopwatch = Stopwatch.StartNew();
 
-            using var output = new FileStream(
+            using var fileStream = new FileStream(
                 targetPath,
                 FileMode.Create,
                 FileAccess.Write,
                 FileShare.None,
                 bufferSize: 1024 * 1024,
                 FileOptions.SequentialScan);
+            using var output = new BufferedRipStream(fileStream, BufferedRipStream.DefaultFileBufferCapacityBytes, 0.75, leaveOpen: true, ct: ct);
 
             while (true)
             {
@@ -147,10 +150,13 @@ public static class DvdCssReader
                         }
 
                         long nowMs = stopwatch.ElapsedMilliseconds;
+                        int fbBufPct = output.BufferPercent;
                         if (nowMs - lastFallbackReportMs >= 500 || tracker.BadSectorCount != lastReportedErrors)
                         {
                             lastFallbackReportMs = nowMs;
                             lastReportedErrors = tracker.BadSectorCount;
+                            lastReportedBufferPct = fbBufPct;
+                            lastBufferReportMs = nowMs;
                             int curPct = ComputePercent(writtenBytes, expectedBytes);
                             lastPct = curPct;
                             string errSuffix = tracker.BadSectorCount > 0
@@ -159,6 +165,7 @@ public static class DvdCssReader
                             progress?.Report(new BurnProgress(
                                 BurnPhase.Grabbing,
                                 curPct,
+                                BufferPercent: fbBufPct,
                                 TimeRemaining: EstimateRemaining(writtenBytes, expectedBytes, stopwatch.Elapsed),
                                 Message: $"Decrypting CSS DVD... {curPct}% (sector {lba:N0}){errSuffix}",
                                 ReadErrors: tracker.BadSectorCount));
@@ -170,16 +177,22 @@ public static class DvdCssReader
                 }
 
                 int pct = ComputePercent(writtenBytes, expectedBytes);
-                if (pct != lastPct || tracker.BadSectorCount != lastReportedErrors)
+                int bufPct = output.BufferPercent;
+                long elapsedMs = stopwatch.ElapsedMilliseconds;
+                bool bufferPulse = bufPct != lastReportedBufferPct && elapsedMs - lastBufferReportMs >= 250;
+                if (pct != lastPct || tracker.BadSectorCount != lastReportedErrors || bufferPulse)
                 {
                     lastPct = pct;
                     lastReportedErrors = tracker.BadSectorCount;
+                    lastReportedBufferPct = bufPct;
+                    lastBufferReportMs = elapsedMs;
                     string errSuffix = tracker.BadSectorCount > 0
                         ? $" (Read errors: {tracker.BadSectorCount})"
                         : string.Empty;
                     progress?.Report(new BurnProgress(
                         BurnPhase.Grabbing,
                         pct,
+                        BufferPercent: bufPct,
                         TimeRemaining: EstimateRemaining(writtenBytes, expectedBytes, stopwatch.Elapsed),
                         Message: $"Decrypting CSS DVD... {pct}%{errSuffix}",
                         ReadErrors: tracker.BadSectorCount));
@@ -189,6 +202,7 @@ public static class DvdCssReader
             if (writtenBytes == 0)
                 throw new InvalidOperationException($"libdvdcss returned no data for drive {devicePath}.");
 
+            output.Complete();
             completed = true;
             return tracker;
         }

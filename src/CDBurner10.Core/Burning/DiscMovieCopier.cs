@@ -26,7 +26,8 @@ public sealed record MovieCopyProgress(
     int ConversionPercent = 0,
     int ConvertedCount = 0,
     int TotalToConvert = 0,
-    string? ConvertingFileName = null);
+    string? ConvertingFileName = null,
+    int ReadBufferPercent = -1);
 
 public sealed record MovieCopyResult(
     int FilesCopied,
@@ -218,6 +219,7 @@ public sealed class DiscMovieCopier
             var sw = Stopwatch.StartNew();
             long lastReportMs = -1000;
             string? activeConversionName = null;
+            BufferedRipStream? activeReadBuffer = null;
 
             // Pipeline: while the optical drive reads the next movie, FFmpeg converts the previous one in parallel
             // so the user doesn't wait twice.
@@ -299,13 +301,15 @@ public sealed class DiscMovieCopier
                     try
                     {
                         using var src = new FileStream(item.FullPath, FileMode.Open, FileAccess.Read, FileShare.Read, buffer.Length, FileOptions.SequentialScan | FileOptions.Asynchronous);
-                        using var dst = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None, buffer.Length, FileOptions.SequentialScan | FileOptions.Asynchronous);
+                        using var fileDst = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None, buffer.Length, FileOptions.SequentialScan | FileOptions.Asynchronous);
+                        using var dst = new BufferedRipStream(fileDst, BufferedRipStream.DefaultFileBufferCapacityBytes, 0.75, leaveOpen: true, ct: ct);
+                        Volatile.Write(ref activeReadBuffer, dst);
 
                         int read;
                         while ((read = await src.ReadAsync(buffer, ct)) > 0)
                         {
                             ct.ThrowIfCancellationRequested();
-                            await dst.WriteAsync(buffer.AsMemory(0, read), ct);
+                            dst.Write(buffer, 0, read);
                             Interlocked.Add(ref bytesCopied, read);
 
                             if (sw.ElapsedMilliseconds - Volatile.Read(ref lastReportMs) >= 200)
@@ -314,6 +318,7 @@ public sealed class DiscMovieCopier
                             }
                         }
 
+                        dst.Complete();
                         copiedOk = true;
                         filesCopied++;
                     }
@@ -327,6 +332,10 @@ public sealed class DiscMovieCopier
                         try { if (File.Exists(targetPath)) File.Delete(targetPath); } catch { }
                         lock (failedLock)
                             failedFiles.Add($"{item.RelativePath}: {ex.Message}");
+                    }
+                    finally
+                    {
+                        Volatile.Write(ref activeReadBuffer, null);
                     }
 
                     if (copiedOk && includeSubtitles && item.SidecarSubtitles.Count > 0)
@@ -424,7 +433,8 @@ public sealed class DiscMovieCopier
                     ConversionPercent: overallConvPct,
                     ConvertedCount: doneConv,
                     TotalToConvert: totalToConvert,
-                    ConvertingFileName: conv));
+                    ConvertingFileName: conv,
+                    ReadBufferPercent: Volatile.Read(ref activeReadBuffer)?.BufferPercent ?? -1));
             }
         }, ct);
     }

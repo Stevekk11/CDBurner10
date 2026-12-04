@@ -826,5 +826,6 @@
   "Rip Audio CD Across LAN...": "Ripovat Audio CD přes LAN...",
   "Rip Audio CD Across LAN": "Ripovat Audio CD přes LAN",
   "Each selected LAN machine rips all audio tracks from its inserted Audio CD to WAV files in its configured LAN output folder.": "Každý vybraný LAN počítač vyripuje všechny zvukové stopy z vloženého Audio CD do WAV souborů ve své LAN výstupní složce.",
-  "Rip Audio CD ({0} Peer(s))": "Ripovat Audio CD ({0} uzlů)"
+  "Rip Audio CD ({0} Peer(s))": "Ripovat Audio CD ({0} uzlů)",
+  "Drive Read Buffer": "Vyrovnávací paměť čtení mechaniky"
 }

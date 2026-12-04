@@ -241,6 +241,9 @@ public static class UnfinalizedDvdReader
         if (dvd == IntPtr.Zero)
             throw new InvalidOperationException($"Could not open drive {letter}: for raw DVD reading.");
 
+        BufferedRipStream? ownedBuffer = output is BufferedRipStream ? null : new BufferedRipStream(output, BufferedRipStream.DefaultFileBufferCapacityBytes, 0.75, leaveOpen: true, ct: ct);
+        BufferedRipStream bufferedOutput = (output as BufferedRipStream) ?? ownedBuffer!;
+
         try
         {
             long maxSector = scan.EstimatedTotalSectors > scan.FirstMpegSector
@@ -255,11 +258,14 @@ public static class UnfinalizedDvdReader
             long skippedSectors = 0;
             int consecutiveUnreadable = 0;
             int lastPercent = -1;
+            int lastReportedBufferPct = -1;
+            long lastBufferReportMs = 0;
             var sw = Stopwatch.StartNew();
 
             progress?.Report(new BurnProgress(
                 BurnPhase.Grabbing,
                 0,
+                BufferPercent: bufferedOutput.BufferPercent,
                 Message: $"Reading unfinalized DVD-R from sector {lba:N0}..."));
 
             while (lba < maxSector)
@@ -274,7 +280,7 @@ public static class UnfinalizedDvdReader
                 if (read > 0)
                 {
                     consecutiveUnreadable = 0;
-                    WriteMpegSectors(chunkBuf, read, output, ref sectorsWritten, ref bytesWritten);
+                    WriteMpegSectors(chunkBuf, read, bufferedOutput, ref sectorsWritten, ref bytesWritten);
                     lba += read;
                 }
                 else
@@ -287,7 +293,7 @@ public static class UnfinalizedDvdReader
                     if (eccRead > 0)
                     {
                         consecutiveUnreadable = 0;
-                        WriteMpegSectors(eccBuf, eccRead, output, ref sectorsWritten, ref bytesWritten);
+                        WriteMpegSectors(eccBuf, eccRead, bufferedOutput, ref sectorsWritten, ref bytesWritten);
                         lba += eccRead;
                     }
                     else
@@ -306,9 +312,14 @@ public static class UnfinalizedDvdReader
                     long totalRange = scan.EstimatedTotalSectors - scan.FirstMpegSector;
                     long done = Math.Max(0, lba - scan.FirstMpegSector);
                     int pct = (int)Math.Clamp((double)done / totalRange * 100.0, 0, 99);
-                    if (pct != lastPercent)
+                    int bufPct = bufferedOutput.BufferPercent;
+                    long elapsedMs = sw.ElapsedMilliseconds;
+                    bool bufferPulse = bufPct != lastReportedBufferPct && elapsedMs - lastBufferReportMs >= 250;
+                    if (pct != lastPercent || bufferPulse)
                     {
                         lastPercent = pct;
+                        lastReportedBufferPct = bufPct;
+                        lastBufferReportMs = elapsedMs;
                         TimeSpan rem = TimeSpan.Zero;
                         if (done > 0 && done < totalRange && sw.Elapsed.TotalSeconds > 0.5)
                         {
@@ -318,13 +329,18 @@ public static class UnfinalizedDvdReader
                         progress.Report(new BurnProgress(
                             BurnPhase.Grabbing,
                             pct,
+                            BufferPercent: bufPct,
                             TimeRemaining: rem,
                             Message: $"Reading unfinalized DVD-R... {pct}%"));
                     }
                 }
             }
 
-            output.Flush();
+            if (ownedBuffer is not null)
+                ownedBuffer.Complete();
+            else
+                bufferedOutput.Flush();
+
             progress?.Report(new BurnProgress(
                 BurnPhase.Completed,
                 100,
@@ -340,6 +356,7 @@ public static class UnfinalizedDvdReader
         }
         finally
         {
+            ownedBuffer?.Dispose();
             dvdcss_close(dvd);
         }
     }

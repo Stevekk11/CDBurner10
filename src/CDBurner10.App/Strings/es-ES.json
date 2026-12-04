@@ -826,5 +826,6 @@
   "Rip Audio CD Across LAN...": "Extraer CD de audio por LAN...",
   "Rip Audio CD Across LAN": "Extraer CD de audio por LAN",
   "Each selected LAN machine rips all audio tracks from its inserted Audio CD to WAV files in its configured LAN output folder.": "Cada equipo LAN seleccionado extrae todas las pistas de audio de su CD de audio insertado en archivos WAV en su carpeta de salida LAN.",
-  "Rip Audio CD ({0} Peer(s))": "Extraer CD de audio ({0} equipo(s))"
+  "Rip Audio CD ({0} Peer(s))": "Extraer CD de audio ({0} equipo(s))",
+  "Drive Read Buffer": "Búfer de lectura de unidad"
 }

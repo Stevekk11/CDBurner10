@@ -555,8 +555,9 @@ public sealed partial class CopyDiscPage : Page
             CopyProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
             ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{p.Phase} ({p.Percent}%)" : p.Message;
             var rem = p.TimeRemaining > TimeSpan.Zero ? $" • Remaining: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
+            var buf = p.Phase == BurnPhase.Grabbing ? $" • Drive Read Buffer: {Math.Clamp(p.BufferPercent, 0, 100)}%" : string.Empty;
             var errs = p.ReadErrors > 0 ? $" • Read errors: {p.ReadErrors}" : string.Empty;
-            ProgressTimeText.Text = $"Elapsed: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}{errs}";
+            ProgressTimeText.Text = $"Elapsed: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}{buf}{errs}";
             op.Report(p);
             if (!string.IsNullOrWhiteSpace(p.Message) && p.Message != lastLogged && p.Phase is not (BurnPhase.Burning or BurnPhase.Grabbing))
             {
@@ -577,7 +578,7 @@ public sealed partial class CopyDiscPage : Page
                     lastMilestone = milestone;
                     var extra = new List<string> { $"elapsed {FormatHelper.FormatDuration(sw.Elapsed)}" };
                     if (p.TimeRemaining > TimeSpan.Zero) extra.Add($"ETA {FormatHelper.FormatDuration(p.TimeRemaining)}");
-                    if (p.Phase == BurnPhase.Burning && p.BufferPercent > 0) extra.Add($"buffer {p.BufferPercent}%");
+                    if (p.Phase is BurnPhase.Burning or BurnPhase.Grabbing && p.BufferPercent > 0) extra.Add($"buffer {p.BufferPercent}%");
                     if (p.TotalTracks > 0) extra.Add($"track {p.CurrentTrack}/{p.TotalTracks}");
                     if (p.ReadErrors > 0) extra.Add($"read errors {p.ReadErrors}");
                     AppendLog($"{p.Phase}: {p.Percent}% ({string.Join(", ", extra)})");

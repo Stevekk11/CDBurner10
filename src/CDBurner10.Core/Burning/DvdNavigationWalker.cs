@@ -198,6 +198,11 @@ public static class DvdNavigationWalker
         if (opts.DisableHardwareErrorCorrection && TryExtractDriveLetter(driveOrPath, out char ecLetter))
             hwEcScope = ScsiOpticalDevice.EnterHardwareErrorCorrectionScope(ecLetter.ToString(), disableHardwareEc: true);
 
+        BufferedRipStream? ownedBuffer = output is BufferedRipStream
+            ? null
+            : new BufferedRipStream(output, BufferedRipStream.DefaultFileBufferCapacityBytes, 0.75, leaveOpen: true, ct: ct);
+        BufferedRipStream bufferedOutput = (output as BufferedRipStream) ?? ownedBuffer!;
+
         IntPtr dvd = IntPtr.Zero;
         try
         {
@@ -279,6 +284,7 @@ public static class DvdNavigationWalker
             progress?.Report(new BurnProgress(
                 BurnPhase.Grabbing,
                 0,
+                BufferPercent: bufferedOutput.BufferPercent,
                 Message: $"Reading DVD title {selected.TitleNumber} ({selected.Parts} chapter(s){chapterNote}{angleNote}) via libdvdnav..."));
 
             var blockBuffer = new byte[BlockSize];
@@ -293,6 +299,8 @@ public static class DvdNavigationWalker
             long bytesWritten = 0;
             int lastPercent = -1;
             int lastReportedErrors = 0;
+            int lastReportedBufferPercent = -1;
+            long lastBufferReportMs = 0;
             int consecutiveErrors = 0;
             int consecutiveBadBlocks = 0;
             int consecutiveNonBlockEvents = 0;
@@ -335,7 +343,11 @@ public static class DvdNavigationWalker
 
             DvdWalkResult BuildResult()
             {
-                output.Flush();
+                if (ownedBuffer is not null)
+                    ownedBuffer.Complete();
+                else
+                    bufferedOutput.Flush();
+
                 string scopeLabel = targetChapter > 0
                     ? $"title {selected.TitleNumber} chapter {targetChapter}"
                     : $"title {selected.TitleNumber}";
@@ -397,7 +409,7 @@ public static class DvdNavigationWalker
                         {
                             for (int z = 0; z < clampedStep; z++)
                             {
-                                output.Write(zeroBlock, 0, BlockSize);
+                                bufferedOutput.Write(zeroBlock, 0, BlockSize);
                                 blocksWritten++;
                                 blocksWrittenInSegment++;
                                 bytesWritten += BlockSize;
@@ -412,7 +424,7 @@ public static class DvdNavigationWalker
                                 skippedPrograms++;
                                 consecutiveBadBlocks = 0;
                                 consecutiveErrors = 0;
-                                ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress, blocksWritten, expectedTotalSectors);
+                                ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, bufferedOutput.BufferPercent, ref lastPercent, ref lastReportedErrors, ref lastReportedBufferPercent, ref lastBufferReportMs, progress, blocksWritten, expectedTotalSectors);
                                 continue;
                             }
 
@@ -469,7 +481,7 @@ public static class DvdNavigationWalker
                         }
                     }
 
-                    ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress, blocksWritten, expectedTotalSectors);
+                    ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, bufferedOutput.BufferPercent, ref lastPercent, ref lastReportedErrors, ref lastReportedBufferPercent, ref lastBufferReportMs, progress, blocksWritten, expectedTotalSectors);
                     continue;
                 }
 
@@ -484,15 +496,15 @@ public static class DvdNavigationWalker
 
                         if (len > 0)
                         {
-                            output.Write(blockBuffer, 0, len);
+                            bufferedOutput.Write(blockBuffer, 0, len);
                             blocksWritten++;
                             blocksWrittenInSegment++;
                             bytesWritten += len;
                         }
 
-                        if ((blocksWritten & 0xFF) == 0) // Every 256 blocks (~512 KB)
+                        if ((blocksWritten & 0x7F) == 0) // Every 128 blocks (~256 KB) for smooth buffer telemetry
                         {
-                            ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, ref lastPercent, ref lastReportedErrors, progress, blocksWritten, expectedTotalSectors);
+                            ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, bufferedOutput.BufferPercent, ref lastPercent, ref lastReportedErrors, ref lastReportedBufferPercent, ref lastBufferReportMs, progress, blocksWritten, expectedTotalSectors);
                         }
                         break;
 
@@ -590,6 +602,7 @@ public static class DvdNavigationWalker
         {
             if (dvd != IntPtr.Zero)
                 DvdNavInterop.dvdnav_close(dvd);
+            ownedBuffer?.Dispose();
             hwEcScope?.Dispose();
         }
     }
@@ -1723,8 +1736,11 @@ public static class DvdNavigationWalker
         TimeSpan playableDuration,
         TimeSpan elapsed,
         int badSectorCount,
+        int bufferPercent,
         ref int lastPercent,
         ref int lastReportedErrors,
+        ref int lastReportedBufferPercent,
+        ref long lastBufferReportMs,
         IProgress<BurnProgress>? progress,
         long blocksWritten = 0,
         long expectedSectors = 0)
@@ -1760,15 +1776,21 @@ public static class DvdNavigationWalker
             }
             else
             {
-                if (badSectorCount == lastReportedErrors) return;
+                long elapsedMsFallback = (long)elapsed.TotalMilliseconds;
+                bool bufPulseFallback = bufferPercent != lastReportedBufferPercent && elapsedMsFallback - lastBufferReportMs >= 250;
+                if (badSectorCount == lastReportedErrors && !bufPulseFallback) return;
                 percent = Math.Max(0, lastPercent);
                 remaining = TimeSpan.Zero;
             }
         }
 
-        if (percent == lastPercent && badSectorCount == lastReportedErrors) return;
+        long elapsedMs = (long)elapsed.TotalMilliseconds;
+        bool bufferPulse = bufferPercent != lastReportedBufferPercent && elapsedMs - lastBufferReportMs >= 250;
+        if (percent == lastPercent && badSectorCount == lastReportedErrors && !bufferPulse) return;
         lastPercent = percent;
         lastReportedErrors = badSectorCount;
+        lastReportedBufferPercent = bufferPercent;
+        lastBufferReportMs = elapsedMs;
 
         string errSuffix = badSectorCount > 0
             ? $" (Skipped bad sectors: {badSectorCount:N0})"
@@ -1777,6 +1799,7 @@ public static class DvdNavigationWalker
         progress.Report(new BurnProgress(
             BurnPhase.Grabbing,
             percent,
+            BufferPercent: bufferPercent,
             TimeRemaining: remaining,
             Message: $"Reading DVD title {titleNumber} (navigated)... {percent}%{errSuffix}",
             ReadErrors: badSectorCount));

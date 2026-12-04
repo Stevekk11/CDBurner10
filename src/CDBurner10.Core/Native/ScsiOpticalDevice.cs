@@ -938,10 +938,13 @@ internal static class ScsiOpticalDevice
         bool completed = false;
         try
         {
-            using var output = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, FileOptions.SequentialScan);
+            using var fileStream = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, FileOptions.SequentialScan);
+            using var output = new BufferedRipStream(fileStream, BufferedRipStream.DefaultFileBufferCapacityBytes, 0.75, leaveOpen: true, ct: ct);
             long readSoFar = 0;
             int lastPct = -1;
             int lastReportedErrors = 0;
+            int lastReportedBufferPct = -1;
+            long lastBufferReportMs = 0;
             long lastFallbackReportMs = 0;
             int consecutiveBadSectors = 0;
             bool reachedEndOfDisc = false;
@@ -999,10 +1002,13 @@ internal static class ScsiOpticalDevice
                         }
 
                         long nowMs = sw.ElapsedMilliseconds;
+                        int fbBufPct = output.BufferPercent;
                         if (nowMs - lastFallbackReportMs >= 500 || tracker.BadSectorCount != lastReportedErrors)
                         {
                             lastFallbackReportMs = nowMs;
                             lastReportedErrors = tracker.BadSectorCount;
+                            lastReportedBufferPct = fbBufPct;
+                            lastBufferReportMs = nowMs;
                             int curPct = (int)Math.Clamp(readSoFar * 100L / sectorCount, 0, 100);
                             lastPct = curPct;
                             string errSuffix = tracker.BadSectorCount > 0
@@ -1011,6 +1017,7 @@ internal static class ScsiOpticalDevice
                             progress?.Report(new BurnProgress(
                                 BurnPhase.Grabbing,
                                 curPct,
+                                BufferPercent: fbBufPct,
                                 Message: $"Reading disc... {curPct}% (sector {startLba + readSoFar:N0}){errSuffix}",
                                 ReadErrors: tracker.BadSectorCount));
                         }
@@ -1018,10 +1025,15 @@ internal static class ScsiOpticalDevice
                 }
 
                 int pct = (int)Math.Clamp(readSoFar * 100L / sectorCount, 0, 100);
-                if (pct != lastPct || tracker.BadSectorCount != lastReportedErrors)
+                int bufPct = output.BufferPercent;
+                long elapsedMs = sw.ElapsedMilliseconds;
+                bool bufferPulse = bufPct != lastReportedBufferPct && elapsedMs - lastBufferReportMs >= 250;
+                if (pct != lastPct || tracker.BadSectorCount != lastReportedErrors || bufferPulse)
                 {
                     lastPct = pct;
                     lastReportedErrors = tracker.BadSectorCount;
+                    lastReportedBufferPct = bufPct;
+                    lastBufferReportMs = elapsedMs;
                     TimeSpan eta = readSoFar > 0 && sw.Elapsed.TotalSeconds > 0.2
                         ? TimeSpan.FromSeconds((sectorCount - readSoFar) / (readSoFar / sw.Elapsed.TotalSeconds))
                         : TimeSpan.Zero;
@@ -1031,12 +1043,14 @@ internal static class ScsiOpticalDevice
                     progress?.Report(new BurnProgress(
                         BurnPhase.Grabbing,
                         pct,
+                        BufferPercent: bufPct,
                         TimeRemaining: eta,
                         Message: $"Reading disc... {pct}%{errSuffix}",
                         ReadErrors: tracker.BadSectorCount));
                 }
             }
 
+            output.Complete();
             completed = true;
             return tracker;
         }

@@ -12,7 +12,8 @@ public sealed record DvdAudioTrack(
     string Codec,
     int Channels,
     string? Language,
-    string? Title)
+    string? Title,
+    int? StreamId = null)
 {
     public string DisplayName =>
         $"{DvdVideoConverter.GetLanguageName(Language)} • {DvdVideoConverter.GetChannelName(Channels)} {Codec.ToUpperInvariant()}";
@@ -158,7 +159,8 @@ public sealed record DvdMp4Progress(
     double Fps,
     TimeSpan TimeRemaining,
     string Message,
-    string? LogLine = null);
+    string? LogLine = null,
+    int ReadBufferPercent = -1);
 
 /// <summary>
 /// Converts the main movie of a DVD-Video ISO or VIDEO_TS folder to H.264/AAC
@@ -892,7 +894,10 @@ public static class DvdVideoConverter
                 else if (type == "audio")
                 {
                     int channels = stream.TryGetProperty("channels", out var c) && c.TryGetInt32(out var cc) ? cc : 0;
-                    audio.Add(new DvdAudioTrack(index, audio.Count, codec, channels, language, title));
+                    int? streamId = stream.TryGetProperty("id", out var idProp)
+                        ? DvdSubtitleOcr.ParseFfprobeStreamId(idProp.GetString())
+                        : null;
+                    audio.Add(new DvdAudioTrack(index, audio.Count, codec, channels, language, title, streamId));
                 }
                 else if (type == "subtitle")
                 {
@@ -959,7 +964,14 @@ public static class DvdVideoConverter
         if (isPipedMpegStream)
         {
             args.AddRange(new[]
-                { "-fflags", "+genpts+igndts", "-err_detect", "ignore_err", "-f", "mpeg", "-i", "pipe:0" });
+            {
+                "-fflags", "+genpts+igndts",
+                "-err_detect", "ignore_err",
+                "-analyzeduration", "10000000",
+                "-probesize", "32000000",
+                "-f", "mpeg",
+                "-i", "pipe:0"
+            });
         }
         else if (isConcatDemuxer)
         {
@@ -1242,6 +1254,13 @@ public static class DvdVideoConverter
 
         bool needsWalk = !isPipedUnfinalized && !isPreWalked && (isMultiPgcAllChapters || info.UseNavigatedWalker || needsVobSubOcr);
 
+        bool isPipedOpticalWalk = TryExtractDriveLetter(normalizedSource, out _) &&
+                                  !isPipedUnfinalized &&
+                                  !isPreWalked &&
+                                  !needsWalk &&
+                                  DvdNavigationWalker.IsAvailable;
+        bool isPipedToFfmpeg = isPipedUnfinalized || isPipedOpticalWalk;
+
         // Staged progress ranges:
         // - Walk + OCR + Encode: Walk 0..35%, OCR 35..60%, Encode 60..100%
         // - Walk + Encode:       Walk 0..50%, Encode 50..100%
@@ -1302,7 +1321,8 @@ public static class DvdVideoConverter
                             0,
                             0,
                             bp.TimeRemaining,
-                            $"Reading multi-PGC chapter {localIdx + 1}/{multiPgcPlayableChapters.Count} (Ch {ch.ChapterNumber})... {bp.Percent}%"));
+                            $"Reading multi-PGC chapter {localIdx + 1}/{multiPgcPlayableChapters.Count} (Ch {ch.ChapterNumber})... {bp.Percent}%",
+                            ReadBufferPercent: bp.BufferPercent));
                     });
 
                     var walkOpts = new DvdWalkOptions
@@ -1359,7 +1379,8 @@ public static class DvdVideoConverter
                         0,
                         0,
                         bp.TimeRemaining,
-                        bp.Message ?? $"Reading DVD via libdvdnav... {bp.Percent}%"));
+                        bp.Message ?? $"Reading DVD via libdvdnav... {bp.Percent}%",
+                        ReadBufferPercent: bp.BufferPercent));
                 });
 
                 int walkTitle = options.TitleNumber > 0 ? options.TitleNumber : info.TitleNumber;
@@ -1502,7 +1523,7 @@ public static class DvdVideoConverter
                 info,
                 options,
                 isPreWalkedMpegStream: isPreWalked,
-                isPipedMpegStream: isPipedUnfinalized,
+                isPipedMpegStream: isPipedToFfmpeg,
                 ocrSrtPath: ocrSrtPath,
                 isConcatDemuxer: isConcatDemuxer);
 
@@ -1511,7 +1532,7 @@ public static class DvdVideoConverter
                 FileName = ffmpeg,
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                RedirectStandardInput = isPipedUnfinalized,
+                RedirectStandardInput = isPipedToFfmpeg,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
@@ -1546,27 +1567,79 @@ public static class DvdVideoConverter
             using CancellationTokenRegistration registration = ct.Register(() => TryKill(process));
 
             double latestSpeed = 0, latestFps = 0;
+            int latestDisplayPercent = 0;
+            long latestRemainingMs = 0;
+            string latestStatusMessage = "Converting to MP4...";
+            BufferedRipStream? activePipeBuffer = null;
 
             Task pipeFeeder = Task.CompletedTask;
-            if (isPipedUnfinalized)
+            if (isPipedToFfmpeg)
             {
-                string dl = rawDriveLetter.ToString();
-                var scan = info.UnfinalizedScan;
                 pipeFeeder = Task.Run(() =>
                 {
+                    using var bufferedPipe = new BufferedRipStream(
+                        process.StandardInput.BaseStream,
+                        BufferedRipStream.DefaultPipeBufferCapacityBytes,
+                        resumeThresholdRatio: 0.75,
+                        leaveOpen: true,
+                        ct: ct);
+                    Volatile.Write(ref activePipeBuffer, bufferedPipe);
+
                     var rawProgress = new Progress<BurnProgress>(bp =>
                     {
-                        progress?.Report(new DvdMp4Progress(
-                            Math.Clamp(bp.Percent, 0, 99),
-                            Volatile.Read(ref latestSpeed),
-                            Volatile.Read(ref latestFps),
-                            bp.TimeRemaining,
-                            bp.Message ?? $"Recovering & converting unfinalized DVD... {bp.Percent}%"));
+                        if (isPipedUnfinalized)
+                        {
+                            progress?.Report(new DvdMp4Progress(
+                                Math.Clamp(bp.Percent, 0, 99),
+                                Volatile.Read(ref latestSpeed),
+                                Volatile.Read(ref latestFps),
+                                bp.TimeRemaining,
+                                bp.Message ?? $"Recovering & converting unfinalized DVD... {bp.Percent}%",
+                                ReadBufferPercent: bp.BufferPercent));
+                        }
+                        else
+                        {
+                            // Keep UI Drive Read Buffer % fresh even when ffmpeg pauses emitting -progress lines.
+                            int curPct = Volatile.Read(ref latestDisplayPercent);
+                            long remMs = Volatile.Read(ref latestRemainingMs);
+                            string msg = Volatile.Read(ref latestStatusMessage);
+                            progress?.Report(new DvdMp4Progress(
+                                curPct,
+                                Volatile.Read(ref latestSpeed),
+                                Volatile.Read(ref latestFps),
+                                remMs > 0 ? TimeSpan.FromMilliseconds(remMs) : TimeSpan.Zero,
+                                msg,
+                                ReadBufferPercent: bp.BufferPercent));
+                        }
                     });
 
                     try
                     {
-                        UnfinalizedDvdReader.ReadToStream(dl, process.StandardInput.BaseStream, scan, rawProgress, ct);
+                        if (isPipedUnfinalized)
+                        {
+                            string dl = rawDriveLetter.ToString();
+                            var scan = info.UnfinalizedScan;
+                            UnfinalizedDvdReader.ReadToStream(dl, bufferedPipe, scan, rawProgress, ct);
+                        }
+                        else
+                        {
+                            int walkTitle = options.TitleNumber > 0 ? options.TitleNumber : info.TitleNumber;
+                            string? selectedAudioLang = options.AudioOrdinal >= 0 && options.AudioOrdinal < info.AudioTracks.Count
+                                ? info.AudioTracks[options.AudioOrdinal].Language
+                                : null;
+                            var walkOpts = new DvdWalkOptions
+                            {
+                                IgnoreBadBlocks = true,
+                                NumberOfReadRetries = 2,
+                                EnableAdaptiveSkip = true,
+                                TargetAngle = options.AngleNumber,
+                                TargetChapter = Math.Max(0, options.ChapterNumber),
+                                PreferredLanguage = selectedAudioLang
+                            };
+                            DvdNavigationWalker.WalkTitleToStream(normalizedSource, bufferedPipe, walkTitle, rawProgress, ct, walkOpts);
+                        }
+
+                        bufferedPipe.Complete();
                     }
                     catch (IOException)
                     {
@@ -1578,6 +1651,7 @@ public static class DvdVideoConverter
                     }
                     finally
                     {
+                        Volatile.Write(ref activePipeBuffer, null);
                         try
                         {
                             process.StandardInput.Close();
@@ -1648,12 +1722,18 @@ public static class DvdVideoConverter
                             double remainingSeconds = speed > 0
                                 ? Math.Max(0, (totalMs - micros / 1000.0) / 1000.0 / speed)
                                 : 0;
+                            string msg = $"Converting to MP4... {displayPercent}%";
+                            Volatile.Write(ref latestDisplayPercent, displayPercent);
+                            Volatile.Write(ref latestRemainingMs, (long)(remainingSeconds * 1000.0));
+                            Volatile.Write(ref latestStatusMessage, msg);
+                            int readBufPct = Volatile.Read(ref activePipeBuffer)?.BufferPercent ?? -1;
                             progress?.Report(new DvdMp4Progress(
                                 displayPercent,
                                 speed,
                                 fps,
                                 TimeSpan.FromSeconds(remainingSeconds),
-                                $"Converting to MP4... {displayPercent}%"));
+                                msg,
+                                ReadBufferPercent: readBufPct));
                         }
                     }
                 }
@@ -1762,7 +1842,7 @@ public static class DvdVideoConverter
                     ? TimeSpan.FromSeconds(batchWatch.Elapsed.TotalSeconds * (1.0 - frac) / frac)
                     : p.TimeRemaining;
                 string msg = $"Chapter {localIdx + 1}/{playableChapters.Count} (Ch {ch.ChapterNumber}): {p.Message}";
-                progress?.Report(new DvdMp4Progress(mappedPct, p.Speed, p.Fps, rem, msg, p.LogLine));
+                progress?.Report(new DvdMp4Progress(mappedPct, p.Speed, p.Fps, rem, msg, p.LogLine, p.ReadBufferPercent));
             });
 
             progress?.Report(new DvdMp4Progress(

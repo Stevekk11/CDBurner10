@@ -226,7 +226,7 @@ public sealed partial class RipAudioCdDialog : ContentDialog
                 {
                     double combined = Math.Clamp((idx * 100.0 + p.Percent) / selected.Count, 0, 100);
                     RipProgressBar.Value = combined;
-                    RipStatusText.Text = $"Ripping Track {tr.TrackNumber:D2} ({idx + 1}/{selected.Count})... {p.Percent}%";
+                    RipStatusText.Text = $"Ripping Track {tr.TrackNumber:D2} ({idx + 1}/{selected.Count})... {p.Percent}% • Drive Read Buffer: {Math.Clamp(p.BufferPercent, 0, 100)}%";
                     op.Report(combined, BurnPhase.Grabbing, p.TimeRemaining);
                 });
 

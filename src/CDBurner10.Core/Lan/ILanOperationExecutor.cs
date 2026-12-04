@@ -155,7 +155,7 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
             progress.Report(new LanExecutionUpdate(
                 LanPeerOpState.Grabbing,
                 Math.Clamp(p.Percent, 0, 100),
-                0,
+                Math.Clamp(p.BufferPercent, 0, 100),
                 p.TimeRemaining,
                 msg,
                 driveName));
@@ -329,7 +329,7 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
             progress.Report(new LanExecutionUpdate(
                 p.Phase == BurnPhase.Completed ? LanPeerOpState.Grabbing : MapBurnPhase(p.Phase),
                 Math.Clamp(p.Percent, 0, 99),
-                0,
+                Math.Clamp(p.BufferPercent, 0, 100),
                 p.TimeRemaining,
                 msg,
                 driveName));
@@ -417,7 +417,7 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
                 progress.Report(new LanExecutionUpdate(
                     LanPeerOpState.Grabbing,
                     scaled,
-                    0,
+                    Math.Clamp(p.BufferPercent, 0, 100),
                     p.TimeRemaining,
                     $"Reading {sourceDrive.Letter}:... {p.Percent}%",
                     drivePairLabel));
@@ -552,7 +552,7 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
             progress.Report(new LanExecutionUpdate(
                 LanPeerOpState.Converting,
                 Math.Clamp(p.Percent, 0, 99),
-                0,
+                p.ReadBufferPercent >= 0 ? Math.Clamp(p.ReadBufferPercent, 0, 100) : 0,
                 p.TimeRemaining,
                 msg,
                 driveName));
@@ -613,6 +613,7 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
             progress.Report(new LanExecutionUpdate(
                 LanPeerOpState.Grabbing,
                 Math.Clamp(p.Percent, 0, 99),
+                p.ReadBufferPercent >= 0 ? Math.Clamp(p.ReadBufferPercent, 0, 100) : 0,
                 Message: $"Copying {p.CurrentFileName} ({p.CurrentFileIndex}/{p.TotalFiles})...",
                 DriveDisplayName: driveName));
         });
@@ -685,18 +686,21 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
                 Message: $"Ripping track {trackNum}/{total} ({trackName})...",
                 DriveDisplayName: driveName));
 
+            int lastAudioBufPct = 0;
             var trackProgress = new Progress<double>(pct =>
             {
                 int overall = Math.Clamp((int)((i + pct / 100.0) / total * 100.0), 0, 99);
                 progress.Report(new LanExecutionUpdate(
                     LanPeerOpState.Grabbing,
                     overall,
+                    BufferPercent: Volatile.Read(ref lastAudioBufPct),
                     Message: $"Ripping track {trackNum}/{total} ({(int)pct}%)...",
                     DriveDisplayName: driveName));
             });
 
             await Task.Run(() =>
-                CdAudioDevice.RipTrackToWav(sourceDrive.Letter, trackNum, outPath, trackProgress, ct), ct).ConfigureAwait(false);
+                CdAudioDevice.RipTrackToWav(sourceDrive.Letter, trackNum, outPath, trackProgress, ct,
+                    onBufferPercent: b => Volatile.Write(ref lastAudioBufPct, b)), ct).ConfigureAwait(false);
         }
 
         if (request.EjectAfterCopy)

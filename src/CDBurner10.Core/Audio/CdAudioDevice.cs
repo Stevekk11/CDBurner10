@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using CDBurner10.Core.Burning;
@@ -231,7 +232,8 @@ public static class CdAudioDevice
         CancellationToken ct = default,
         int readSpeedKBps = 0,
         int retries = 3,
-        bool padUnreadableWithSilence = true)
+        bool padUnreadableWithSilence = true,
+        Action<int>? onBufferPercent = null)
     {
         var dir = Path.GetDirectoryName(outputWavPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -249,7 +251,8 @@ public static class CdAudioDevice
                 ct,
                 readSpeedKBps,
                 retries,
-                padUnreadableWithSilence);
+                padUnreadableWithSilence,
+                onBufferPercent);
             completed = true;
             return tracker;
         }
@@ -289,7 +292,8 @@ public static class CdAudioDevice
         CancellationToken ct = default,
         int readSpeedKBps = 0,
         int retries = 3,
-        bool padUnreadableWithSilence = true)
+        bool padUnreadableWithSilence = true,
+        Action<int>? onBufferPercent = null)
     {
         if (string.IsNullOrWhiteSpace(driveLetter))
             throw new ArgumentException("Drive letter is required.", nameof(driveLetter));
@@ -310,8 +314,18 @@ public static class CdAudioDevice
         int maxAttempts = ScsiOpticalDevice.GetMaxReadAttempts(retries);
         var buffer = new byte[SectorsPerRead * CdAudioSectorBytes];
         var singleSector = new byte[CdAudioSectorBytes];
+        using var bufferedOutput = new BufferedRipStream(
+            pcmOutput,
+            BufferedRipStream.DefaultAudioBufferCapacityBytes,
+            resumeThresholdRatio: 0.75,
+            leaveOpen: true,
+            ct: ct);
+
         int current = startLba;
         int lastPct = -1;
+        int lastBufPct = -1;
+        long lastBufReportMs = 0;
+        var sw = Stopwatch.StartNew();
 
         while (current < endLba)
         {
@@ -330,7 +344,7 @@ public static class CdAudioDevice
                     buffer, bytesExpected, out uint bytesReturned, IntPtr.Zero) &&
                 bytesReturned == (uint)bytesExpected)
             {
-                pcmOutput.Write(buffer, 0, (int)bytesReturned);
+                bufferedOutput.Write(buffer, 0, (int)bytesReturned);
             }
             else
             {
@@ -341,7 +355,7 @@ public static class CdAudioDevice
                     int sectorLba = current + s;
                     if (TryReadSingleAudioSector(handle, sectorLba, singleSector, maxAttempts, ct, out int lastWin32Err))
                     {
-                        pcmOutput.Write(singleSector, 0, CdAudioSectorBytes);
+                        bufferedOutput.Write(singleSector, 0, CdAudioSectorBytes);
                     }
                     else
                     {
@@ -352,7 +366,7 @@ public static class CdAudioDevice
                         }
 
                         Array.Clear(singleSector, 0, CdAudioSectorBytes);
-                        pcmOutput.Write(singleSector, 0, CdAudioSectorBytes);
+                        bufferedOutput.Write(singleSector, 0, CdAudioSectorBytes);
                         tracker.RecordBadSector(sectorLba);
                     }
                 }
@@ -361,13 +375,20 @@ public static class CdAudioDevice
             current += count;
 
             int pct = (int)Math.Clamp((double)(current - startLba) / totalSectors * 100.0, 0, 100);
-            if (pct != lastPct)
+            int bufPct = bufferedOutput.BufferPercent;
+            long nowMs = sw.ElapsedMilliseconds;
+            bool bufChanged = bufPct != lastBufPct && nowMs - lastBufReportMs >= 250;
+            if (pct != lastPct || bufChanged)
             {
                 lastPct = pct;
+                lastBufPct = bufPct;
+                lastBufReportMs = nowMs;
+                onBufferPercent?.Invoke(bufPct);
                 progress?.Report(pct);
             }
         }
 
+        bufferedOutput.Complete();
         return tracker;
     }
 
