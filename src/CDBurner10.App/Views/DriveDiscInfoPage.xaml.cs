@@ -98,7 +98,7 @@ public sealed partial class DriveDiscInfoPage : Page
         DriveVendorText.Text = string.IsNullOrWhiteSpace(drive.Vendor) ? Loc.T("Unknown") : drive.Vendor;
         DriveProductText.Text = string.IsNullOrWhiteSpace(drive.Product) ? Loc.T("Unknown") : drive.Product;
         DriveFirmwareText.Text = $"{(string.IsNullOrWhiteSpace(drive.Revision) ? "—" : drive.Revision)} ({drive.Letter}:\\)";
-        DriveMaxReadText.Text = drive.MaxReadSpeed > 0 ? $"{drive.MaxReadSpeed:N0} KB/s" : "—";
+        DriveMaxReadText.Text = drive.MaxReadSpeed > 0 ? DriveModel.FormatReadSpeed(drive.MaxReadSpeed) : "—";
         DriveMaxWriteText.Text = drive.MaxWriteSpeed > 0 ? $"{drive.MaxWriteSpeed:N0} KB/s" : Loc.T("Read-only");
 
         var features = new List<string>();
@@ -196,7 +196,7 @@ public sealed partial class DriveDiscInfoPage : Page
         if (drive is not null)
         {
             sb.AppendLine($"Drive: {drive.DisplayName} (Firmware {drive.Revision})");
-            sb.AppendLine($"Max Read: {drive.MaxReadSpeed} KB/s | Max Write: {drive.MaxWriteSpeed} KB/s");
+            sb.AppendLine($"Max Read: {(drive.MaxReadSpeed > 0 ? DriveModel.FormatReadSpeed(drive.MaxReadSpeed) : "—")} | Max Write: {drive.MaxWriteSpeed} KB/s");
         }
         sb.AppendLine($"Disc: {_lastDiscInfo.DiscTypeDescription} | Label: {_lastDiscInfo.DiscLabel}");
         sb.AppendLine($"Total: {FormatHelper.FormatBytes(_lastDiscInfo.TotalSizeBytes)} | Used: {FormatHelper.FormatBytes(_lastDiscInfo.UsedSizeBytes)} | Free: {FormatHelper.FormatBytes(_lastDiscInfo.FreeSizeBytes)}");

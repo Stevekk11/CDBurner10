@@ -1014,12 +1014,16 @@ internal static class ScsiOpticalDevice
                             string errSuffix = tracker.BadSectorCount > 0
                                 ? $" (Read errors: {tracker.BadSectorCount})"
                                 : string.Empty;
+                            double fbSpeedKBps = sw.Elapsed.TotalSeconds >= 0.5 && readSoFar > 0
+                                ? (readSoFar * 2048.0 / 1024.0) / sw.Elapsed.TotalSeconds
+                                : 0;
                             progress?.Report(new BurnProgress(
                                 BurnPhase.Grabbing,
                                 curPct,
                                 BufferPercent: fbBufPct,
                                 Message: $"Reading disc... {curPct}% (sector {startLba + readSoFar:N0}){errSuffix}",
-                                ReadErrors: tracker.BadSectorCount));
+                                ReadErrors: tracker.BadSectorCount,
+                                ReadSpeedKBps: fbSpeedKBps));
                         }
                     }
                 }
@@ -1037,6 +1041,9 @@ internal static class ScsiOpticalDevice
                     TimeSpan eta = readSoFar > 0 && sw.Elapsed.TotalSeconds > 0.2
                         ? TimeSpan.FromSeconds((sectorCount - readSoFar) / (readSoFar / sw.Elapsed.TotalSeconds))
                         : TimeSpan.Zero;
+                    double liveReadSpeedKBps = sw.Elapsed.TotalSeconds >= 0.5 && readSoFar > 0
+                        ? (readSoFar * 2048.0 / 1024.0) / sw.Elapsed.TotalSeconds
+                        : 0;
                     string errSuffix = tracker.BadSectorCount > 0
                         ? $" (Read errors: {tracker.BadSectorCount})"
                         : string.Empty;
@@ -1046,7 +1053,8 @@ internal static class ScsiOpticalDevice
                         BufferPercent: bufPct,
                         TimeRemaining: eta,
                         Message: $"Reading disc... {pct}%{errSuffix}",
-                        ReadErrors: tracker.BadSectorCount));
+                        ReadErrors: tracker.BadSectorCount,
+                        ReadSpeedKBps: liveReadSpeedKBps));
                 }
             }
 

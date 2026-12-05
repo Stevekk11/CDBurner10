@@ -27,7 +27,8 @@ public sealed record MovieCopyProgress(
     int ConvertedCount = 0,
     int TotalToConvert = 0,
     string? ConvertingFileName = null,
-    int ReadBufferPercent = -1);
+    int ReadBufferPercent = -1,
+    double ReadSpeedKBps = 0);
 
 public sealed record MovieCopyResult(
     int FilesCopied,
@@ -422,6 +423,10 @@ public sealed class DiscMovieCopier
                         : $"Completed copying {filesCopied} movie(s).")
                     : $"Copying {fileIdx}/{totalFiles}: {fileName} ({pct}%)";
 
+                double readSpeedKBps = sw.Elapsed.TotalSeconds >= 0.5 && copied > 0 && !string.IsNullOrEmpty(fileName)
+                    ? (copied / 1024.0) / sw.Elapsed.TotalSeconds
+                    : 0;
+
                 progress?.Report(new MovieCopyProgress(
                     fileIdx,
                     totalFiles,
@@ -434,7 +439,8 @@ public sealed class DiscMovieCopier
                     ConvertedCount: doneConv,
                     TotalToConvert: totalToConvert,
                     ConvertingFileName: conv,
-                    ReadBufferPercent: Volatile.Read(ref activeReadBuffer)?.BufferPercent ?? -1));
+                    ReadBufferPercent: Volatile.Read(ref activeReadBuffer)?.BufferPercent ?? -1,
+                    ReadSpeedKBps: readSpeedKBps));
             }
         }, ct);
     }

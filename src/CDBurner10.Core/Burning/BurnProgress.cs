@@ -22,7 +22,8 @@ public sealed record BurnProgress(
     int CurrentTrack = 0,
     int TotalTracks = 0,
     string Message = "",
-    int ReadErrors = 0);
+    int ReadErrors = 0,
+    double ReadSpeedKBps = 0);
 
 public readonly record struct LbaRange(long StartLba, long EndLba)
 {

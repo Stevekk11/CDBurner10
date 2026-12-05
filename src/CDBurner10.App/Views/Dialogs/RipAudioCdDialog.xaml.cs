@@ -226,7 +226,11 @@ public sealed partial class RipAudioCdDialog : ContentDialog
                 {
                     double combined = Math.Clamp((idx * 100.0 + p.Percent) / selected.Count, 0, 100);
                     RipProgressBar.Value = combined;
+                    string spd = p.ReadSpeedKBps > 0
+                        ? $" • {DriveModel.CalculateSpeedMultiplier(p.ReadSpeedKBps, OpticalDiscType.CdRom):0.0}×"
+                        : string.Empty;
                     RipStatusText.Text = Loc.F("Ripping Track {0:D2} ({1}/{2})... {3}%", tr.TrackNumber, idx + 1, selected.Count, p.Percent) +
+                                         spd +
                                          $" • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.BufferPercent, 0, 100)}%";
                     op.Report(combined, BurnPhase.Grabbing, p.TimeRemaining);
                 });

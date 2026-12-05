@@ -284,8 +284,11 @@ public sealed partial class CopyMoviesPage : Page
         {
             if (_copyCts?.IsCancellationRequested == true) return;
             CopyProgressBar.Value = p.Percent;
+            string spd = p.ReadSpeedKBps > 0
+                ? $" • {DriveModel.CalculateSpeedMultiplier(p.ReadSpeedKBps, OpticalDiscType.None):0.0}×"
+                : string.Empty;
             ProgressText.Text = p.ReadBufferPercent >= 0 && !string.IsNullOrEmpty(p.CurrentFileName)
-                ? $"{Loc.TranslateDynamicStatus(p.Message)} • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%"
+                ? $"{Loc.TranslateDynamicStatus(p.Message)}{spd} • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%"
                 : Loc.TranslateDynamicStatus(p.Message);
 
             if (p.TotalToConvert > 0)

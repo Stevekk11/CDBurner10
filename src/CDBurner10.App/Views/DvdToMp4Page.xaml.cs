@@ -855,7 +855,12 @@ public sealed partial class DvdToMp4Page : Page
         AppendLog($"Output: {destination} • Chapters: {selectedChapter?.DisplayName ?? "All chapters"}");
         AppendLog($"Encoder: {resolvedEncoder}, CRF {crf} ({preset}), Audio: {selectedAudio?.DisplayName ?? "None"}, Subtitles: {selectedSubtitle?.DisplayName ?? "None"}, Deinterlace: {options.Deinterlace}");
         if (IsOpticalMode)
-            AppendLog($"Read speed: {(readSpeed > 0 ? readSpeed + " KB/s" : "Maximum")} • 32 MB Drive Read Buffer pipe: {(options.UseReadBufferPipe ? "On" : "Off")}");
+        {
+            string readSpeedText = readSpeed > 0
+                ? DriveModel.FormatReadSpeed(readSpeed, OpticalDiscType.DvdRom)
+                : "Maximum";
+            AppendLog($"Read speed: {readSpeedText} • 32 MB Drive Read Buffer pipe: {(options.UseReadBufferPipe ? "On" : "Off")}");
+        }
         if (IsOpticalMode && _sourceCssProtected)
             AppendLog("CSS copy protection detected. Decrypting the disc with libdvdcss...");
         if (info.IsUnfinalizedRaw)
@@ -888,6 +893,7 @@ public sealed partial class DvdToMp4Page : Page
             var details = new List<string>();
             if (p.Fps > 0) details.Add($"{p.Fps:0} fps");
             if (p.Speed > 0) details.Add($"{p.Speed:0.0}×");
+            else if (p.ReadSpeedKBps > 0) details.Add($"{DriveModel.CalculateSpeedMultiplier(p.ReadSpeedKBps, OpticalDiscType.DvdRom):0.0}×");
             if (p.ReadBufferPercent >= 0) details.Add($"{Loc.T("Drive Read Buffer")}: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%");
             if (p.TimeRemaining > TimeSpan.Zero) details.Add($"{Loc.T("ETA")} {FormatHelper.FormatDuration(p.TimeRemaining)}");
             ProgressDetailText.Text = string.Join(" • ", details);

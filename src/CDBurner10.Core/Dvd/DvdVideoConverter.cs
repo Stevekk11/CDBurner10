@@ -169,7 +169,8 @@ public sealed record DvdMp4Progress(
     TimeSpan TimeRemaining,
     string Message,
     string? LogLine = null,
-    int ReadBufferPercent = -1);
+    int ReadBufferPercent = -1,
+    double ReadSpeedKBps = 0);
 
 /// <summary>
 /// Converts the main movie of a DVD-Video ISO or VIDEO_TS folder to H.264/AAC
@@ -1406,7 +1407,8 @@ public static class DvdVideoConverter
                             0,
                             bp.TimeRemaining,
                             $"Reading multi-PGC chapter {localIdx + 1}/{multiPgcPlayableChapters.Count} (Ch {ch.ChapterNumber})... {bp.Percent}%",
-                            ReadBufferPercent: bp.BufferPercent));
+                            ReadBufferPercent: bp.BufferPercent,
+                            ReadSpeedKBps: bp.ReadSpeedKBps));
                     });
 
                     var walkOpts = new DvdWalkOptions
@@ -1464,7 +1466,8 @@ public static class DvdVideoConverter
                         0,
                         bp.TimeRemaining,
                         bp.Message ?? $"Reading DVD via libdvdnav... {bp.Percent}%",
-                        ReadBufferPercent: bp.BufferPercent));
+                        ReadBufferPercent: bp.BufferPercent,
+                        ReadSpeedKBps: bp.ReadSpeedKBps));
                 });
 
                 int walkTitle = options.TitleNumber > 0 ? options.TitleNumber : info.TitleNumber;

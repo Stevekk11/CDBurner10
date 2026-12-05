@@ -499,16 +499,22 @@ public sealed class DiscGrabber
                     {
                         var wavPath = Path.Combine(options.TargetPath, $"Track{trackNum}.wav");
                         int lastAudioBufPct = 0;
+                        var audioSw = System.Diagnostics.Stopwatch.StartNew();
+                        double trackTotalKB = track.SizeBlocks * 2352.0 / 1024.0;
                         var trackProg = new Progress<double>(pct =>
                         {
                             int overall = (int)Math.Clamp((idx * 100.0 + pct) / Math.Max(1, totalTracks), 0, 100);
+                            double readSpeedKBps = audioSw.Elapsed.TotalSeconds >= 0.5 && pct > 0 && trackTotalKB > 0
+                                ? (trackTotalKB * (pct / 100.0)) / audioSw.Elapsed.TotalSeconds
+                                : 0;
                             progress?.Report(new BurnProgress(
                                 BurnPhase.Grabbing,
                                 overall,
                                 BufferPercent: Volatile.Read(ref lastAudioBufPct),
                                 CurrentTrack: idx + 1,
                                 TotalTracks: totalTracks,
-                                Message: $"Grabbing audio track {idx + 1}/{totalTracks}... {overall}%"));
+                                Message: $"Grabbing audio track {idx + 1}/{totalTracks}... {overall}%",
+                                ReadSpeedKBps: readSpeedKBps));
                         });
                         var audioTracker = CdAudioDevice.RipTrackToWav(
                             options.Drive.Letter,
@@ -535,7 +541,8 @@ public sealed class DiscGrabber
                                 CurrentTrack: idx + 1,
                                 TotalTracks: totalTracks,
                                 Message: $"Grabbing data track {idx + 1}/{totalTracks}... {overall}%",
-                                ReadErrors: bp.ReadErrors));
+                                ReadErrors: bp.ReadErrors,
+                                ReadSpeedKBps: bp.ReadSpeedKBps));
                         });
                         var dataTracker = ScsiOpticalDevice.GrabDataSectorsToFile(
                             options.Drive.Letter,
@@ -588,12 +595,22 @@ public sealed class DiscGrabber
                 if (isAudio)
                 {
                     int lastAudioBufPct = 0;
+                    var discInfo = options.Drive.GetDiscInfo(refresh: false);
+                    var track = discInfo.Sessions.SelectMany(s => s.Tracks).FirstOrDefault(t => t.TrackNumber == trackNumber);
+                    double trackTotalKB = (track?.SizeBlocks ?? 0) * 2352.0 / 1024.0;
+                    var audioSw = System.Diagnostics.Stopwatch.StartNew();
                     var trackProg = new Progress<double>(pct =>
+                    {
+                        double readSpeedKBps = audioSw.Elapsed.TotalSeconds >= 0.5 && pct > 0 && trackTotalKB > 0
+                            ? (trackTotalKB * (pct / 100.0)) / audioSw.Elapsed.TotalSeconds
+                            : 0;
                         progress?.Report(new BurnProgress(
                             BurnPhase.Grabbing,
                             (int)Math.Clamp(pct, 0, 100),
                             BufferPercent: Volatile.Read(ref lastAudioBufPct),
-                            Message: $"Grabbing audio track {trackNumber}... {(int)pct}%")));
+                            Message: $"Grabbing audio track {trackNumber}... {(int)pct}%",
+                            ReadSpeedKBps: readSpeedKBps));
+                    });
                     tracker = CdAudioDevice.RipTrackToWav(
                         options.Drive.Letter,
                         trackNumber,

@@ -1796,13 +1796,18 @@ public static class DvdNavigationWalker
             ? $" (Skipped bad sectors: {badSectorCount:N0})"
             : string.Empty;
 
+        double readSpeedKBps = elapsed.TotalSeconds >= 0.5 && blocksWritten > 0
+            ? (blocksWritten * (double)BlockSize / 1024.0) / elapsed.TotalSeconds
+            : 0;
+
         progress.Report(new BurnProgress(
             BurnPhase.Grabbing,
             percent,
             BufferPercent: bufferPercent,
             TimeRemaining: remaining,
             Message: $"Reading DVD title {titleNumber} (navigated)... {percent}%{errSuffix}",
-            ReadErrors: badSectorCount));
+            ReadErrors: badSectorCount,
+            ReadSpeedKBps: readSpeedKBps));
     }
 
     internal static (int Percent, TimeSpan Remaining)? ComputeWalkProgress(

@@ -232,32 +232,46 @@ public sealed class DriveModel
         SupportedReadSpeeds = BuildReadSpeedPresets(MaxReadSpeed, detectedMedia);
     }
 
+    public static double GetBase1xSpeedKBps(OpticalDiscType mediaType = OpticalDiscType.None, int speedKBpsHint = 0)
+    {
+        bool isCd = BurningEngine.IsCdDisc(mediaType) ||
+                    (mediaType == OpticalDiscType.None && speedKBpsHint > 0 && speedKBpsHint <= 10500);
+        if (isCd)
+            return 176.4;
+
+        bool isBd = (mediaType & (OpticalDiscType.BdRom | OpticalDiscType.BdR | OpticalDiscType.BdRDl | OpticalDiscType.BdRe)) != 0 ||
+                    (mediaType == OpticalDiscType.None && speedKBpsHint > 25000);
+        return isBd ? 4500.0 : 1385.0;
+    }
+
+    public static double CalculateSpeedMultiplier(double speedKBps, OpticalDiscType mediaType = OpticalDiscType.None)
+    {
+        if (speedKBps <= 0)
+            return 0;
+        double base1x = GetBase1xSpeedKBps(mediaType, (int)Math.Round(speedKBps));
+        return speedKBps / base1x;
+    }
+
+    public static string FormatReadSpeed(int speedKBps, OpticalDiscType mediaType = OpticalDiscType.None)
+    {
+        if (speedKBps <= 0)
+            return "Maximum";
+        double mult = Math.Round(CalculateSpeedMultiplier(speedKBps, mediaType), 1);
+        return $"{mult:0.#}x ({speedKBps:N0} KB/s)";
+    }
+
     public static IReadOnlyList<DriveSpeedModel> BuildReadSpeedPresets(int maxReadKBps, OpticalDiscType mediaType = OpticalDiscType.None)
     {
         var list = new List<DriveSpeedModel> { new(0, 0) };
 
-        bool isCd = BurningEngine.IsCdDisc(mediaType) ||
-                    (mediaType == OpticalDiscType.None && maxReadKBps > 0 && maxReadKBps <= 10500);
-        bool isBd = (mediaType & (OpticalDiscType.BdRom | OpticalDiscType.BdR | OpticalDiscType.BdRDl | OpticalDiscType.BdRe)) != 0 ||
-                    (mediaType == OpticalDiscType.None && maxReadKBps > 25000);
-
-        double base1xKBps;
-        int[] multipliers;
-        if (isCd)
-        {
-            base1xKBps = 176.4;
-            multipliers = [52, 48, 40, 32, 24, 16, 12, 8, 4, 2, 1];
-        }
-        else if (isBd)
-        {
-            base1xKBps = 4500.0;
-            multipliers = [16, 12, 8, 6, 4, 2, 1];
-        }
-        else
-        {
-            base1xKBps = 1385.0;
-            multipliers = [24, 20, 16, 12, 8, 6, 4, 2, 1];
-        }
+        double base1xKBps = GetBase1xSpeedKBps(mediaType, maxReadKBps);
+        bool isCd = base1xKBps < 200.0;
+        bool isBd = base1xKBps > 4000.0;
+        int[] multipliers = isCd
+            ? [52, 48, 40, 32, 24, 16, 12, 8, 4, 2, 1]
+            : isBd
+                ? [16, 12, 8, 6, 4, 2, 1]
+                : [24, 20, 16, 12, 8, 6, 4, 2, 1];
 
         int maxRealisticKBps = (int)Math.Round(multipliers[0] * base1xKBps);
         int minFloorKBps = (int)Math.Round((isCd ? 48 : isBd ? 12 : 16) * base1xKBps);

@@ -549,15 +549,17 @@ public sealed partial class CopyDiscPage : Page
 
         using var op = AppServices.Current.Operations.Begin(opTitle, opStart);
 
+        var sourceMediaType = _sourceDiscInfo?.DiscType ?? OpticalDiscType.None;
         var progress = new Progress<BurnProgress>(p =>
         {
             _cancelGuard.ReportProgress(p);
             CopyProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
             ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{Loc.T(p.Phase.ToString())} ({p.Percent}%)" : Loc.TranslateDynamicStatus(p.Message);
             var rem = p.TimeRemaining > TimeSpan.Zero ? $" • {Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
+            var spd = p.ReadSpeedKBps > 0 ? $" • {DriveModel.CalculateSpeedMultiplier(p.ReadSpeedKBps, sourceMediaType):0.0}×" : string.Empty;
             var buf = p.Phase == BurnPhase.Grabbing ? $" • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.BufferPercent, 0, 100)}%" : string.Empty;
             var errs = p.ReadErrors > 0 ? $" • {Loc.T("Read errors")}: {p.ReadErrors}" : string.Empty;
-            ProgressTimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}{buf}{errs}";
+            ProgressTimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}{spd}{buf}{errs}";
             op.Report(p);
             if (!string.IsNullOrWhiteSpace(p.Message) && p.Message != lastLogged && p.Phase is not (BurnPhase.Burning or BurnPhase.Grabbing))
             {
@@ -578,6 +580,7 @@ public sealed partial class CopyDiscPage : Page
                     lastMilestone = milestone;
                     var extra = new List<string> { $"elapsed {FormatHelper.FormatDuration(sw.Elapsed)}" };
                     if (p.TimeRemaining > TimeSpan.Zero) extra.Add($"ETA {FormatHelper.FormatDuration(p.TimeRemaining)}");
+                    if (p.ReadSpeedKBps > 0) extra.Add($"{DriveModel.CalculateSpeedMultiplier(p.ReadSpeedKBps, sourceMediaType):0.0}×");
                     if (p.Phase is BurnPhase.Burning or BurnPhase.Grabbing && p.BufferPercent > 0) extra.Add($"buffer {p.BufferPercent}%");
                     if (p.TotalTracks > 0) extra.Add($"track {p.CurrentTrack}/{p.TotalTracks}");
                     if (p.ReadErrors > 0) extra.Add($"read errors {p.ReadErrors}");
