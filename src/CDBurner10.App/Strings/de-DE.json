@@ -940,6 +940,7 @@
   "Optical disc copied successfully.": "Optische Disc erfolgreich kopiert.",
   "Optical Drive": "Optisches Laufwerk",
   "Optical Drive (Copy Disc)": "Optisches Laufwerk (Disc kopieren)",
+  "Optical Drive (Direct single-pass)": "Optisches Laufwerk (direkt in einem Durchgang)",
   "Optical Drive Status": "Status des optischen Laufwerks",
   "Optical Media Suite": "Optische Medien-Suite",
   "Optimize disc count (fewest discs — bin packing)": "Disc-Anzahl optimieren (wenigste Discs — Bin Packing)",

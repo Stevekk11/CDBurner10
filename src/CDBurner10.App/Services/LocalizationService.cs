@@ -255,10 +255,21 @@ public sealed class LocalizationService
 
         if (root is RadioButtons radioButtons)
         {
-            foreach (var item in radioButtons.Items)
+            int sel = radioButtons.SelectedIndex;
+            for (int i = 0; i < radioButtons.Items.Count; i++)
             {
-                if (item is DependencyObject dep) TranslateTreeInternal(dep, visited);
+                if (radioButtons.Items[i] is DependencyObject dep)
+                {
+                    TranslateTreeInternal(dep, visited);
+                }
+                else if (radioButtons.Items[i] is string str && !string.IsNullOrWhiteSpace(str))
+                {
+                    if (TryTranslateTracked(radioButtons, $"Item[{i}]", str, out var strText))
+                        radioButtons.Items[i] = strText;
+                }
             }
+            if (sel >= 0 && sel < radioButtons.Items.Count && radioButtons.SelectedIndex != sel)
+                radioButtons.SelectedIndex = sel;
         }
 
         if (root is ContentControl cc && cc.Content is DependencyObject ccDep && root is not NavigationView && root is not Expander)

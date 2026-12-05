@@ -34,8 +34,8 @@
                         MaxColumns="2"
                         SelectedIndex="0"
                         SelectionChanged="SourceModeRadio_SelectionChanged">
-                        <x:String>Optical Drive (Direct single-pass)</x:String>
-                        <x:String>ISO / MPG File or VIDEO_TS Folder</x:String>
+                        <RadioButton Content="Optical Drive (Direct single-pass)" />
+                        <RadioButton Content="ISO / MPG File or VIDEO_TS Folder" />
                     </RadioButtons>
 
                     <!-- Direct Optical Drive Panel -->
