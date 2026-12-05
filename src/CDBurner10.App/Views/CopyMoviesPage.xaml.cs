@@ -285,8 +285,8 @@ public sealed partial class CopyMoviesPage : Page
             if (_copyCts?.IsCancellationRequested == true) return;
             CopyProgressBar.Value = p.Percent;
             ProgressText.Text = p.ReadBufferPercent >= 0 && !string.IsNullOrEmpty(p.CurrentFileName)
-                ? $"{Loc.T(p.Message)} • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%"
-                : Loc.T(p.Message);
+                ? $"{Loc.TranslateDynamicStatus(p.Message)} • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%"
+                : Loc.TranslateDynamicStatus(p.Message);
 
             if (p.TotalToConvert > 0)
             {

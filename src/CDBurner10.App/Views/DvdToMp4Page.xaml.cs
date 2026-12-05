@@ -409,7 +409,7 @@ public sealed partial class DvdToMp4Page : Page
             var statusProgress = new Progress<string>(msg =>
             {
                 if (!cts.IsCancellationRequested && ReferenceEquals(_probeCts, cts))
-                    DvdInfoText.Text = Loc.T(msg);
+                    DvdInfoText.Text = Loc.TranslateDynamicStatus(msg);
             });
             bool useMenuVmProbe = AppServices.Current.Settings.Current.DvdMenuProbeTitleDetection;
             var info = await DvdVideoConverter.ProbeAsync(
@@ -882,7 +882,7 @@ public sealed partial class DvdToMp4Page : Page
 
             ConvertProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
             ProgressPercentText.Text = $"{p.Percent}%";
-            ProgressStatusText.Text = $"{Loc.T(p.Message)} ({resolvedEncoder})";
+            ProgressStatusText.Text = $"{Loc.TranslateDynamicStatus(p.Message)} ({resolvedEncoder})";
             op.Report(p.Percent, BurnPhase.Converting, p.TimeRemaining);
 
             var details = new List<string>();

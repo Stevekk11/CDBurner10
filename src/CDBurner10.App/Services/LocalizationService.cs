@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Dvd;
 using Microsoft.UI.Xaml;
@@ -37,6 +38,7 @@ public sealed class LocalizationService
     }
 
     private static readonly ConditionalWeakTable<DependencyObject, Dictionary<string, TrackedText>> Originals = new();
+    private static readonly ConditionalWeakTable<ListViewBase, object?> HookedListViews = new();
 
     private Dictionary<string, string> _activeMap = new(StringComparer.Ordinal);
     private string _currentCulture = "en-US";
@@ -398,6 +400,18 @@ public sealed class LocalizationService
                     dlg.CloseButtonText = dcText;
                 break;
 
+            case ListViewBase lvb:
+                if (!HookedListViews.TryGetValue(lvb, out _))
+                {
+                    HookedListViews.Add(lvb, null);
+                    lvb.ContainerContentChanging += (_, args) =>
+                    {
+                        if (!args.InRecycleQueue && args.ItemContainer is not null)
+                            TranslateTree(args.ItemContainer);
+                    };
+                }
+                break;
+
             case ContentControl cc when cc.Content is string s && !string.IsNullOrWhiteSpace(s):
                 // Skip language selector items so native language names stay readable
                 if (cc is ComboBoxItem cbi && cbi.Tag is string tag &&
@@ -521,4 +535,91 @@ public static class Loc
         {
             DisplayNameOverride = $"{LocalizeDvdLanguage(t.Language)} ({T("DVD subtitles")})"
         }).ToList();
+
+    private static readonly (Regex Pattern, Func<Match, string> Formatter)[] DynamicStatusRules =
+    [
+        (new Regex(@"^Reading DVD title (\d+) \(navigated\)\.\.\. (\d+)%(?: \((\d+) bad sectors?\))?$", RegexOptions.Compiled),
+            m => F("Reading DVD title {0} (navigated)... {1}%", m.Groups[1].Value, m.Groups[2].Value)
+                 + (m.Groups[3].Success ? " " + F("({0} bad sector(s))", m.Groups[3].Value) : string.Empty)),
+        (new Regex(@"^Reading DVD title (\d+) \((\d+) chapter\(s\)(?:, Chapter (\d+))?(?:, Angle (\d+))?\) via libdvdnav\.\.\.$", RegexOptions.Compiled),
+            m => F("Reading DVD title {0} ({1} chapter(s){2}{3}) via libdvdnav...",
+                m.Groups[1].Value,
+                m.Groups[2].Value,
+                m.Groups[3].Success ? ", " + F("Chapter {0}", m.Groups[3].Value) : string.Empty,
+                m.Groups[4].Success ? ", " + F("Angle {0}", m.Groups[4].Value) : string.Empty)),
+        (new Regex(@"^Testing menu button (\d+)\.\.\.$", RegexOptions.Compiled),
+            m => F("Testing menu button {0}...", m.Groups[1].Value)),
+        (new Regex(@"^Navigating DVD menus \(skipping pre-menu Title (\d+)\)\.\.\.$", RegexOptions.Compiled),
+            m => F("Navigating DVD menus (skipping pre-menu Title {0})...", m.Groups[1].Value)),
+        (new Regex(@"^Inspecting Title (\d+) streams\.\.\.$", RegexOptions.Compiled),
+            m => F("Inspecting Title {0} streams...", m.Groups[1].Value)),
+        (new Regex(@"^Reading multi-PGC chapter (\d+)/(\d+)(.*)$", RegexOptions.Compiled),
+            m => F("Reading multi-PGC chapter {0}/{1}{2}", m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value)),
+        (new Regex(@"^Starting chapter (\d+)/(\d+)\.\.\.$", RegexOptions.Compiled),
+            m => F("Starting chapter {0}/{1}...", m.Groups[1].Value, m.Groups[2].Value)),
+        (new Regex(@"^Reading DVD via libdvdnav\.\.\. (\d+)%$", RegexOptions.Compiled),
+            m => F("Reading DVD via libdvdnav... {0}%", m.Groups[1].Value)),
+        (new Regex(@"^Recognizing DVD subtitles \(([^,]+), ch (\d+)/(\d+)\)\.\.\. (\d+)/(\d+)$", RegexOptions.Compiled),
+            m => F("Recognizing DVD subtitles ({0}, ch {1}/{2})... {3}/{4}", m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value, m.Groups[5].Value)),
+        (new Regex(@"^Recognizing DVD subtitles \(([^)]+)\)\.\.\. (\d+)/(\d+)$", RegexOptions.Compiled),
+            m => F("Recognizing DVD subtitles ({0})... {1}/{2}", m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value)),
+        (new Regex(@"^Recognizing DVD subtitles \(([^)]+)\)\.\.\.$", RegexOptions.Compiled),
+            m => F("Recognizing DVD subtitles ({0})...", m.Groups[1].Value)),
+        (new Regex(@"^Reading unfinalized DVD-R from sector ([^\s.]+)\.\.\.$", RegexOptions.Compiled),
+            m => F("Reading unfinalized DVD-R from sector {0}...", m.Groups[1].Value)),
+        (new Regex(@"^Reading unfinalized DVD-R\.\.\. (\d+)%$", RegexOptions.Compiled),
+            m => F("Reading unfinalized DVD-R... {0}%", m.Groups[1].Value)),
+        (new Regex(@"^Unfinalized DVD detected — recovering raw MPEG-2 video from sector ([^\s.]+)\.\.\.$", RegexOptions.Compiled),
+            m => F("Unfinalized DVD detected — recovering raw MPEG-2 video from sector {0}...", m.Groups[1].Value)),
+        (new Regex(@"^Recovered ([^\s]+) MPEG-2 sectors \(([^)]+) MB\) from unfinalized DVD\.$", RegexOptions.Compiled),
+            m => F("Recovered {0} MPEG-2 sectors ({1} MB) from unfinalized DVD.", m.Groups[1].Value, m.Groups[2].Value)),
+        (new Regex(@"^Reading disc\.\.\. (\d+)%(.*)$", RegexOptions.Compiled),
+            m => F("Reading disc... {0}%", m.Groups[1].Value) + m.Groups[2].Value),
+        (new Regex(@"^Verifying\.\.\. (\d+)%$", RegexOptions.Compiled),
+            m => F("Verifying... {0}%", m.Groups[1].Value)),
+        (new Regex(@"^Writing image\.\.\. (\d+)%$", RegexOptions.Compiled),
+            m => F("Writing image... {0}%", m.Groups[1].Value)),
+        (new Regex(@"^Writing DVD-Video\.\.\. (\d+)%$", RegexOptions.Compiled),
+            m => F("Writing DVD-Video... {0}%", m.Groups[1].Value)),
+        (new Regex(@"^Saving UDF ISO\.\.\. (\d+)%$", RegexOptions.Compiled),
+            m => F("Saving UDF ISO... {0}%", m.Groups[1].Value)),
+        (new Regex(@"^Saving ISO\.\.\. (\d+)%$", RegexOptions.Compiled),
+            m => F("Saving ISO... {0}%", m.Groups[1].Value)),
+        (new Regex(@"^Performing secure erase\.\.\. (\d+)%$", RegexOptions.Compiled),
+            m => F("Performing secure erase... {0}%", m.Groups[1].Value)),
+        (new Regex(@"^Performing quick erase\.\.\. (\d+)%$", RegexOptions.Compiled),
+            m => F("Performing quick erase... {0}%", m.Groups[1].Value)),
+        (new Regex(@"^Preparing file system \(copy (\d+)/(\d+)\)\.\.\.$", RegexOptions.Compiled),
+            m => F("Preparing file system (copy {0}/{1})...", m.Groups[1].Value, m.Groups[2].Value)),
+        (new Regex(@"^Converting track (\d+)/(\d+)(.*)$", RegexOptions.Compiled),
+            m => F("Converting track {0}/{1}{2}", m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value)),
+        (new Regex(@"^Grabbing audio track (\d+)/(\d+)\.\.\. (\d+)%$", RegexOptions.Compiled),
+            m => F("Grabbing audio track {0}/{1}... {2}%", m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value)),
+        (new Regex(@"^Track (\d+) grabbed\.$", RegexOptions.Compiled),
+            m => F("Track {0} grabbed.", m.Groups[1].Value)),
+        (new Regex(@"^Burning audio track (\d+)/(\d+)(.*)$", RegexOptions.Compiled),
+            m => F("Burning audio track {0}/{1}{2}", m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value)),
+        (new Regex(@"^Encoding title (\d+)/(\d+)(.*)$", RegexOptions.Compiled),
+            m => F("Encoding title {0}/{1}{2}", m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value)),
+        (new Regex(@"^Authoring VIDEO_TS\.\.\. (\d+)%$", RegexOptions.Compiled),
+            m => F("Authoring VIDEO_TS... {0}%", m.Groups[1].Value)),
+    ];
+
+    public static string TranslateDynamicStatus(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return string.Empty;
+
+        string exact = T(message);
+        if (!string.Equals(exact, message, StringComparison.Ordinal))
+            return exact;
+
+        foreach (var (pattern, formatter) in DynamicStatusRules)
+        {
+            var m = pattern.Match(message);
+            if (m.Success)
+                return formatter(m);
+        }
+
+        return message;
+    }
 }

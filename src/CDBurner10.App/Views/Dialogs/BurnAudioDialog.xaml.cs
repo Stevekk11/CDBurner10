@@ -164,7 +164,7 @@ public sealed partial class BurnAudioDialog : ContentDialog
         {
             _cancelGuard.ReportProgress(p);
             BurnProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
-            PhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{Loc.T(p.Phase.ToString())} ({p.Percent}%)" : Loc.T(p.Message);
+            PhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{Loc.T(p.Phase.ToString())} ({p.Percent}%)" : Loc.TranslateDynamicStatus(p.Message);
             BufferText.Text = $"{Loc.T("Device Buffer")}: {p.BufferPercent}%";
             var rem = p.TimeRemaining > TimeSpan.Zero ? $" • {Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
             TimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}";

@@ -177,7 +177,7 @@ public sealed partial class BurnDataDialog : ContentDialog
             WritePercentText.Text = $"{Loc.T("Write Progress")}: {p.Percent}%";
             BufferProgressBar.Value = Math.Clamp(p.BufferPercent, 0, 100);
             BufferPercentText.Text = $"{Loc.T("Device Buffer")}: {p.BufferPercent}%";
-            PhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? Loc.T(p.Phase.ToString()) : Loc.T(p.Message);
+            PhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? Loc.T(p.Phase.ToString()) : Loc.TranslateDynamicStatus(p.Message);
             var rem = p.TimeRemaining > TimeSpan.Zero ? $" • {Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
             TimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}";
             op.Report(p);

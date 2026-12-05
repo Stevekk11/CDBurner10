@@ -307,7 +307,7 @@ public sealed partial class CoverPrintPage : Page
                 {
                     case PrintTaskCompletion.Submitted:
                         ShowStatus(InfoBarSeverity.Success, "Print Job Submitted",
-                            $"Sent '{plan.JobTitle}' to the printer.");
+                            Loc.F("Sent '{0}' to the printer.", plan.JobTitle));
                         break;
                     case PrintTaskCompletion.Canceled:
                     case PrintTaskCompletion.Abandoned:

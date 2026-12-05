@@ -353,6 +353,7 @@ public sealed partial class DiscCapacityBar : UserControl
             CornerRadius = new CornerRadius(8)
         };
         LocalizationService.Current.TranslateTree(dialog);
+        dialog.Opened += (_, _) => LocalizationService.Current.TranslateTree(dialog);
 
         if (await dialog.ShowAsync() == ContentDialogResult.Primary && !double.IsNaN(mbBox.Value))
         {

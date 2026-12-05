@@ -144,7 +144,7 @@ public sealed partial class CopyDiscPage : Page
         var statusProgress = new Progress<string>(msg =>
         {
             if (scanVersion == _sourceScanVersion)
-                SourceDiscStatusText.Text = Loc.T(msg);
+                SourceDiscStatusText.Text = Loc.TranslateDynamicStatus(msg);
         });
 
         bool useMenuVmProbe = AppServices.Current.Settings.Current.DvdMenuProbeTitleDetection;
@@ -464,7 +464,7 @@ public sealed partial class CopyDiscPage : Page
         if (!navigatedMpg && !unfinalizedMpg && cssProtected && !DvdCssReader.IsAvailable)
         {
             ShowStatus(InfoBarSeverity.Error, "libdvdcss Missing",
-                $"CSS-protected DVD detected, but '{DvdCssReader.DllName}' was not found next to the application.");
+                Loc.F("CSS-protected DVD detected, but '{0}' was not found next to the application.", DvdCssReader.DllName));
             return;
         }
 
@@ -553,7 +553,7 @@ public sealed partial class CopyDiscPage : Page
         {
             _cancelGuard.ReportProgress(p);
             CopyProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
-            ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{Loc.T(p.Phase.ToString())} ({p.Percent}%)" : Loc.T(p.Message);
+            ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{Loc.T(p.Phase.ToString())} ({p.Percent}%)" : Loc.TranslateDynamicStatus(p.Message);
             var rem = p.TimeRemaining > TimeSpan.Zero ? $" • {Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
             var buf = p.Phase == BurnPhase.Grabbing ? $" • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.BufferPercent, 0, 100)}%" : string.Empty;
             var errs = p.ReadErrors > 0 ? $" • {Loc.T("Read errors")}: {p.ReadErrors}" : string.Empty;
@@ -672,26 +672,26 @@ public sealed partial class CopyDiscPage : Page
                 }
 
                 string savedSummary = outputFiles.Count > 1
-                    ? $"{outputFiles.Count} chapter files"
+                    ? Loc.F("{0} chapter files", outputFiles.Count)
                     : $"'{Path.GetFileName(primaryOut)}'";
 
                 if (grabResult.BadSectorCount > 0)
                 {
-                    string actionVerb = grabResult.ModeUsed == DiscReadMode.Navigated ? "skipped" : "zero-filled";
-                    string shortVerb = grabResult.ModeUsed == DiscReadMode.Navigated ? "skipped" : "padded";
+                    string actionVerb = Loc.T(grabResult.ModeUsed == DiscReadMode.Navigated ? "skipped" : "zero-filled");
+                    string shortVerb = Loc.T(grabResult.ModeUsed == DiscReadMode.Navigated ? "skipped" : "padded");
                     ShowStatus(
                         InfoBarSeverity.Warning,
                         "Grab Completed with Read Errors",
-                        $"Saved {savedSummary} with {grabResult.BadSectorCount} unreadable sector(s) {actionVerb}. Check the Event Log for affected LBA ranges.");
-                    op.Complete($"Saved {savedSummary} ({grabResult.BadSectorCount} sector(s) {shortVerb}).");
+                        Loc.F("Saved {0} with {1} unreadable sector(s) {2}. Check the Event Log for affected LBA ranges.", savedSummary, grabResult.BadSectorCount, actionVerb));
+                    op.Complete(Loc.F("Saved {0} ({1} sector(s) {2}).", savedSummary, grabResult.BadSectorCount, shortVerb));
                 }
                 else
                 {
                     ShowStatus(
                         InfoBarSeverity.Success,
                         wantsMpg ? "Video Stream Extracted" : "Grab Completed",
-                        $"Saved {savedSummary}.");
-                    op.Complete($"Saved {savedSummary}.");
+                        Loc.F("Saved {0}.", savedSummary));
+                    op.Complete(Loc.F("Saved {0}.", savedSummary));
                 }
             }
             else
@@ -727,8 +727,8 @@ public sealed partial class CopyDiscPage : Page
                     await sourceDrive.EjectAsync();
                     bool cont = await AppServices.Current.Dialogs.ConfirmAsync(
                         XamlRoot,
-                        "Insert Blank Disc",
-                        $"Source disc has been read and ejected from {sourceDrive.DisplayName}.\nPlease insert a blank writable disc and click Continue.",
+                        Loc.T("Insert Blank Disc"),
+                        Loc.F("Source disc has been read and ejected from {0}.\nPlease insert a blank writable disc and click Continue.", sourceDrive.DisplayName),
                         "Continue",
                         "Cancel");
                     if (!cont)
@@ -768,13 +768,13 @@ public sealed partial class CopyDiscPage : Page
                     ShowStatus(
                         InfoBarSeverity.Warning,
                         "Copy Completed with Read Errors",
-                        $"Disc copied, but {grabResult.BadSectorCount} unreadable source sector(s) were zero-filled. Check the Event Log for affected LBAs.");
-                    op.Complete($"Disc copied ({grabResult.BadSectorCount} sector(s) padded).");
+                        Loc.F("Disc copied, but {0} unreadable source sector(s) were zero-filled. Check the Event Log for affected LBAs.", grabResult.BadSectorCount));
+                    op.Complete(Loc.F("Disc copied ({0} sector(s) padded).", grabResult.BadSectorCount));
                 }
                 else
                 {
                     ShowStatus(InfoBarSeverity.Success, "Copy Completed", "Optical disc copied successfully.");
-                    op.Complete("Optical disc copied successfully.");
+                    op.Complete(Loc.T("Optical disc copied successfully."));
                 }
             }
         }

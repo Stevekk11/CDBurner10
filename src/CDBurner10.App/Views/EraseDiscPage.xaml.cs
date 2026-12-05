@@ -155,7 +155,7 @@ public sealed partial class EraseDiscPage : Page
         var progress = new Progress<EraseProgress>(p =>
         {
             EraseProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
-            ProgressStatusText.Text = string.IsNullOrWhiteSpace(p.Message) ? Loc.F("Erasing... {0}%", p.Percent) : Loc.T(p.Message);
+            ProgressStatusText.Text = string.IsNullOrWhiteSpace(p.Message) ? Loc.F("Erasing... {0}%", p.Percent) : Loc.TranslateDynamicStatus(p.Message);
             ProgressTimeText.Text = p.TimeRemaining > TimeSpan.Zero
                 ? $"{Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}"
                 : $"{p.Percent}%";

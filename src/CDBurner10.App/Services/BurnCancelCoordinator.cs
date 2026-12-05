@@ -212,6 +212,7 @@ public sealed class BurnCancelCoordinator
             XamlRoot = xamlRoot
         };
         LocalizationService.Current.TranslateTree(dialog);
+        dialog.Opened += (_, _) => LocalizationService.Current.TranslateTree(dialog);
 
         using var reg = dismissToken.Register(() =>
         {

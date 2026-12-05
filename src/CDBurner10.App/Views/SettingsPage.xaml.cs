@@ -33,8 +33,8 @@ public sealed partial class SettingsPage : Page
         var s = svc.Current;
 
         SettingsPathSubtitle.Text = svc.IsPortableMode
-            ? $"Portable Mode • Settings stored at: {svc.SettingsFilePath}"
-            : $"Settings stored at: {svc.SettingsFilePath}";
+            ? Loc.F("Portable Mode • Settings stored at: {0}", svc.SettingsFilePath)
+            : Loc.F("Settings stored at: {0}", svc.SettingsFilePath);
 
         // Current window theme
         if (App.MainWindow?.Content is FrameworkElement root)

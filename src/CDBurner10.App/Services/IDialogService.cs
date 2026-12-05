@@ -54,6 +54,7 @@ public class DefaultDialogService : IDialogService
         dialog.RequestedTheme = GetActiveTheme(xamlRoot);
         dialog.CornerRadius = new CornerRadius(8);
         LocalizationService.Current.TranslateTree(dialog);
+        dialog.Opened += (_, _) => LocalizationService.Current.TranslateTree(dialog);
         return dialog;
     }
 

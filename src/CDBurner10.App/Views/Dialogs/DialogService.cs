@@ -133,6 +133,7 @@ public sealed class DialogService : DefaultDialogService
         dialog.RequestedTheme = activeTheme;
         dialog.CornerRadius = new CornerRadius(8);
         LocalizationService.Current.TranslateTree(dialog);
+        dialog.Opened += (_, _) => LocalizationService.Current.TranslateTree(dialog);
         return dialog;
     }
 
