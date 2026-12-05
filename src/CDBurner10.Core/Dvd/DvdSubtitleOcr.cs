@@ -241,6 +241,13 @@ public static class DvdSubtitleOcr
             : null;
     }
 
+    internal static void PreflightOcr(string languageCode, string? configuredTessdataPath)
+    {
+        string tessdataDir = ResolveTessdataDirectory(languageCode, configuredTessdataPath);
+        string lang = string.IsNullOrWhiteSpace(languageCode) ? "eng" : languageCode.Trim();
+        using Engine engine = CreateEngine(tessdataDir, lang);
+    }
+
     internal static async Task<string> ExtractAndOcrToSrtAsync(
         string mpegPath,
         int targetStreamId,
@@ -248,7 +255,8 @@ public static class DvdSubtitleOcr
         string languageCode,
         string? configuredTessdataPath,
         IProgress<(int Current, int Total, TimeSpan Remaining)>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<IReadOnlyList<int>, Task<int?>>? resolveAlternateStreamId = null)
     {
         if (!File.Exists(mpegPath))
             throw new FileNotFoundException("MPEG stream for subtitle OCR was not found.", mpegPath);
@@ -270,16 +278,32 @@ public static class DvdSubtitleOcr
             ct.ThrowIfCancellationRequested();
 
             List<VobSubMergedPack> allPacks = parser.MergeVobSubPacks();
+            int effectiveStreamId = targetStreamId;
             var matchingPacks = allPacks
-                .Where(p => p.StreamId == targetStreamId)
+                .Where(p => p.StreamId == effectiveStreamId)
                 .ToList();
+
+            var availableStreamIds = allPacks
+                .Select(p => p.StreamId)
+                .Distinct()
+                .OrderBy(id => id)
+                .ToList();
+
+            if (matchingPacks.Count == 0 && resolveAlternateStreamId is not null && availableStreamIds.Count > 0)
+            {
+                int? alternateId = resolveAlternateStreamId(availableStreamIds).GetAwaiter().GetResult();
+                if (alternateId is int resolvedId && resolvedId != effectiveStreamId)
+                {
+                    effectiveStreamId = resolvedId;
+                    matchingPacks = allPacks
+                        .Where(p => p.StreamId == effectiveStreamId)
+                        .ToList();
+                }
+            }
 
             if (matchingPacks.Count == 0)
             {
-                var availableIds = allPacks
-                    .Select(p => p.StreamId)
-                    .Distinct()
-                    .OrderBy(id => id)
+                var availableIds = availableStreamIds
                     .Select(id => $"0x{id:X2}")
                     .ToList();
 
@@ -332,7 +356,7 @@ public static class DvdSubtitleOcr
             if (cues.Count == 0)
             {
                 throw new InvalidOperationException(
-                    $"Subtitle OCR produced no usable text cues for DVD subtitle stream 0x{targetStreamId:X2} using language '{lang}'.");
+                    $"Subtitle OCR produced no usable text cues for DVD subtitle stream 0x{effectiveStreamId:X2} using language '{lang}'.");
             }
 
             string srtContent = BuildSrtContent(cues);

@@ -228,5 +228,15 @@ public sealed class DvdSubtitleOcrTests
 
         var selected = new DvdSubtitleTrack(2, 1, "dvd_subtitle", "cze", 0x21);
         Assert.Equal(0x22, DvdVideoConverter.SelectMpegSubtitleStreamId(mpegInfo, selected, excludeStreamId: 0x21));
+        Assert.Null(DvdVideoConverter.SelectMpegSubtitleStreamId(mpegInfo, selected, excludeStreamId: 0x21, allowedStreamIds: [0x20]));
+    }
+
+    [Fact]
+    public void PreflightOcr_ThrowsImmediatelyWhenLanguageMissing()
+    {
+        using var tmp = new TempDirectory();
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            DvdSubtitleOcr.PreflightOcr("nonexistent_lang_xyz", tmp.Path));
+        Assert.Contains("nonexistent_lang_xyz.traineddata", ex.Message);
     }
 }
