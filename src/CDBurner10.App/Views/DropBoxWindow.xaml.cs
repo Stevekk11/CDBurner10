@@ -1,3 +1,4 @@
+using CDBurner10.App.Services;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -19,6 +20,26 @@ public sealed partial class DropBoxWindow : Window
         ConfigureWindow();
         if (Content is FrameworkElement root && App.MainWindow?.Content is FrameworkElement mainRoot)
             root.RequestedTheme = mainRoot.RequestedTheme;
+
+        Title = Loc.T("DropBox");
+        LocalizationService.Current.TranslateTree(Content as DependencyObject);
+        LocalizationService.Current.LanguageChanged += OnLanguageChanged;
+        Closed += DropBoxWindow_Closed;
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            Title = Loc.T("DropBox");
+            LocalizationService.Current.TranslateTree(Content as DependencyObject);
+        });
+    }
+
+    private void DropBoxWindow_Closed(object sender, WindowEventArgs args)
+    {
+        LocalizationService.Current.LanguageChanged -= OnLanguageChanged;
+        Closed -= DropBoxWindow_Closed;
     }
 
     private void ConfigureWindow()
@@ -41,7 +62,7 @@ public sealed partial class DropBoxWindow : Window
 
     public void UpdateTarget(string targetName, string statusSummary)
     {
-        TargetTitleText.Text = $"Drop files for {targetName}";
+        TargetTitleText.Text = Loc.F("Drop files for {0}", Loc.T(targetName));
         StatusText.Text = statusSummary;
     }
 
@@ -50,7 +71,7 @@ public sealed partial class DropBoxWindow : Window
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "Add to compilation";
+            e.DragUIOverride.Caption = Loc.T("Add to compilation");
             e.DragUIOverride.IsCaptionVisible = true;
             DropBorder.Background = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
         }
@@ -70,7 +91,7 @@ public sealed partial class DropBoxWindow : Window
         var paths = items.Select(i => i.Path).Where(p => !string.IsNullOrEmpty(p)).ToList();
         if (paths.Count > 0)
         {
-            StatusText.Text = $"Added {paths.Count} item(s)";
+            StatusText.Text = Loc.F("Added {0} item(s)", paths.Count);
             FilesDropped?.Invoke(this, paths);
         }
     }
@@ -84,7 +105,7 @@ public sealed partial class DropBoxWindow : Window
         var paths = items.Select(i => i.Path).Where(p => !string.IsNullOrEmpty(p)).ToList();
         if (paths.Count > 0)
         {
-            StatusText.Text = $"Pasted {paths.Count} item(s)";
+            StatusText.Text = Loc.F("Pasted {0} item(s)", paths.Count);
             FilesDropped?.Invoke(this, paths);
         }
     }

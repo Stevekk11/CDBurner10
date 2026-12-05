@@ -447,16 +447,16 @@ public sealed partial class MainWindow : Window
             else if (disc.IsBlank)
             {
                 MediaStatusText.Text =
-                    $"{disc.DiscTypeDescription} • {FormatHelper.FormatBytes(disc.FreeSizeBytes)} free";
+                    $"{Loc.T(disc.DiscTypeDescription)} • {Loc.F("{0} free", FormatHelper.FormatBytes(disc.FreeSizeBytes))}";
             }
             else
             {
                 MediaStatusText.Text =
-                    $"{disc.DiscTypeDescription} • {FormatHelper.FormatBytes(disc.UsedSizeBytes)} used / {FormatHelper.FormatBytes(disc.FreeSizeBytes)} free";
+                    $"{Loc.T(disc.DiscTypeDescription)} • {Loc.F("{0} used / {1} free", FormatHelper.FormatBytes(disc.UsedSizeBytes), FormatHelper.FormatBytes(disc.FreeSizeBytes))}";
             }
         }
 
-        EngineStatusText.Text = services.EngineStatusMessage;
+        EngineStatusText.Text = Loc.T(services.EngineStatusMessage);
         _suppressDriveSelectionChanged = false;
     }
 

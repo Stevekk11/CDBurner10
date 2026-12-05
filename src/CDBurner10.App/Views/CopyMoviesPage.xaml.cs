@@ -109,7 +109,7 @@ public sealed partial class CopyMoviesPage : Page
         if (drives.Count == 0)
         {
             _rows.Clear();
-            ScanStatusText.Text = "No optical drive detected.";
+            ScanStatusText.Text = Loc.T("No optical drive detected.");
             UpdateSelectionSummary();
         }
     }
@@ -138,19 +138,19 @@ public sealed partial class CopyMoviesPage : Page
         var drive = SourceDriveComboBox.SelectedItem as DriveModel;
         if (drive is null || string.IsNullOrWhiteSpace(drive.Letter))
         {
-            ScanStatusText.Text = "Select an optical drive with a data disc to scan for movies.";
+            ScanStatusText.Text = Loc.T("Select an optical drive with a data disc to scan for movies.");
             return;
         }
 
         string rootPath = $"{drive.Letter}:\\";
         if (!Directory.Exists(rootPath))
         {
-            ScanStatusText.Text = $"No readable data disc found in {drive.Letter}:.";
+            ScanStatusText.Text = Loc.F("No readable data disc found in {0}:.", drive.Letter);
             return;
         }
 
         ScanButton.IsEnabled = false;
-        ScanStatusText.Text = $"Scanning {rootPath} and all subfolders for movie files...";
+        ScanStatusText.Text = Loc.F("Scanning {0} and all subfolders for movie files...", rootPath);
 
         try
         {
@@ -170,14 +170,14 @@ public sealed partial class CopyMoviesPage : Page
 
             if (found.Count == 0)
             {
-                ScanStatusText.Text = $"No movie files were found on {rootPath}.";
+                ScanStatusText.Text = Loc.F("No movie files were found on {0}.", rootPath);
             }
             else
             {
                 int folderCount = found.Select(f => f.Subfolder).Distinct(StringComparer.OrdinalIgnoreCase).Count();
                 long totalBytes = found.Sum(f => f.SizeBytes);
                 ScanStatusText.Text =
-                    $"Found {found.Count} movie(s) across {folderCount} folder(s) • {FormatHelper.FormatBytes(totalBytes)} total. Review the list below and click Start Copy.";
+                    Loc.F("Found {0} movie(s) across {1} folder(s) • {2} total. Review the list below and click Start Copy.", found.Count, folderCount, FormatHelper.FormatBytes(totalBytes));
             }
         }
         catch (OperationCanceledException)
@@ -186,7 +186,7 @@ public sealed partial class CopyMoviesPage : Page
         }
         catch (Exception ex)
         {
-            ScanStatusText.Text = $"Failed to scan {rootPath}: {ex.Message}";
+            ScanStatusText.Text = Loc.F("Failed to scan {0}: {1}", rootPath, ex.Message);
         }
         finally
         {
@@ -219,8 +219,8 @@ public sealed partial class CopyMoviesPage : Page
         long selectedBytes = _rows.Where(r => r.IsSelected).Sum(r => r.Item.SizeBytes);
 
         SelectionSummaryText.Text = hasRows
-            ? $"{selectedCount} of {_rows.Count} movie(s) selected • {FormatHelper.FormatBytes(selectedBytes)}"
-            : "No movies found yet.";
+            ? Loc.F("{0} of {1} movie(s) selected • {2}", selectedCount, _rows.Count, FormatHelper.FormatBytes(selectedBytes))
+            : Loc.T("No movies found yet.");
 
         StartCopyButton.IsEnabled = !_isBusy &&
                                     selectedCount > 0 &&
@@ -254,7 +254,7 @@ public sealed partial class CopyMoviesPage : Page
         StatusInfoBar.IsOpen = false;
         CopyProgressBar.Value = 0;
         CopyProgressBar.Visibility = Visibility.Visible;
-        ProgressText.Text = $"Starting copy of {selectedItems.Count} movie(s)...";
+        ProgressText.Text = Loc.F("Starting copy of {0} movie(s)...", selectedItems.Count);
         ProgressText.Visibility = Visibility.Visible;
 
         bool preserveSubfolders = PreserveSubfoldersCheckBox.IsChecked == true;
@@ -267,7 +267,7 @@ public sealed partial class CopyMoviesPage : Page
         {
             ConvertProgressBar.Value = 0;
             ConvertProgressBar.Visibility = Visibility.Visible;
-            ConvertProgressText.Text = $"MP4 conversion (0/{legacyCount}): Waiting for first copied file...";
+            ConvertProgressText.Text = Loc.F("MP4 conversion (0/{0}): Waiting for first copied file...", legacyCount);
             ConvertProgressText.Visibility = Visibility.Visible;
         }
         else
@@ -277,25 +277,25 @@ public sealed partial class CopyMoviesPage : Page
         }
 
         using var op = AppServices.Current.Operations.Begin(
-            "Copy Movies",
-            $"Copying {selectedItems.Count} movie(s) to {destFolder}...");
+            Loc.T("Copy Movies"),
+            Loc.F("Copying {0} movie(s) to {1}...", selectedItems.Count, destFolder));
 
         var progress = new Progress<MovieCopyProgress>(p =>
         {
             if (_copyCts?.IsCancellationRequested == true) return;
             CopyProgressBar.Value = p.Percent;
             ProgressText.Text = p.ReadBufferPercent >= 0 && !string.IsNullOrEmpty(p.CurrentFileName)
-                ? $"{p.Message} • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%"
-                : p.Message;
+                ? $"{Loc.T(p.Message)} • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%"
+                : Loc.T(p.Message);
 
             if (p.TotalToConvert > 0)
             {
                 ConvertProgressBar.Value = p.ConversionPercent;
                 ConvertProgressText.Text = !string.IsNullOrEmpty(p.ConvertingFileName)
-                    ? $"MP4 conversion ({Math.Min(p.ConvertedCount + 1, p.TotalToConvert)}/{p.TotalToConvert}): {p.ConvertingFileName} ({p.ConversionPercent}%)"
+                    ? Loc.F("MP4 conversion ({0}/{1}): {2} ({3}%)", Math.Min(p.ConvertedCount + 1, p.TotalToConvert), p.TotalToConvert, p.ConvertingFileName, p.ConversionPercent)
                     : p.ConvertedCount >= p.TotalToConvert
-                        ? $"MP4 conversion complete ({p.ConvertedCount}/{p.TotalToConvert})."
-                        : $"MP4 conversion ({p.ConvertedCount}/{p.TotalToConvert}): Waiting for next copied file...";
+                        ? Loc.F("MP4 conversion complete ({0}/{1}).", p.ConvertedCount, p.TotalToConvert)
+                        : Loc.F("MP4 conversion ({0}/{1}): Waiting for next copied file...", p.ConvertedCount, p.TotalToConvert);
             }
 
             double overallPct = p.TotalToConvert > 0
@@ -319,17 +319,17 @@ public sealed partial class CopyMoviesPage : Page
             _lastDestinationFolder = result.DestinationFolder;
             OpenFolderButton.Visibility = Visibility.Visible;
 
-            string subNote = result.SubtitlesCopied > 0 ? $" and {result.SubtitlesCopied} subtitle file(s)" : string.Empty;
-            string convNote = result.FilesConverted > 0 ? $" ({result.FilesConverted} converted to MP4)" : string.Empty;
+            string subNote = result.SubtitlesCopied > 0 ? Loc.F(" and {0} subtitle file(s)", result.SubtitlesCopied) : string.Empty;
+            string convNote = result.FilesConverted > 0 ? $" ({Loc.F("{0} converted to MP4", result.FilesConverted)})" : string.Empty;
             if (result.FailedFiles.Count == 0)
             {
-                string summary = $"Copied {result.FilesCopied} movie(s){subNote}{convNote} ({FormatHelper.FormatBytes(result.TotalBytesCopied)}) to {result.DestinationFolder}.";
+                string summary = Loc.F("Copied {0} movie(s){1}{2} ({3}) to {4}.", result.FilesCopied, subNote, convNote, FormatHelper.FormatBytes(result.TotalBytesCopied), result.DestinationFolder);
                 ShowStatus(InfoBarSeverity.Success, "Movies Copied", summary);
                 op.Complete(summary);
             }
             else
             {
-                string summary = $"Copied {result.FilesCopied} movie(s){subNote}, but {result.FailedFiles.Count} file(s) failed: {string.Join("; ", result.FailedFiles.Take(3))}";
+                string summary = Loc.F("Copied {0} movie(s){1}, but {2} file(s) failed: {3}", result.FilesCopied, subNote, result.FailedFiles.Count, string.Join("; ", result.FailedFiles.Take(3)));
                 ShowStatus(InfoBarSeverity.Warning, "Completed with Some Errors", summary);
                 op.Complete(summary);
             }
@@ -365,7 +365,7 @@ public sealed partial class CopyMoviesPage : Page
     private void CancelCopyButton_Click(object sender, RoutedEventArgs e)
     {
         CancelCopyButton.IsEnabled = false;
-        ProgressText.Text = "Cancelling...";
+        ProgressText.Text = Loc.T("Cancelling...");
         _copyCts?.Cancel();
     }
 

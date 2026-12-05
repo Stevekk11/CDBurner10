@@ -23,7 +23,11 @@ public sealed partial class BurnDataDialog : ContentDialog
 
         var burner = compilation.DataBurner;
         CompilationSummaryText.Text =
-            $"{burner.FileCount} file(s), {burner.FolderCount} folder(s) • {FormatHelper.FormatBytes(burner.TotalSizeBytes)} • FS: {(burner.FileSystemType == DataFileSystem.Udf ? $"UDF ({burner.UdfVersion})" : "ISO9660 / Joliet")}";
+            Loc.F("{0} file(s), {1} folder(s) • {2} • FS: {3}",
+                burner.FileCount,
+                burner.FolderCount,
+                FormatHelper.FormatBytes(burner.TotalSizeBytes),
+                burner.FileSystemType == DataFileSystem.Udf ? $"UDF ({burner.UdfVersion})" : "ISO9660 / Joliet");
 
         var s = AppServices.Current.Settings.Current;
         FinalizeRadio.SelectedIndex = s.DataBurnFinalize ? 1 : 0;
@@ -34,8 +38,8 @@ public sealed partial class BurnDataDialog : ContentDialog
         PublisherBox.Text = burner.PublisherName;
         AppNameBox.Text = burner.ApplicationName;
         BootStatusText.Text = burner.BootImage.Enabled
-            ? $"Bootable disc enabled: {Path.GetFileName(burner.BootImage.FileName)} ({burner.BootImage.EmulationType})"
-            : "Bootable disc: Disabled (configure via Boot Options toolbar button)";
+            ? Loc.F("Bootable disc enabled: {0} ({1})", Path.GetFileName(burner.BootImage.FileName), burner.BootImage.EmulationType)
+            : Loc.T("Bootable disc: Disabled (configure via Boot Options toolbar button)");
 
         var drives = AppServices.Current.Drives;
         DriveComboBox.ItemsSource = drives;
@@ -46,8 +50,8 @@ public sealed partial class BurnDataDialog : ContentDialog
         if (drives.Count == 0)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = "No Optical Drive Detected";
-            StatusInfoBar.Message = "Connect an optical writer before burning. You can still save this compilation as an ISO from the toolbar.";
+            StatusInfoBar.Title = Loc.T("No Optical Drive Detected");
+            StatusInfoBar.Message = Loc.T("Connect an optical writer before burning. You can still save this compilation as an ISO from the toolbar.");
             StatusInfoBar.IsOpen = true;
             IsPrimaryButtonEnabled = false;
         }
@@ -67,7 +71,7 @@ public sealed partial class BurnDataDialog : ContentDialog
     private void PopulateSpeeds()
     {
         var drive = DriveComboBox.SelectedItem as DriveModel;
-        SpeedComboBox.ItemsSource = drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)];
+        SpeedComboBox.ItemsSource = Loc.LocalizeSpeeds(drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)]);
         SpeedComboBox.DisplayMemberPath = nameof(DriveSpeedModel.DisplayText);
         SpeedComboBox.SelectedIndex = 0;
     }
@@ -83,8 +87,8 @@ public sealed partial class BurnDataDialog : ContentDialog
         if (drive is null)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = "No Drive Selected";
-            StatusInfoBar.Message = "Select an optical writer first.";
+            StatusInfoBar.Title = Loc.T("No Drive Selected");
+            StatusInfoBar.Message = Loc.T("Select an optical writer first.");
             StatusInfoBar.IsOpen = true;
             return;
         }
@@ -144,7 +148,7 @@ public sealed partial class BurnDataDialog : ContentDialog
             CDBurner10.Core.Utilities.DiagnosticLogger.Info("BurnData", msg);
         }
 
-        AppendLog($"Starting data burn to {drive.DisplayName}...");
+        AppendLog(Loc.F("Starting data burn to {0}...", drive.DisplayName));
         var sw = Stopwatch.StartNew();
         _cts = new CancellationTokenSource();
         string lastLogged = string.Empty;
@@ -164,18 +168,18 @@ public sealed partial class BurnDataDialog : ContentDialog
 
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Burn Data Disc"),
-            $"Burning '{burner.VolumeName}' ({burner.FileCount} file(s)) to {drive.DisplayName}...");
+            Loc.F("Burning '{0}' ({1} file(s)) to {2}...", burner.VolumeName, burner.FileCount, drive.DisplayName));
 
         var progress = new Progress<BurnProgress>(p =>
         {
             _cancelGuard.ReportProgress(p);
             WriteProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
-            WritePercentText.Text = $"Write Progress: {p.Percent}%";
+            WritePercentText.Text = $"{Loc.T("Write Progress")}: {p.Percent}%";
             BufferProgressBar.Value = Math.Clamp(p.BufferPercent, 0, 100);
-            BufferPercentText.Text = $"Device Buffer: {p.BufferPercent}%";
-            PhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? p.Phase.ToString() : p.Message;
-            var rem = p.TimeRemaining > TimeSpan.Zero ? $" • Remaining: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
-            TimeText.Text = $"Elapsed: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}";
+            BufferPercentText.Text = $"{Loc.T("Device Buffer")}: {p.BufferPercent}%";
+            PhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? Loc.T(p.Phase.ToString()) : Loc.T(p.Message);
+            var rem = p.TimeRemaining > TimeSpan.Zero ? $" • {Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
+            TimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}";
             op.Report(p);
             if (!string.IsNullOrWhiteSpace(p.Message) && p.Message != lastLogged && p.Phase != BurnPhase.Burning)
             {
@@ -187,34 +191,34 @@ public sealed partial class BurnDataDialog : ContentDialog
         try
         {
             await burner.BurnAsync(options, progress, _cts.Token);
-            AppendLog("Burn completed successfully.");
+            AppendLog(Loc.T("Burn completed successfully."));
             StatusInfoBar.Severity = InfoBarSeverity.Success;
-            StatusInfoBar.Title = "Burn Completed";
-            StatusInfoBar.Message = "Your data disc has been burned successfully.";
+            StatusInfoBar.Title = Loc.T("Burn Completed");
+            StatusInfoBar.Message = Loc.T("Your data disc has been burned successfully.");
             StatusInfoBar.IsOpen = true;
-            op.Complete("Your data disc has been burned successfully.");
+            op.Complete(Loc.T("Your data disc has been burned successfully."));
 
             if (ShutdownCheckBox.IsChecked == true && !_cts.IsCancellationRequested)
             {
-                AppendLog("Initiating system shutdown...");
+                AppendLog(Loc.T("Initiating system shutdown..."));
                 SystemPowerHelper.ShutdownComputer();
             }
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
-            AppendLog("Burn cancelled by user.");
+            AppendLog(Loc.T("Burn cancelled by user."));
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = "Burn Cancelled";
-            StatusInfoBar.Message = "The burn operation was cancelled.";
+            StatusInfoBar.Title = Loc.T("Burn Cancelled");
+            StatusInfoBar.Message = Loc.T("The burn operation was cancelled.");
             StatusInfoBar.IsOpen = true;
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
-            AppendLog($"ERROR: {ex.Message}");
+            AppendLog($"{Loc.T("ERROR")}: {ex.Message}");
             StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = "Burn Failed";
+            StatusInfoBar.Title = Loc.T("Burn Failed");
             StatusInfoBar.Message = ex.Message;
             StatusInfoBar.IsOpen = true;
         }
@@ -225,7 +229,7 @@ public sealed partial class BurnDataDialog : ContentDialog
             _cts = null;
             _isBurning = false;
             CancelBurnButton.IsEnabled = false;
-            CloseButtonText = "Close";
+            CloseButtonText = Loc.T("Close");
         }
     }
 

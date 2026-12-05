@@ -1,3 +1,4 @@
+using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -24,7 +25,7 @@ public sealed partial class CdTextDialog : ContentDialog
         }
         else
         {
-            TrackHeaderText.Text = $"Selected Track: {Path.GetFileName(selectedTrack.FileName)}";
+            TrackHeaderText.Text = Loc.F("Selected Track: {0}", Path.GetFileName(selectedTrack.FileName));
             TrackArtistBox.Text = string.IsNullOrWhiteSpace(selectedTrack.CDTextArtist) ? selectedTrack.Artist : selectedTrack.CDTextArtist;
             TrackTitleBox.Text = string.IsNullOrWhiteSpace(selectedTrack.CDTextTitle) ? selectedTrack.Title : selectedTrack.CDTextTitle;
             PreGapBox.Value = Math.Clamp(selectedTrack.PreGap.TotalSeconds, 0, 30);

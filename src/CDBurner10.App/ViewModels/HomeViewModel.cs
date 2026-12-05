@@ -72,12 +72,12 @@ public sealed partial class HomeViewModel : ObservableObject
         var disc = services.SelectedDriveDiscInfo;
         string mediaText = disc.HasDisc
             ? (disc.IsBlank
-                ? $"{disc.DiscTypeDescription} • Blank ({FormatHelper.FormatBytes(disc.FreeSizeBytes)} free)"
-                : $"{disc.DiscTypeDescription} • {FormatHelper.FormatBytes(disc.UsedSizeBytes)} used, {FormatHelper.FormatBytes(disc.FreeSizeBytes)} free")
+                ? $"{Loc.T(disc.DiscTypeDescription)} • {Loc.T("Blank")} ({Loc.F("{0} free", FormatHelper.FormatBytes(disc.FreeSizeBytes))})"
+                : $"{Loc.T(disc.DiscTypeDescription)} • {Loc.F("{0} used", FormatHelper.FormatBytes(disc.UsedSizeBytes))}, {Loc.F("{0} free", FormatHelper.FormatBytes(disc.FreeSizeBytes))}")
             : Loc.T("No disc inserted");
 
         DriveSummaryMessage = services.Drives.Count == 1
             ? $"{drive.DisplayName} — {mediaText}"
-            : $"{services.Drives.Count} optical drives detected • Active: {drive.DisplayName} ({mediaText})";
+            : Loc.F("{0} optical drives detected • Active: {1} ({2})", services.Drives.Count, drive.DisplayName, mediaText);
     }
 }

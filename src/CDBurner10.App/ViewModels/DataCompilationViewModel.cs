@@ -22,10 +22,10 @@ public sealed class DiscListItem
     public string Name => Item.Name;
     public bool IsFolder => Item.IsFolder;
     public string IconGlyph => IsFolder ? "\uE8B7" : "\uE8A5";
-    public string SizeDisplay => IsFolder ? $"{((VirtualFolder)Item).FileCount} file(s)" : FormatHelper.FormatBytes(Item.SizeBytes);
+    public string SizeDisplay => IsFolder ? Loc.F("{0} file(s)", ((VirtualFolder)Item).FileCount) : FormatHelper.FormatBytes(Item.SizeBytes);
     public string TypeDisplay => IsFolder
-        ? "Folder"
-        : (Path.GetExtension(Name).TrimStart('.').ToUpperInvariant() is { Length: > 0 } ext ? $"{ext} File" : "File");
+        ? Loc.T("Folder")
+        : (Path.GetExtension(Name).TrimStart('.').ToUpperInvariant() is { Length: > 0 } ext ? Loc.F("{0} File", ext) : Loc.T("File"));
     public string ModifiedDisplay => Item.ModificationDate.ToString("yyyy-MM-dd HH:mm");
     public string SourcePath => Item switch
     {
@@ -57,10 +57,10 @@ public sealed partial class DataCompilationViewModel : ObservableObject
     private string _fileSystemBadge = "ISO9660 / Joliet";
 
     [ObservableProperty]
-    private string _itemCountSummary = "0 files, 0 folders";
+    private string _itemCountSummary = Loc.T("0 files, 0 folders");
 
     [ObservableProperty]
-    private string _compilationSubtitle = "Ready to add files";
+    private string _compilationSubtitle = Loc.T("Ready to add files");
 
     [ObservableProperty]
     private Visibility _isBootableVisibility = Visibility.Collapsed;
@@ -87,6 +87,11 @@ public sealed partial class DataCompilationViewModel : ObservableObject
         FilterPattern = s.DataFilePattern;
         FilterInclude = s.DataFilePatternInclude;
         FilterApplyToBrowser = s.DataFilePatternShowInBrowser;
+        LocalizationService.Current.LanguageChanged += (_, _) =>
+        {
+            RebuildCurrentFolderItems();
+            UpdateMetadata();
+        };
         RefreshAll();
     }
 
@@ -148,7 +153,7 @@ public sealed partial class DataCompilationViewModel : ObservableObject
             ? $"UDF {Burner.UdfVersion.ToString().TrimStart('V').Replace('_', '.')}"
             : "ISO9660 / Joliet";
         IsBootableVisibility = Burner.BootImage.Enabled ? Visibility.Visible : Visibility.Collapsed;
-        ItemCountSummary = $"{Burner.FileCount} file(s), {Burner.FolderCount} folder(s)";
+        ItemCountSummary = Loc.F("{0} file(s), {1} folder(s)", Burner.FileCount, Burner.FolderCount);
         CompilationSubtitle = $"{DiscLabel} • {FormatHelper.FormatBytes(Burner.TotalSizeBytes)} • {FileSystemBadge}";
         TotalSizeChanged?.Invoke(this, Burner.TotalSizeBytes);
     }

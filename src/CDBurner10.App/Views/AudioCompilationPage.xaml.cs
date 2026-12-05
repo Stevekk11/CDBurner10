@@ -222,7 +222,7 @@ public sealed partial class AudioCompilationPage : Page
     private async void Clear_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel.Tracks.Count == 0) return;
-        if (await AppServices.Current.Dialogs.ConfirmAsync(XamlRoot, "Clear Audio Compilation", "Remove all audio tracks?", "Clear"))
+        if (await AppServices.Current.Dialogs.ConfirmAsync(XamlRoot, Loc.T("Clear Audio Compilation"), Loc.T("Remove all audio tracks?"), Loc.T("Clear")))
             ViewModel.ClearAll();
     }
 
@@ -254,7 +254,7 @@ public sealed partial class AudioCompilationPage : Page
         }
         catch (Exception ex)
         {
-            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, "Open Audio Compilation Failed", ex.Message);
+            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("Open Audio Compilation Failed"), ex.Message);
         }
     }
 
@@ -262,7 +262,7 @@ public sealed partial class AudioCompilationPage : Page
     {
         var path = await FilePickerHelper.PickSaveFileAsync(
             string.IsNullOrWhiteSpace(ViewModel.Compilation.Title) ? "AudioCD" : ViewModel.Compilation.Title,
-            new Dictionary<string, IList<string>> { ["CDBurnerXP Audio Compilation"] = [".axp"] },
+            new Dictionary<string, IList<string>> { [Loc.T("CDBurnerXP Audio Compilation")] = [".axp"] },
             PickerLocationId.MusicLibrary);
         if (string.IsNullOrEmpty(path)) return;
         try
@@ -271,7 +271,7 @@ public sealed partial class AudioCompilationPage : Page
         }
         catch (Exception ex)
         {
-            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, "Save Failed", ex.Message);
+            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("Save Failed"), ex.Message);
         }
     }
 
@@ -281,9 +281,9 @@ public sealed partial class AudioCompilationPage : Page
             string.IsNullOrWhiteSpace(ViewModel.Compilation.Title) ? "AudioCD" : ViewModel.Compilation.Title,
             new Dictionary<string, IList<string>>
             {
-                ["CUE Sheet"] = [".cue"],
-                ["M3U8 Playlist"] = [".m3u8"],
-                ["M3U Playlist"] = [".m3u"]
+                [Loc.T("CUE Sheet")] = [".cue"],
+                [Loc.T("M3U8 Playlist")] = [".m3u8"],
+                [Loc.T("M3U Playlist")] = [".m3u"]
             },
             PickerLocationId.MusicLibrary);
         if (string.IsNullOrEmpty(path)) return;
@@ -296,7 +296,7 @@ public sealed partial class AudioCompilationPage : Page
         }
         catch (Exception ex)
         {
-            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, "Export Failed", ex.Message);
+            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("Export Failed"), ex.Message);
         }
     }
 
@@ -307,7 +307,7 @@ public sealed partial class AudioCompilationPage : Page
             tracks = ViewModel.Tracks.ToList();
         if (tracks.Count == 0)
         {
-            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, "No Tracks", "Add or rip audio tracks first.");
+            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("No Tracks"), Loc.T("Add or rip audio tracks first."));
             return;
         }
 
@@ -321,7 +321,7 @@ public sealed partial class AudioCompilationPage : Page
             var src = item.Model.FileName;
             if (!File.Exists(src))
             {
-                errors.Add($"{Path.GetFileName(src)}: file not found.");
+                errors.Add($"{Path.GetFileName(src)}: {Loc.T("file not found.")}");
                 continue;
             }
 
@@ -349,11 +349,11 @@ public sealed partial class AudioCompilationPage : Page
             }
         }
 
-        string summary = $"Exported {exported} track(s) to '{folder}'.";
+        string summary = Loc.F("Exported {0} track(s) to '{1}'.", exported, folder);
         if (errors.Count > 0)
-            summary += $"\n\n{errors.Count} failed:\n" + string.Join("\n", errors.Take(5));
+            summary += $"\n\n{Loc.F("{0} failed:", errors.Count)}\n" + string.Join("\n", errors.Take(5));
 
-        await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, "Export Tracks", summary);
+        await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("Export Tracks"), summary);
     }
 
     private async void BurnAudioCd_Click(object sender, RoutedEventArgs e)

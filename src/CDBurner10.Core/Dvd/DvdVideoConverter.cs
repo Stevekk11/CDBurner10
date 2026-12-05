@@ -13,9 +13,10 @@ public sealed record DvdAudioTrack(
     int Channels,
     string? Language,
     string? Title,
-    int? StreamId = null)
+    int? StreamId = null,
+    string? DisplayNameOverride = null)
 {
-    public string DisplayName =>
+    public string DisplayName => DisplayNameOverride ??
         $"{DvdVideoConverter.GetLanguageName(Language)} • {DvdVideoConverter.GetChannelName(Channels)} {Codec.ToUpperInvariant()}";
 }
 
@@ -24,9 +25,10 @@ public sealed record DvdSubtitleTrack(
     int Ordinal,
     string Codec,
     string? Language,
-    int? StreamId = null)
+    int? StreamId = null,
+    string? DisplayNameOverride = null)
 {
-    public string DisplayName =>
+    public string DisplayName => DisplayNameOverride ??
         $"{DvdVideoConverter.GetLanguageName(Language)} (DVD subtitles)";
 }
 

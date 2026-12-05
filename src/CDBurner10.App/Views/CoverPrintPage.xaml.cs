@@ -45,10 +45,9 @@ public sealed partial class CoverPrintPage : Page
     {
         if (CoverTypeComboBox.ItemsSource is null)
         {
-            CoverTypeComboBox.ItemsSource = _layouts;
-            CoverTypeComboBox.DisplayMemberPath = nameof(CoverLayoutDimensions.DisplayName);
-            CoverTypeComboBox.SelectedIndex = 0;
+            RefreshCoverLayouts();
         }
+        LocalizationService.Current.LanguageChanged += OnLanguageChanged;
 
         if (string.IsNullOrWhiteSpace(TitleBox.Text))
         {
@@ -74,7 +73,25 @@ public sealed partial class CoverPrintPage : Page
 
     private void CoverPrintPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        LocalizationService.Current.LanguageChanged -= OnLanguageChanged;
         UnregisterForPrinting();
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RefreshCoverLayouts();
+            UpdatePreview();
+        });
+    }
+
+    private void RefreshCoverLayouts()
+    {
+        int selectedIndex = CoverTypeComboBox.SelectedIndex;
+        CoverTypeComboBox.ItemsSource = _layouts.Select(l => l with { DisplayName = Loc.T(l.DisplayName) }).ToList();
+        CoverTypeComboBox.DisplayMemberPath = nameof(CoverLayoutDimensions.DisplayName);
+        CoverTypeComboBox.SelectedIndex = selectedIndex >= 0 && selectedIndex < _layouts.Count ? selectedIndex : 0;
     }
 
     private void RegisterForPrinting()
@@ -152,7 +169,7 @@ public sealed partial class CoverPrintPage : Page
         var job = BuildJob();
         PreviewBackgroundImage.Opacity = job.BackgroundOpacity;
         BackgroundOpacityText.Text = $"{Math.Round(job.BackgroundOpacity * 100):0}%";
-        PreviewTitleText.Text = string.IsNullOrWhiteSpace(job.Title) ? "Untitled Disc" : job.Title;
+        PreviewTitleText.Text = string.IsNullOrWhiteSpace(job.Title) ? Loc.T("Untitled Disc") : job.Title;
         PreviewSubtitleText.Text = job.Subtitle;
         PreviewSubtitleText.Visibility = string.IsNullOrWhiteSpace(job.Subtitle) ? Visibility.Collapsed : Visibility.Visible;
 
@@ -178,7 +195,7 @@ public sealed partial class CoverPrintPage : Page
     private void ClearBackgroundButton_Click(object sender, RoutedEventArgs e)
     {
         _backgroundImagePath = null;
-        BackgroundPathText.Text = "No background image selected";
+        BackgroundPathText.Text = Loc.T("No background image selected");
         PreviewBackgroundImage.Source = null;
     }
 
@@ -188,9 +205,9 @@ public sealed partial class CoverPrintPage : Page
     private void PopulateFromAudio()
     {
         var comp = AppServices.Current.ActiveAudioCompilation;
-        TitleBox.Text = string.IsNullOrWhiteSpace(comp.Title) ? "Audio CD" : comp.Title;
+        TitleBox.Text = string.IsNullOrWhiteSpace(comp.Title) ? Loc.T("Audio CD") : comp.Title;
         SubtitleBox.Text = string.IsNullOrWhiteSpace(comp.Artist)
-            ? $"{comp.Tracks.Count} tracks • {FormatHelper.FormatDuration(comp.TotalDuration)}"
+            ? $"{Loc.F("{0} tracks", comp.Tracks.Count)} • {FormatHelper.FormatDuration(comp.TotalDuration)}"
             : $"{comp.Artist} • {FormatHelper.FormatDuration(comp.TotalDuration)}";
 
         ItemsBox.Text = string.Join(Environment.NewLine, comp.Tracks.Select(t =>
@@ -204,8 +221,8 @@ public sealed partial class CoverPrintPage : Page
     private void PopulateFromData()
     {
         var comp = AppServices.Current.ActiveDataCompilation;
-        TitleBox.Text = string.IsNullOrWhiteSpace(comp.Name) ? "Data Disc" : comp.Name;
-        SubtitleBox.Text = $"{comp.DataBurner.FileCount} file(s) • {FormatHelper.FormatBytes(comp.DataBurner.TotalSizeBytes)}";
+        TitleBox.Text = string.IsNullOrWhiteSpace(comp.Name) ? Loc.T("Data Disc") : comp.Name;
+        SubtitleBox.Text = $"{Loc.F("{0} file(s)", comp.DataBurner.FileCount)} • {FormatHelper.FormatBytes(comp.DataBurner.TotalSizeBytes)}";
 
         var items = comp.RootFolder.Folders.Select(f => $"[{f.Name}]")
             .Concat(comp.RootFolder.Files.Select(f => $"{f.Name} ({FormatHelper.FormatBytes(f.FileSizeBytes)})"))
@@ -572,7 +589,7 @@ public sealed partial class CoverPrintPage : Page
             reader.ReadBytes(pngBytes);
             await File.WriteAllBytesAsync(path, pngBytes);
 
-            ShowStatus(InfoBarSeverity.Success, "Exported PNG", $"Saved cover image to '{System.IO.Path.GetFileName(path)}'.");
+            ShowStatus(InfoBarSeverity.Success, "Exported PNG", Loc.F("Saved cover image to '{0}'.", System.IO.Path.GetFileName(path)));
         }
         catch (Exception ex)
         {

@@ -79,7 +79,7 @@ public sealed partial class VideoDvdPage : Page
             ShowStatus(InfoBarSeverity.Informational, "No Optical Drive Detected",
                 "Connect an optical writer to burn directly to DVD, or use 'Save as ISO...' to create a DVD-Video image file.");
         }
-        else if (StatusInfoBar.Title == "No Optical Drive Detected")
+        else if (StatusInfoBar.Title == Loc.T("No Optical Drive Detected"))
         {
             StatusInfoBar.IsOpen = false;
         }
@@ -90,7 +90,7 @@ public sealed partial class VideoDvdPage : Page
     private void PopulateSpeeds()
     {
         var drive = DriveComboBox.SelectedItem as DriveModel;
-        var speeds = drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)];
+        var speeds = Loc.LocalizeSpeeds(drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)]);
         SpeedComboBox.ItemsSource = speeds;
         SpeedComboBox.DisplayMemberPath = nameof(DriveSpeedModel.DisplayText);
         SpeedComboBox.SelectedIndex = 0;
@@ -144,8 +144,8 @@ public sealed partial class VideoDvdPage : Page
 
         var (isValid, message, totalBytes) = DvdVideoBurner.ValidateVideoTsFolder(path);
         ValidationInfoBar.Severity = isValid ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
-        ValidationInfoBar.Title = isValid ? $"Valid VIDEO_TS ({FormatHelper.FormatBytes(totalBytes)})" : "Invalid VIDEO_TS Folder";
-        ValidationInfoBar.Message = message;
+        ValidationInfoBar.Title = isValid ? Loc.F("Valid VIDEO_TS ({0})", FormatHelper.FormatBytes(totalBytes)) : Loc.T("Invalid VIDEO_TS Folder");
+        ValidationInfoBar.Message = Loc.T(message);
         ValidationInfoBar.IsOpen = true;
         return isValid;
     }
@@ -198,7 +198,7 @@ public sealed partial class VideoDvdPage : Page
 
         SavePreferences();
         var options = BuildOptions(drive);
-        await ExecuteOperationAsync($"Burning DVD-Video to {drive.DisplayName}",
+        await ExecuteOperationAsync(Loc.F("Burning DVD-Video to {0}", drive.DisplayName),
             (progress, ct) => _burner.BurnAsync(options, progress, ct),
             allowShutdown: ShutdownCheckBox.IsChecked == true,
             targetDrive: drive);
@@ -216,13 +216,13 @@ public sealed partial class VideoDvdPage : Page
         var suggested = string.IsNullOrWhiteSpace(DiscNameBox.Text) ? "DVD_VIDEO" : DiscNameBox.Text.Trim();
         var isoPath = await FilePickerHelper.PickSaveFileAsync(suggested, new Dictionary<string, IList<string>>
         {
-            ["ISO Disc Image"] = [".iso"]
+            [Loc.T("ISO Disc Image")] = [".iso"]
         });
         if (string.IsNullOrWhiteSpace(isoPath)) return;
 
         SavePreferences();
         var options = BuildOptions(null);
-        await ExecuteOperationAsync($"Saving DVD-Video ISO to {Path.GetFileName(isoPath)}",
+        await ExecuteOperationAsync(Loc.F("Saving DVD-Video ISO to {0}", Path.GetFileName(isoPath)),
             (progress, ct) => _burner.SaveIsoAsync(options, isoPath, progress, ct),
             allowShutdown: false,
             targetDrive: null);
@@ -239,7 +239,7 @@ public sealed partial class VideoDvdPage : Page
         ProgressCard.Visibility = Visibility.Visible;
         BurnProgressBar.Value = 0;
         ProgressPhaseText.Text = startMessage;
-        ProgressTimeText.Text = "Elapsed: 00:00";
+        ProgressTimeText.Text = $"{Loc.T("Elapsed")}: 00:00";
 
         var log = new StringBuilder();
         void AppendLog(string msg)
@@ -271,9 +271,9 @@ public sealed partial class VideoDvdPage : Page
         {
             _cancelGuard.ReportProgress(p);
             BurnProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
-            ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{p.Phase} ({p.Percent}%)" : p.Message;
-            var remText = p.TimeRemaining > TimeSpan.Zero ? $" • Remaining: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
-            ProgressTimeText.Text = $"Elapsed: {FormatHelper.FormatDuration(sw.Elapsed)}{remText}";
+            ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{Loc.T(p.Phase.ToString())} ({p.Percent}%)" : Loc.T(p.Message);
+            var remText = p.TimeRemaining > TimeSpan.Zero ? $" • {Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
+            ProgressTimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}{remText}";
             op.Report(p);
 
             if (!string.IsNullOrWhiteSpace(p.Message) && p.Message != lastLoggedMsg && p.Phase != BurnPhase.Burning)
@@ -289,7 +289,7 @@ public sealed partial class VideoDvdPage : Page
             sw.Stop();
             AppendLog("Operation completed successfully.");
             ShowStatus(InfoBarSeverity.Success, "Completed", "DVD-Video operation finished successfully.");
-            op.Complete("DVD-Video operation finished successfully.");
+            op.Complete(Loc.T("DVD-Video operation finished successfully."));
 
             if (allowShutdown && !_cts.IsCancellationRequested)
             {

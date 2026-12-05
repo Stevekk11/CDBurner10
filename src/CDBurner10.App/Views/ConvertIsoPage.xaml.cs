@@ -112,13 +112,13 @@ public sealed partial class ConvertIsoPage : Page
         BurnResultButton.Visibility = Visibility.Collapsed;
         ProgressCard.Visibility = Visibility.Visible;
         ConvertProgressBar.Value = 0;
-        ProgressStatusText.Text = $"Converting {Path.GetFileName(src)}...";
+        ProgressStatusText.Text = Loc.F("Converting {0}...", Path.GetFileName(src));
         ProgressPercentText.Text = "0%";
 
         _cts = new CancellationTokenSource();
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Convert to ISO"),
-            $"Converting '{Path.GetFileName(src)}' to '{Path.GetFileName(dst)}'...");
+            Loc.F("Converting '{0}' to '{1}'...", Path.GetFileName(src), Path.GetFileName(dst)));
 
         var progress = new Progress<double>(pct =>
         {
@@ -132,21 +132,21 @@ public sealed partial class ConvertIsoPage : Page
         {
             await IsoTools.ConvertToIsoAsync(src, dst, progress, _cts.Token);
             _lastOutputIso = dst;
-            ProgressStatusText.Text = "Conversion complete.";
+            ProgressStatusText.Text = Loc.T("Conversion complete.");
             BurnResultButton.Visibility = Visibility.Visible;
-            ShowStatus(InfoBarSeverity.Success, "Converted Successfully", $"Created '{Path.GetFileName(dst)}'.");
-            op.Complete($"Created '{Path.GetFileName(dst)}'.");
+            ShowStatus(InfoBarSeverity.Success, "Converted Successfully", Loc.F("Created '{0}'.", Path.GetFileName(dst)));
+            op.Complete(Loc.F("Created '{0}'.", Path.GetFileName(dst)));
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
-            ProgressStatusText.Text = "Conversion cancelled.";
+            ProgressStatusText.Text = Loc.T("Conversion cancelled.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "Image conversion was cancelled.");
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
-            ProgressStatusText.Text = "Conversion failed.";
+            ProgressStatusText.Text = Loc.T("Conversion failed.");
             ShowStatus(InfoBarSeverity.Error, "Conversion Failed", ex.Message);
         }
         finally

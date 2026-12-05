@@ -82,13 +82,13 @@ public sealed partial class VideoFromFilePanel : UserControl
     public void Configure(bool bluRay)
     {
         _bluRay = bluRay;
-        string disc = bluRay ? "Video Blu-ray" : "Video DVD";
-        BackButtonText.Text = $"Back to {disc}";
-        TitleText.Text = $"Burn from MP4/MKV - {disc}";
-        SubtitleText.Text = bluRay
+        string disc = Loc.T(bluRay ? "Video Blu-ray" : "Video DVD");
+        BackButtonText.Text = Loc.F("Back to {0}", disc);
+        TitleText.Text = Loc.F("Burn from MP4/MKV - {0}", disc);
+        SubtitleText.Text = Loc.T(bluRay
             ? "Convert MP4 or MKV files into a Blu-ray compatible disc (BDMV)."
-            : "Convert MP4 or MKV files into a DVD-Video compatible disc.";
-        BurnButtonText.Text = $"Burn {disc}";
+            : "Convert MP4 or MKV files into a DVD-Video compatible disc.");
+        BurnButtonText.Text = Loc.F("Burn {0}", disc);
 
         Fill(DiscTypeCombo, bluRay ? ["BD-R 25 GB", "BD-R DL 50 GB", "BD-RE 25 GB"] : ["DVD 4.7 GB", "DVD DL 8.5 GB"]);
         Fill(StandardCombo, bluRay ? ["1080p 24 / 25 / 30", "1080i", "720p"] : ["PAL (576i)", "NTSC (480i)"]);
@@ -104,8 +104,8 @@ public sealed partial class VideoFromFilePanel : UserControl
         if (bluRay)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Informational;
-            StatusInfoBar.Title = "Preview";
-            StatusInfoBar.Message = "This feature is a UI placeholder. Encoding and burning are not implemented yet.";
+            StatusInfoBar.Title = Loc.T("Preview");
+            StatusInfoBar.Message = Loc.T("This feature is a UI placeholder. Encoding and burning are not implemented yet.");
             StatusInfoBar.IsClosable = false;
             StatusInfoBar.IsOpen = true;
         }
@@ -138,7 +138,7 @@ public sealed partial class VideoFromFilePanel : UserControl
     {
         if (DvdVideoConverter.IsAvailable)
         {
-            if (StatusInfoBar.Title is "Preview" or "FFmpeg Not Found")
+            if (StatusInfoBar.Title == Loc.T("Preview") || StatusInfoBar.Title == Loc.T("FFmpeg Not Found"))
             {
                 StatusInfoBar.IsOpen = false;
             }
@@ -147,8 +147,8 @@ public sealed partial class VideoFromFilePanel : UserControl
         else
         {
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = "FFmpeg Not Found";
-            StatusInfoBar.Message = DvdVideoConverter.InstallHint;
+            StatusInfoBar.Title = Loc.T("FFmpeg Not Found");
+            StatusInfoBar.Message = Loc.T(DvdVideoConverter.InstallHint);
             StatusInfoBar.IsClosable = false;
             StatusInfoBar.IsOpen = true;
         }
@@ -181,7 +181,7 @@ public sealed partial class VideoFromFilePanel : UserControl
     private void PopulateSpeeds()
     {
         var drive = DriveComboBox.SelectedItem as DriveModel;
-        var speeds = drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)];
+        var speeds = Loc.LocalizeSpeeds(drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)]);
         SpeedComboBox.ItemsSource = speeds;
         SpeedComboBox.DisplayMemberPath = nameof(DriveSpeedModel.DisplayText);
         SpeedComboBox.SelectedIndex = 0;
@@ -199,7 +199,7 @@ public sealed partial class VideoFromFilePanel : UserControl
     private static void Fill(ComboBox box, string[] items)
     {
         box.Items.Clear();
-        foreach (var i in items) box.Items.Add(i);
+        foreach (var i in items) box.Items.Add(Loc.T(i));
         box.SelectedIndex = 0;
     }
 
@@ -249,7 +249,7 @@ public sealed partial class VideoFromFilePanel : UserControl
     {
         if (!DvdVideoConverter.IsAvailable)
         {
-            item.DetailsText = "FFmpeg / ffprobe not available";
+            item.DetailsText = Loc.T("FFmpeg / ffprobe not available");
             return;
         }
 
@@ -258,14 +258,14 @@ public sealed partial class VideoFromFilePanel : UserControl
             var info = await DvdMediaProber.ProbeAsync(item.FilePath);
             item.Info = info;
             var durationStr = FormatHelper.FormatDuration(info.Duration);
-            var dims = info.Width > 0 && info.Height > 0 ? $"{info.Width}×{info.Height}" : "Unknown resolution";
+            var dims = info.Width > 0 && info.Height > 0 ? $"{info.Width}×{info.Height}" : Loc.T("Unknown resolution");
             item.DetailsText = !string.IsNullOrWhiteSpace(info.Summary)
                 ? info.Summary
-                : $"{durationStr} • {dims} • {info.AudioStreamCount} audio";
+                : $"{durationStr} • {dims} • {Loc.F("{0} audio", info.AudioStreamCount)}";
         }
         catch (Exception ex)
         {
-            item.DetailsText = $"Could not probe: {ex.Message}";
+            item.DetailsText = Loc.F("Could not probe: {0}", ex.Message);
         }
 
         UpdateDiscUsageSummary();
@@ -365,7 +365,7 @@ public sealed partial class VideoFromFilePanel : UserControl
 
         if (_sources.Count == 0)
         {
-            DiscUsageText.Text = $"Estimated Disc Usage: 00:00 • ~0.00 GB / {capacityLabel}";
+            DiscUsageText.Text = Loc.F("Estimated Disc Usage: 00:00 • ~0.00 GB / {0}", capacityLabel);
             return;
         }
 
@@ -388,7 +388,7 @@ public sealed partial class VideoFromFilePanel : UserControl
 
         if (probedCount == 0 || totalDuration <= TimeSpan.Zero)
         {
-            DiscUsageText.Text = $"Estimated Disc Usage: Probing {_sources.Count} video(s)... / {capacityLabel}";
+            DiscUsageText.Text = Loc.F("Estimated Disc Usage: Probing {0} video(s)... / {1}", _sources.Count, capacityLabel);
             return;
         }
 
@@ -399,9 +399,9 @@ public sealed partial class VideoFromFilePanel : UserControl
         long estimatedBytes = DvdMediaProber.EstimateDiscBytes(totalDuration, videoBitrateKbps, audioStreams * 192);
         double estimatedGb = estimatedBytes / 1_000_000_000.0;
 
-        string overCapacity = estimatedBytes > maxBytes ? " (exceeds disc capacity)" : string.Empty;
+        string overCapacity = estimatedBytes > maxBytes ? $" ({Loc.T("exceeds disc capacity")})" : string.Empty;
         DiscUsageText.Text =
-            $"Estimated Disc Usage: {FormatHelper.FormatDuration(totalDuration)} • ~{estimatedGb:0.00} GB / {capacityLabel} ({videoBitrateKbps} kbps){overCapacity}";
+            Loc.F("Estimated Disc Usage: {0} • ~{1:0.00} GB / {2} ({3} kbps){4}", FormatHelper.FormatDuration(totalDuration), estimatedGb, capacityLabel, videoBitrateKbps, overCapacity);
     }
 
     private DvdTargetDisc GetSelectedTargetDisc()
@@ -552,7 +552,7 @@ public sealed partial class VideoFromFilePanel : UserControl
         ProgressCard.Visibility = Visibility.Visible;
         ProgressBar.Value = 0;
         ProgressPhaseText.Text = startMessage;
-        ProgressTimeText.Text = "Elapsed: 00:00";
+        ProgressTimeText.Text = $"{Loc.T("Elapsed")}: 00:00";
 
         var log = new StringBuilder();
         void AppendLog(string msg)
@@ -584,9 +584,9 @@ public sealed partial class VideoFromFilePanel : UserControl
         {
             _cancelGuard.ReportProgress(p);
             ProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
-            ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{p.Phase} ({p.Percent}%)" : p.Message;
-            var remText = p.TimeRemaining > TimeSpan.Zero ? $" • Remaining: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
-            ProgressTimeText.Text = $"Elapsed: {FormatHelper.FormatDuration(sw.Elapsed)}{remText}";
+            ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{Loc.T(p.Phase.ToString())} ({p.Percent}%)" : Loc.T(p.Message);
+            var remText = p.TimeRemaining > TimeSpan.Zero ? $" • {Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
+            ProgressTimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}{remText}";
             op.Report(p);
 
             if (!string.IsNullOrWhiteSpace(p.Message) && p.Message != lastLoggedMsg && p.Phase != BurnPhase.Burning)
@@ -601,11 +601,11 @@ public sealed partial class VideoFromFilePanel : UserControl
             await work(progress, _cts.Token);
             sw.Stop();
             ProgressBar.Value = 100;
-            ProgressPhaseText.Text = "Completed";
-            ProgressTimeText.Text = $"Elapsed: {FormatHelper.FormatDuration(sw.Elapsed)}";
+            ProgressPhaseText.Text = Loc.T("Completed");
+            ProgressTimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}";
             AppendLog("Operation completed successfully.");
             ShowStatus(InfoBarSeverity.Success, "Completed", "Video DVD authoring operation finished successfully.");
-            op.Complete("Video DVD authoring operation finished successfully.");
+            op.Complete(Loc.T("Video DVD authoring operation finished successfully."));
         }
         catch (OperationCanceledException)
         {
@@ -670,10 +670,10 @@ public sealed partial class VideoFromFilePanel : UserControl
     private void ShowComingSoon()
     {
         StatusInfoBar.Severity = InfoBarSeverity.Warning;
-        StatusInfoBar.Title = "Coming soon";
-        StatusInfoBar.Message = _bluRay
+        StatusInfoBar.Title = Loc.T("Coming soon");
+        StatusInfoBar.Message = Loc.T(_bluRay
             ? "Burning Video Blu-ray from MP4/MKV is not implemented yet."
-            : "Burning Video DVD from MP4/MKV is not implemented yet.";
+            : "Burning Video DVD from MP4/MKV is not implemented yet.");
         StatusInfoBar.IsOpen = true;
     }
 }

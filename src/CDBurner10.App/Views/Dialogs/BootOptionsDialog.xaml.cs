@@ -55,15 +55,15 @@ public sealed partial class BootOptionsDialog : ContentDialog
         if (string.IsNullOrWhiteSpace(letter))
         {
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = "Drive Letter Required";
-            StatusInfoBar.Message = "Enter a floppy or removable drive letter (e.g. A:).";
+            StatusInfoBar.Title = Loc.T("Drive Letter Required");
+            StatusInfoBar.Message = Loc.T("Enter a floppy or removable drive letter (e.g. A:).");
             StatusInfoBar.IsOpen = true;
             return;
         }
 
         var outputPath = await FilePickerHelper.PickSaveFileAsync("bootfloppy", new Dictionary<string, IList<string>>
         {
-            ["Boot Image"] = [".ima", ".img"]
+            [Loc.T("Boot Image")] = [".ima", ".img"]
         });
         if (string.IsNullOrWhiteSpace(outputPath)) return;
 
@@ -73,7 +73,7 @@ public sealed partial class BootOptionsDialog : ContentDialog
 
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Create Boot Image"),
-            $"Reading boot image from {letter}...");
+            Loc.F("Reading boot image from {0}...", letter));
 
         try
         {
@@ -86,10 +86,10 @@ public sealed partial class BootOptionsDialog : ContentDialog
             await IsoTools.ReadImageFromFloppyDeviceAsync(letter, outputPath, progress);
             BootImagePathBox.Text = outputPath;
             StatusInfoBar.Severity = InfoBarSeverity.Success;
-            StatusInfoBar.Title = "Floppy Image Created";
-            StatusInfoBar.Message = $"Saved boot image to '{Path.GetFileName(outputPath)}'.";
+            StatusInfoBar.Title = Loc.T("Floppy Image Created");
+            StatusInfoBar.Message = Loc.F("Saved boot image to '{0}'.", Path.GetFileName(outputPath));
             StatusInfoBar.IsOpen = true;
-            op.Complete($"Saved boot image to '{Path.GetFileName(outputPath)}'.");
+            op.Complete(Loc.F("Saved boot image to '{0}'.", Path.GetFileName(outputPath)));
         }
         catch (OperationCanceledException)
         {
@@ -99,7 +99,7 @@ public sealed partial class BootOptionsDialog : ContentDialog
         {
             op.Fail(ex.Message);
             StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = "Floppy Read Failed";
+            StatusInfoBar.Title = Loc.T("Floppy Read Failed");
             StatusInfoBar.Message = ex.Message;
             StatusInfoBar.IsOpen = true;
         }
@@ -119,8 +119,8 @@ public sealed partial class BootOptionsDialog : ContentDialog
             {
                 args.Cancel = true;
                 StatusInfoBar.Severity = InfoBarSeverity.Error;
-                StatusInfoBar.Title = "Boot Image Required";
-                StatusInfoBar.Message = "Select an existing boot image file or disable bootable disc.";
+                StatusInfoBar.Title = Loc.T("Boot Image Required");
+                StatusInfoBar.Message = Loc.T("Select an existing boot image file or disable bootable disc.");
                 StatusInfoBar.IsOpen = true;
                 return;
             }

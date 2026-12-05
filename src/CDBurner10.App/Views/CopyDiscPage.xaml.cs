@@ -95,7 +95,7 @@ public sealed partial class CopyDiscPage : Page
             ShowStatus(InfoBarSeverity.Informational, "No Optical Drive Detected",
                 "Connect an optical drive to copy or grab a disc.");
         }
-        else if (StatusInfoBar.Title == "No Optical Drive Detected")
+        else if (StatusInfoBar.Title == Loc.T("No Optical Drive Detected"))
         {
             StatusInfoBar.IsOpen = false;
         }
@@ -118,13 +118,13 @@ public sealed partial class CopyDiscPage : Page
         {
             _sourceDiscInfo = DiscInfoModel.Empty;
             TitleProbeProgressBar.Visibility = Visibility.Collapsed;
-            SourceDiscStatusText.Text = "No optical drive selected.";
+            SourceDiscStatusText.Text = Loc.T("No optical drive selected.");
             UpdateDvdAndTargetUi([]);
             return;
         }
 
         TitleProbeProgressBar.Visibility = Visibility.Visible;
-        SourceDiscStatusText.Text = "Checking inserted disc...";
+        SourceDiscStatusText.Text = Loc.T("Checking inserted disc...");
         var info = await drive.RefreshDiscInfoAsync();
         if (scanVersion != _sourceScanVersion) return;
 
@@ -134,8 +134,8 @@ public sealed partial class CopyDiscPage : Page
         if (!info.HasDisc)
         {
             TitleProbeProgressBar.Visibility = Visibility.Collapsed;
-            SourceDiscStatusText.Text = "No disc inserted in source drive.";
-            if (StatusInfoBar.Title == "Unfinalized DVD Detected")
+            SourceDiscStatusText.Text = Loc.T("No disc inserted in source drive.");
+            if (StatusInfoBar.Title == Loc.T("Unfinalized DVD Detected"))
                 StatusInfoBar.IsOpen = false;
             UpdateDvdAndTargetUi([]);
             return;
@@ -144,7 +144,7 @@ public sealed partial class CopyDiscPage : Page
         var statusProgress = new Progress<string>(msg =>
         {
             if (scanVersion == _sourceScanVersion)
-                SourceDiscStatusText.Text = msg;
+                SourceDiscStatusText.Text = Loc.T(msg);
         });
 
         bool useMenuVmProbe = AppServices.Current.Settings.Current.DvdMenuProbeTitleDetection;
@@ -196,20 +196,20 @@ public sealed partial class CopyDiscPage : Page
         _unfinalizedScan = probe.unfinalized;
 
         int trackCount = info.Sessions.Sum(s => s.Tracks.Count);
-        string protection = info.IsCssProtected ? " • CSS protected" : string.Empty;
+        string protection = info.IsCssProtected ? $" • {Loc.T("CSS protected")}" : string.Empty;
         if (_sourceIsDvdVideo && DvdNavigationWalker.IsXProject99TitleProtected(probe.titles))
-            protection += " • X-Project 99-title protection";
+            protection += $" • {Loc.T("X-Project 99-title protection")}";
         else if (_sourceIsDvdVideo && DvdNavigationWalker.HasMultipleSameDurationFeatureTitles(probe.titles))
-            protection += " • Multiple language editions";
+            protection += $" • {Loc.T("Multiple language editions")}";
         string dvdBadge = _sourceIsDvdVideo
-            ? (probe.titles.Count > 0 ? $" • DVD-Video ({probe.titles.Count} title(s))" : " • DVD-Video")
+            ? (probe.titles.Count > 0 ? $" • {Loc.F("DVD-Video ({0} title(s))", probe.titles.Count)}" : $" • {Loc.T("DVD-Video")}")
             : _sourceIsUnfinalizedDvd
-                ? $" • Unfinalized DVD (raw MPEG-2 from sector {probe.unfinalized!.FirstMpegSector:N0})"
+                ? $" • {Loc.F("Unfinalized DVD (raw MPEG-2 from sector {0:N0})", probe.unfinalized!.FirstMpegSector)}"
                 : string.Empty;
 
         SourceDiscStatusText.Text =
-            $"{info.DiscTypeDescription} • {FormatHelper.FormatBytes(info.UsedSizeBytes)} used • " +
-            $"{info.Sessions.Count} session(s), {trackCount} track(s){protection}{dvdBadge}";
+            $"{Loc.T(info.DiscTypeDescription)} • {Loc.F("{0} used", FormatHelper.FormatBytes(info.UsedSizeBytes))} • " +
+            $"{Loc.F("{0} session(s), {1} track(s)", info.Sessions.Count, trackCount)}{protection}{dvdBadge}";
 
         UpdateDvdAndTargetUi(probe.titles, probe.vmVerifiedTitle);
 
@@ -218,9 +218,9 @@ public sealed partial class CopyDiscPage : Page
             ShowStatus(
                 InfoBarSeverity.Informational,
                 "Unfinalized DVD Detected",
-                $"This disc was not finalized and has no ISO/UDF filesystem. Switch to Hard Disc to recover raw MPEG-2 video (.mpg) from sector {probe.unfinalized!.FirstMpegSector:N0}, or click 'Open in DVD to MP4...' to convert directly.");
+                Loc.F("This disc was not finalized and has no ISO/UDF filesystem. Switch to Hard Disc to recover raw MPEG-2 video (.mpg) from sector {0:N0}, or click 'Open in DVD to MP4...' to convert directly.", probe.unfinalized!.FirstMpegSector));
         }
-        else if (StatusInfoBar.Title == "Unfinalized DVD Detected")
+        else if (StatusInfoBar.Title == Loc.T("Unfinalized DVD Detected"))
         {
             StatusInfoBar.IsOpen = false;
         }
@@ -244,9 +244,9 @@ public sealed partial class CopyDiscPage : Page
         {
             new(0, mainTitle is not null
                 ? (vmVerifiedTitle.HasValue && mainTitle.TitleNumber == vmVerifiedTitle.Value
-                    ? $"Auto — Menu VM Verified (Title {mainTitle.TitleNumber})"
-                    : $"Auto — Main Feature (Title {mainTitle.TitleNumber})")
-                : "Auto (Main Feature)")
+                    ? Loc.F("Auto — Menu VM Verified (Title {0})", mainTitle.TitleNumber)
+                    : Loc.F("Auto — Main Feature (Title {0})", mainTitle.TitleNumber))
+                : Loc.T("Auto (Main Feature)"))
         };
         var sameLengthEditions = DvdNavigationWalker.HasMultipleSameDurationFeatureTitles(titles)
             ? DvdNavigationWalker.GetSameDurationFeatureTitles(titles).Select(x => x.TitleNumber).ToHashSet()
@@ -256,13 +256,13 @@ public sealed partial class CopyDiscPage : Page
             string tag = mainTitle is not null && t.TitleNumber == mainTitle.TitleNumber
                 ? " ★"
                 : sameLengthEditions.Contains(t.TitleNumber)
-                    ? " [edition]"
+                    ? $" [{Loc.T("edition")}]"
                     : DvdNavigationWalker.IsLikelyDecoyTitle(t)
-                        ? " [suspected decoy]"
+                        ? $" [{Loc.T("suspected decoy")}]"
                         : string.Empty;
             titleChoices.Add(new DvdTitleChoice(
                 t.TitleNumber,
-                $"Title {t.TitleNumber} — {FormatHelper.FormatDuration(t.Duration)} ({t.Parts} ch){tag}"));
+                Loc.F("Title {0} — {1} ({2} ch){3}", t.TitleNumber, FormatHelper.FormatDuration(t.Duration), t.Parts, tag)));
         }
 
         _populatingDvdTitles = true;
@@ -309,11 +309,11 @@ public sealed partial class CopyDiscPage : Page
         bool toHardDisc = TargetModeRadio.SelectedIndex == 1;
 
         TargetImagePathBox.Header = wantsMpg
-            ? "Output Video Stream (.mpg)"
-            : "Output Image File (.iso)";
+            ? Loc.T("Output Video Stream (.mpg)")
+            : Loc.T("Output Image File (.iso)");
         TargetImagePathBox.PlaceholderText = wantsMpg
-            ? "Choose destination path for MPEG-2 video (.mpg)..."
-            : "Choose destination path for disc image (.iso)...";
+            ? Loc.T("Choose destination path for MPEG-2 video (.mpg)...")
+            : Loc.T("Choose destination path for disc image (.iso)...");
 
         string currentPath = TargetImagePathBox.Text?.Trim() ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(currentPath))
@@ -336,36 +336,36 @@ public sealed partial class CopyDiscPage : Page
 
         if (_sourceIsUnfinalizedDvd)
         {
-            HardDiscHintText.Text =
-                "Unfinalized DVD recovery mode: raw MPEG-2 video sectors will be extracted into a playable .mpg file (unfinalized discs lack a mountable ISO/UDF filesystem).";
+            HardDiscHintText.Text = Loc.T(
+                "Unfinalized DVD recovery mode: raw MPEG-2 video sectors will be extracted into a playable .mpg file (unfinalized discs lack a mountable ISO/UDF filesystem).");
         }
         else if (IsNavigatedMpgMode)
         {
-            HardDiscHintText.Text =
-                "Main Movie (.mpg) mode walks DVD-Video playback cells via libdvdnav, skipping structural/ARccOS dummy bad sectors to extract a clean MPEG-2 stream.";
+            HardDiscHintText.Text = Loc.T(
+                "Main Movie (.mpg) mode walks DVD-Video playback cells via libdvdnav, skipping structural/ARccOS dummy bad sectors to extract a clean MPEG-2 stream.");
         }
         else if (_sourceIsDvdVideo)
         {
-            HardDiscHintText.Text =
-                "Full Disc Image (.iso) performs a linear 1:1 sector copy (decrypted with libdvdcss if CSS-protected). Switch to Main Movie (.mpg) if the disc uses ARccOS structural bad sectors.";
+            HardDiscHintText.Text = Loc.T(
+                "Full Disc Image (.iso) performs a linear 1:1 sector copy (decrypted with libdvdcss if CSS-protected). Switch to Main Movie (.mpg) if the disc uses ARccOS structural bad sectors.");
         }
         else
         {
-            HardDiscHintText.Text =
-                "Creates a standard 1:1 sector-exact ISO image on your hard disc. CSS-protected DVDs are decrypted automatically via libdvdcss.";
+            HardDiscHintText.Text = Loc.T(
+                "Creates a standard 1:1 sector-exact ISO image on your hard disc. CSS-protected DVDs are decrypted automatically via libdvdcss.");
         }
 
         StartCopyButtonText.Text = !toHardDisc
-            ? "Copy Disc"
+            ? Loc.T("Copy Disc")
             : wantsMpg
-                ? "Extract Video (.mpg)"
-                : "Grab Disc to Image";
+                ? Loc.T("Extract Video (.mpg)")
+                : Loc.T("Grab Disc to Image");
     }
 
     private void PopulateTargetSpeeds()
     {
         var drive = TargetDriveComboBox.SelectedItem as DriveModel;
-        WriteSpeedComboBox.ItemsSource = drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)];
+        WriteSpeedComboBox.ItemsSource = Loc.LocalizeSpeeds(drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)]);
         WriteSpeedComboBox.DisplayMemberPath = nameof(DriveSpeedModel.DisplayText);
         WriteSpeedComboBox.SelectedIndex = 0;
     }
@@ -373,7 +373,7 @@ public sealed partial class CopyDiscPage : Page
     private void PopulateReadSpeeds(DriveModel? drive)
     {
         int prevSpeed = (ReadSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
-        var speeds = drive?.SupportedReadSpeeds is { Count: > 0 } ? drive.SupportedReadSpeeds : [new DriveSpeedModel(0, 0)];
+        var speeds = Loc.LocalizeSpeeds(drive?.SupportedReadSpeeds is { Count: > 0 } ? drive.SupportedReadSpeeds : [new DriveSpeedModel(0, 0)]);
         ReadSpeedComboBox.ItemsSource = speeds;
         ReadSpeedComboBox.DisplayMemberPath = nameof(DriveSpeedModel.DisplayText);
         ReadSpeedComboBox.SelectedItem = speeds.FirstOrDefault(s => s.SpeedKBps == prevSpeed) ?? speeds[0];
@@ -553,7 +553,7 @@ public sealed partial class CopyDiscPage : Page
         {
             _cancelGuard.ReportProgress(p);
             CopyProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
-            ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{p.Phase} ({p.Percent}%)" : p.Message;
+            ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{Loc.T(p.Phase.ToString())} ({p.Percent}%)" : Loc.T(p.Message);
             var rem = p.TimeRemaining > TimeSpan.Zero ? $" • {Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
             var buf = p.Phase == BurnPhase.Grabbing ? $" • {Loc.T("Drive Read Buffer")}: {Math.Clamp(p.BufferPercent, 0, 100)}%" : string.Empty;
             var errs = p.ReadErrors > 0 ? $" • {Loc.T("Read errors")}: {p.ReadErrors}" : string.Empty;

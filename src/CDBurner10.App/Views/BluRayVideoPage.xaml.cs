@@ -21,8 +21,8 @@ public sealed partial class BluRayVideoPage : Page
     private void Soon_Click(object sender, RoutedEventArgs e)
     {
         StatusInfoBar.Severity = InfoBarSeverity.Warning;
-        StatusInfoBar.Title = "Coming soon";
-        StatusInfoBar.Message = "Video Blu-ray burning is not implemented yet.";
+        StatusInfoBar.Title = Loc.T("Coming soon");
+        StatusInfoBar.Message = Loc.T("Video Blu-ray burning is not implemented yet.");
         StatusInfoBar.IsOpen = true;
     }
 

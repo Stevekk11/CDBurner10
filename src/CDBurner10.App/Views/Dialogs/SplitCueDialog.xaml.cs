@@ -48,14 +48,14 @@ public sealed partial class SplitCueDialog : ContentDialog
             }).ToList();
 
             CueTracksListView.ItemsSource = rows;
-            TrackPreviewHeader.Text = $"Tracks Preview ({rows.Count} track(s))";
+            TrackPreviewHeader.Text = Loc.F("Tracks Preview ({0} track(s))", rows.Count);
             IsPrimaryButtonEnabled = rows.Count > 0;
             StatusInfoBar.IsOpen = false;
         }
         catch (Exception ex)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = "Invalid CUE Sheet";
+            StatusInfoBar.Title = Loc.T("Invalid CUE Sheet");
             StatusInfoBar.Message = ex.Message;
             StatusInfoBar.IsOpen = true;
             IsPrimaryButtonEnabled = false;
@@ -82,7 +82,7 @@ public sealed partial class SplitCueDialog : ContentDialog
 
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Split CUE Sheet"),
-            $"Splitting '{Path.GetFileName(_cueFilePath)}' ({_cueSheet.Tracks.Count} track(s))...");
+            Loc.F("Splitting '{0}' ({1} track(s))...", Path.GetFileName(_cueFilePath), _cueSheet.Tracks.Count));
 
         try
         {
@@ -129,7 +129,7 @@ public sealed partial class SplitCueDialog : ContentDialog
             });
 
             OutputFiles = created;
-            op.Complete($"Created {created.Count} WAV track(s).");
+            op.Complete(Loc.F("Created {0} WAV track(s).", created.Count));
         }
         catch (OperationCanceledException)
         {
@@ -142,7 +142,7 @@ public sealed partial class SplitCueDialog : ContentDialog
             op.Fail(ex.Message);
             args.Cancel = true;
             StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = "CUE Split Failed";
+            StatusInfoBar.Title = Loc.T("CUE Split Failed");
             StatusInfoBar.Message = ex.Message;
             StatusInfoBar.IsOpen = true;
             IsPrimaryButtonEnabled = true;

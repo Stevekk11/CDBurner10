@@ -72,8 +72,8 @@ public sealed partial class DriveDiscInfoPage : Page
         if (drives.Count == 0)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Informational;
-            StatusInfoBar.Title = "No Optical Drive Detected";
-            StatusInfoBar.Message = "Connect an optical drive to inspect hardware capabilities and inserted discs.";
+            StatusInfoBar.Title = Loc.T("No Optical Drive Detected");
+            StatusInfoBar.Message = Loc.T("Connect an optical drive to inspect hardware capabilities and inserted discs.");
             StatusInfoBar.IsOpen = true;
         }
         else
@@ -95,22 +95,23 @@ public sealed partial class DriveDiscInfoPage : Page
         }
 
         // Drive capabilities
-        DriveVendorText.Text = string.IsNullOrWhiteSpace(drive.Vendor) ? "Unknown" : drive.Vendor;
-        DriveProductText.Text = string.IsNullOrWhiteSpace(drive.Product) ? "Unknown" : drive.Product;
+        DriveVendorText.Text = string.IsNullOrWhiteSpace(drive.Vendor) ? Loc.T("Unknown") : drive.Vendor;
+        DriveProductText.Text = string.IsNullOrWhiteSpace(drive.Product) ? Loc.T("Unknown") : drive.Product;
         DriveFirmwareText.Text = $"{(string.IsNullOrWhiteSpace(drive.Revision) ? "—" : drive.Revision)} ({drive.Letter}:\\)";
         DriveMaxReadText.Text = drive.MaxReadSpeed > 0 ? $"{drive.MaxReadSpeed:N0} KB/s" : "—";
-        DriveMaxWriteText.Text = drive.MaxWriteSpeed > 0 ? $"{drive.MaxWriteSpeed:N0} KB/s" : "Read-only";
+        DriveMaxWriteText.Text = drive.MaxWriteSpeed > 0 ? $"{drive.MaxWriteSpeed:N0} KB/s" : Loc.T("Read-only");
 
         var features = new List<string>();
         if (drive.SupportBufferUnderrunProtection) features.Add("BURN-Proof");
-        if (drive.SupportTestWrite) features.Add("Test Write");
-        DriveFeaturesText.Text = features.Count > 0 ? string.Join(", ", features) : "Standard";
+        if (drive.SupportTestWrite) features.Add(Loc.T("Test Write"));
+        DriveFeaturesText.Text = features.Count > 0 ? string.Join(", ", features) : Loc.T("Standard");
 
         var matrix = MediaFormats.Select(m =>
         {
             bool canRead = (drive.SupportedMediaRead & m.Flag) != 0;
             bool canWrite = (drive.SupportedMediaWrite & m.Flag) != 0;
-            return new MediaCapabilityRow(m.Name, canRead ? "✓ Supported" : "—", canWrite ? "✓ Supported" : "—");
+            string supportedText = Loc.T("✓ Supported");
+            return new MediaCapabilityRow(m.Name, canRead ? supportedText : "—", canWrite ? supportedText : "—");
         }).ToList();
         MediaMatrixListView.ItemsSource = matrix;
 
@@ -118,26 +119,26 @@ public sealed partial class DriveDiscInfoPage : Page
         _lastDiscInfo = await drive.RefreshDiscInfoAsync();
         if (!_lastDiscInfo.HasDisc)
         {
-            DiscMediaTypeText.Text = "No Disc Inserted";
+            DiscMediaTypeText.Text = Loc.T("No Disc Inserted");
             DiscLabelText.Text = "—";
-            DiscStatusText.Text = "Empty Tray";
+            DiscStatusText.Text = Loc.T("Empty Tray");
             DiscErasableText.Text = "—";
-            CapacitySummaryText.Text = "Capacity: —";
-            CapacityFreeText.Text = "Free: —";
+            CapacitySummaryText.Text = $"{Loc.T("Capacity")}: —";
+            CapacityFreeText.Text = $"{Loc.T("Free")}: —";
             CapacityProgressBar.Value = 0;
             TracksListView.ItemsSource = null;
             NoTracksText.Visibility = Visibility.Visible;
-            RegionInfoText.Text = "No disc inserted.";
+            RegionInfoText.Text = Loc.T("No disc inserted.");
             return;
         }
 
-        DiscMediaTypeText.Text = _lastDiscInfo.DiscTypeDescription;
-        DiscLabelText.Text = string.IsNullOrWhiteSpace(_lastDiscInfo.DiscLabel) ? "(Untitled)" : _lastDiscInfo.DiscLabel;
-        DiscStatusText.Text = _lastDiscInfo.IsBlank ? "Blank" : (_lastDiscInfo.IsNextSessionAllowed ? "Open (Multi-session)" : "Finalized");
-        DiscErasableText.Text = _lastDiscInfo.IsErasable ? "Yes" : "No";
+        DiscMediaTypeText.Text = Loc.T(_lastDiscInfo.DiscTypeDescription);
+        DiscLabelText.Text = string.IsNullOrWhiteSpace(_lastDiscInfo.DiscLabel) ? Loc.T("(Untitled)") : _lastDiscInfo.DiscLabel;
+        DiscStatusText.Text = _lastDiscInfo.IsBlank ? Loc.T("Blank") : (_lastDiscInfo.IsNextSessionAllowed ? Loc.T("Open (Multi-session)") : Loc.T("Finalized"));
+        DiscErasableText.Text = _lastDiscInfo.IsErasable ? Loc.T("Yes") : Loc.T("No");
 
-        CapacitySummaryText.Text = $"Used: {FormatHelper.FormatBytes(_lastDiscInfo.UsedSizeBytes)} / Total: {FormatHelper.FormatBytes(_lastDiscInfo.TotalSizeBytes)}";
-        CapacityFreeText.Text = $"Free: {FormatHelper.FormatBytes(_lastDiscInfo.FreeSizeBytes)}";
+        CapacitySummaryText.Text = $"{Loc.T("Used")}: {FormatHelper.FormatBytes(_lastDiscInfo.UsedSizeBytes)} / {Loc.T("Total")}: {FormatHelper.FormatBytes(_lastDiscInfo.TotalSizeBytes)}";
+        CapacityFreeText.Text = $"{Loc.T("Free")}: {FormatHelper.FormatBytes(_lastDiscInfo.FreeSizeBytes)}";
         CapacityProgressBar.Value = _lastDiscInfo.TotalSizeBytes > 0
             ? Math.Clamp(_lastDiscInfo.UsedSizeBytes * 100.0 / _lastDiscInfo.TotalSizeBytes, 0, 100)
             : 0;
@@ -147,12 +148,12 @@ public sealed partial class DriveDiscInfoPage : Page
         {
             foreach (var track in session.Tracks)
             {
-                string typeText = track.IsAudio ? $"Audio ({FormatHelper.FormatDuration(track.AudioDuration)})" : "Data";
+                string typeText = track.IsAudio ? $"{Loc.T("Audio")} ({FormatHelper.FormatDuration(track.AudioDuration)})" : Loc.T("Data");
                 rows.Add(new DiscTrackRow(
-                    $"Session {session.SessionNumber}",
-                    $"Track {track.TrackNumber:D2}",
+                    Loc.F("Session {0}", session.SessionNumber),
+                    Loc.F("Track {0:D2}", track.TrackNumber),
                     typeText,
-                    $"{FormatHelper.FormatBytes(track.SizeBytes)} ({track.SizeBlocks:N0} blocks)"));
+                    Loc.F("{0} ({1:N0} blocks)", FormatHelper.FormatBytes(track.SizeBytes), track.SizeBlocks)));
             }
         }
 
@@ -162,12 +163,12 @@ public sealed partial class DriveDiscInfoPage : Page
         var allowedRegions = _lastDiscInfo.RegionInfo.Where(kv => kv.Value).Select(kv => kv.Key).ToList();
         RegionInfoText.Text = allowedRegions.Count > 0
             ? string.Join("\n", allowedRegions)
-            : "Region-free or not applicable to this media.";
+            : Loc.T("Region-free or not applicable to this media.");
     }
 
     private void ClearUi()
     {
-        DiscMediaTypeText.Text = "No Drive";
+        DiscMediaTypeText.Text = Loc.T("No Drive");
         DiscLabelText.Text = "—";
         DiscStatusText.Text = "—";
         DiscErasableText.Text = "—";
@@ -181,7 +182,7 @@ public sealed partial class DriveDiscInfoPage : Page
         DriveMaxWriteText.Text = "—";
         DriveFeaturesText.Text = "—";
         MediaMatrixListView.ItemsSource = null;
-        RegionInfoText.Text = "No optical drive connected.";
+        RegionInfoText.Text = Loc.T("No optical drive connected.");
     }
 
     private void DriveComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => _ = RefreshAllInfoAsync();
@@ -211,8 +212,8 @@ public sealed partial class DriveDiscInfoPage : Page
         Clipboard.SetContent(pkg);
 
         StatusInfoBar.Severity = InfoBarSeverity.Success;
-        StatusInfoBar.Title = "Copied";
-        StatusInfoBar.Message = "Drive and disc information copied to clipboard.";
+        StatusInfoBar.Title = Loc.T("Copied");
+        StatusInfoBar.Message = Loc.T("Drive and disc information copied to clipboard.");
         StatusInfoBar.IsOpen = true;
     }
 }

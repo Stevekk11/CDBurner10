@@ -32,7 +32,7 @@ public sealed partial class AudioCompilationViewModel : ObservableObject
     public ObservableCollection<AudioTrackItem> Tracks { get; } = [];
 
     [ObservableProperty]
-    private string _compilationSubtitle = "0 tracks • 00:00";
+    private string _compilationSubtitle = Loc.F("{0} track(s) • {1}", 0, "00:00");
 
     [ObservableProperty]
     private Visibility _emptyTracksVisibility = Visibility.Visible;
@@ -41,10 +41,10 @@ public sealed partial class AudioCompilationViewModel : ObservableObject
     private bool _hasSelection;
 
     [ObservableProperty]
-    private string _nowPlayingTitle = "No track playing";
+    private string _nowPlayingTitle = Loc.T("No track playing");
 
     [ObservableProperty]
-    private string _nowPlayingArtist = "Double-click a track to preview";
+    private string _nowPlayingArtist = Loc.T("Double-click a track to preview");
 
     [ObservableProperty]
     private string _elapsedDisplay = "00:00";
@@ -62,6 +62,16 @@ public sealed partial class AudioCompilationViewModel : ObservableObject
 
     public AudioCompilationViewModel()
     {
+        LocalizationService.Current.LanguageChanged += (_, _) =>
+        {
+            var total = Compilation.TotalDuration;
+            CompilationSubtitle = Loc.F("{0} track(s) • {1}", Tracks.Count, FormatHelper.FormatDuration(total));
+            if (Player.State == AudioPlaybackState.Stopped)
+            {
+                NowPlayingTitle = Loc.T("No track playing");
+                NowPlayingArtist = Loc.T("Double-click a track to preview");
+            }
+        };
         RefreshTracks(persist: false);
     }
 
@@ -79,7 +89,7 @@ public sealed partial class AudioCompilationViewModel : ObservableObject
 
         EmptyTracksVisibility = Tracks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var total = Compilation.TotalDuration;
-        CompilationSubtitle = $"{Tracks.Count} track(s) • {FormatHelper.FormatDuration(total)}";
+        CompilationSubtitle = Loc.F("{0} track(s) • {1}", Tracks.Count, FormatHelper.FormatDuration(total));
         TotalDurationChanged?.Invoke(this, total.TotalSeconds);
 
         if (persist)
@@ -214,7 +224,7 @@ public sealed partial class AudioCompilationViewModel : ObservableObject
         if (Player.Play(track.FilePath))
         {
             NowPlayingTitle = string.IsNullOrWhiteSpace(track.Title) ? Path.GetFileNameWithoutExtension(track.FilePath) : track.Title;
-            NowPlayingArtist = string.IsNullOrWhiteSpace(track.Artist) ? "Unknown Artist" : track.Artist;
+            NowPlayingArtist = string.IsNullOrWhiteSpace(track.Artist) ? Loc.T("Unknown Artist") : track.Artist;
             UpdatePlayerPosition();
         }
     }

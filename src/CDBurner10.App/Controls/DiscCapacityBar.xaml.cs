@@ -152,12 +152,40 @@ public sealed partial class DiscCapacityBar : UserControl
     private void DiscCapacityBar_Loaded(object sender, RoutedEventArgs e)
     {
         AppServices.Current.PropertyChanged += OnAppServicesPropertyChanged;
+        LocalizationService.Current.LanguageChanged += OnLanguageChanged;
+        LocalizationService.Current.TranslateTree(this);
+        RefreshLocalizedPresets();
         ApplyInsertedDisc(AppServices.Current.SelectedDriveDiscInfo);
+        UpdateVisuals();
     }
 
     private void DiscCapacityBar_Unloaded(object sender, RoutedEventArgs e)
     {
         AppServices.Current.PropertyChanged -= OnAppServicesPropertyChanged;
+        LocalizationService.Current.LanguageChanged -= OnLanguageChanged;
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            LocalizationService.Current.TranslateTree(this);
+            RefreshLocalizedPresets();
+            UpdateVisuals();
+        });
+    }
+
+    private void RefreshLocalizedPresets()
+    {
+        int selectedIndex = PresetComboBox.SelectedIndex;
+        _suppressSelectionChanged = true;
+        PresetComboBox.Items.Clear();
+        var presets = _isAudioMode ? AudioPresets : DataPresets;
+        foreach (var p in presets)
+            PresetComboBox.Items.Add(p with { Name = Loc.T(p.Name) });
+        if (selectedIndex >= 0 && selectedIndex < PresetComboBox.Items.Count)
+            PresetComboBox.SelectedIndex = selectedIndex;
+        _suppressSelectionChanged = false;
     }
 
     private void OnAppServicesPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -258,7 +286,7 @@ public sealed partial class DiscCapacityBar : UserControl
         if (_isAudioMode)
         {
             foreach (var p in AudioPresets)
-                PresetComboBox.Items.Add(p);
+                PresetComboBox.Items.Add(p with { Name = Loc.T(p.Name) });
             PresetComboBox.SelectedIndex = 1; // 80 min default
             _capacityBytes = AudioPresets[1].CapacityBytes;
             _capacitySeconds = AudioPresets[1].CapacitySeconds;
@@ -267,7 +295,7 @@ public sealed partial class DiscCapacityBar : UserControl
         else
         {
             foreach (var p in DataPresets)
-                PresetComboBox.Items.Add(p);
+                PresetComboBox.Items.Add(p with { Name = Loc.T(p.Name) });
             PresetComboBox.SelectedIndex = 1; // DVD 4.7 GB default (or CD)
             _capacityBytes = DataPresets[1].CapacityBytes;
             _capacitySeconds = DataPresets[1].CapacitySeconds;
@@ -305,7 +333,7 @@ public sealed partial class DiscCapacityBar : UserControl
 
         var mbBox = new NumberBox
         {
-            Header = "Custom disc capacity (MB)",
+            Header = Loc.T("Custom disc capacity (MB)"),
             Value = Math.Round(_capacityBytes / (1024.0 * 1024.0)),
             Minimum = 1,
             Maximum = 1_000_000,
@@ -315,15 +343,16 @@ public sealed partial class DiscCapacityBar : UserControl
         var activeTheme = (App.MainWindow?.Content as FrameworkElement)?.RequestedTheme ?? ElementTheme.Default;
         var dialog = new ContentDialog
         {
-            Title = "Custom Disc Size",
+            Title = Loc.T("Custom Disc Size"),
             Content = mbBox,
-            PrimaryButtonText = "Apply",
-            CloseButtonText = "Cancel",
+            PrimaryButtonText = Loc.T("Apply"),
+            CloseButtonText = Loc.T("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot,
             RequestedTheme = activeTheme,
             CornerRadius = new CornerRadius(8)
         };
+        LocalizationService.Current.TranslateTree(dialog);
 
         if (await dialog.ShowAsync() == ContentDialogResult.Primary && !double.IsNaN(mbBox.Value))
         {
@@ -400,34 +429,34 @@ public sealed partial class DiscCapacityBar : UserControl
             var cap = TimeSpan.FromSeconds(_capacitySeconds);
 
             UsageSummaryText.Text = _existingUsedSeconds > 0
-                ? $"{FormatHelper.FormatDuration(TimeSpan.FromSeconds(_existingUsedSeconds))} on disc + {FormatHelper.FormatDuration(used)} new ({FormatHelper.FormatDuration(total)} of {FormatHelper.FormatDuration(cap)})"
-                : $"{FormatHelper.FormatDuration(used)} used of {FormatHelper.FormatDuration(cap)}";
+                ? Loc.F("{0} on disc + {1} new ({2} of {3})", FormatHelper.FormatDuration(TimeSpan.FromSeconds(_existingUsedSeconds)), FormatHelper.FormatDuration(used), FormatHelper.FormatDuration(total), FormatHelper.FormatDuration(cap))
+                : Loc.F("{0} used of {1}", FormatHelper.FormatDuration(used), FormatHelper.FormatDuration(cap));
 
             if (totalSec <= _capacitySeconds)
             {
                 var rem = TimeSpan.FromSeconds(_capacitySeconds - totalSec);
-                RemainingText.Text = $"{FormatHelper.FormatDuration(rem)} remaining ({pct:0.#}%)";
+                RemainingText.Text = Loc.F("{0} remaining ({1:0.#}%)", FormatHelper.FormatDuration(rem), pct);
             }
             else
             {
                 var over = TimeSpan.FromSeconds(totalSec - _capacitySeconds);
-                RemainingText.Text = $"Exceeds capacity by {FormatHelper.FormatDuration(over)} ({pct:0.#}%)";
+                RemainingText.Text = Loc.F("Exceeds capacity by {0} ({1:0.#}%)", FormatHelper.FormatDuration(over), pct);
             }
         }
         else
         {
             long totalBytes = _existingUsedBytes + _usedBytes;
             UsageSummaryText.Text = _existingUsedBytes > 0
-                ? $"{FormatHelper.FormatBytes(_existingUsedBytes)} on disc + {FormatHelper.FormatBytes(_usedBytes)} new ({FormatHelper.FormatBytes(totalBytes)} of {FormatHelper.FormatBytes(_capacityBytes)})"
-                : $"{FormatHelper.FormatBytes(_usedBytes)} used of {FormatHelper.FormatBytes(_capacityBytes)}";
+                ? Loc.F("{0} on disc + {1} new ({2} of {3})", FormatHelper.FormatBytes(_existingUsedBytes), FormatHelper.FormatBytes(_usedBytes), FormatHelper.FormatBytes(totalBytes), FormatHelper.FormatBytes(_capacityBytes))
+                : Loc.F("{0} used of {1}", FormatHelper.FormatBytes(_usedBytes), FormatHelper.FormatBytes(_capacityBytes));
 
             if (totalBytes <= _capacityBytes)
             {
-                RemainingText.Text = $"{FormatHelper.FormatBytes(_capacityBytes - totalBytes)} free ({pct:0.#}%)";
+                RemainingText.Text = Loc.F("{0} free ({1:0.#}%)", FormatHelper.FormatBytes(_capacityBytes - totalBytes), pct);
             }
             else
             {
-                RemainingText.Text = $"Exceeds capacity by {FormatHelper.FormatBytes(totalBytes - _capacityBytes)} ({pct:0.#}%)";
+                RemainingText.Text = Loc.F("Exceeds capacity by {0} ({1:0.#}%)", FormatHelper.FormatBytes(totalBytes - _capacityBytes), pct);
             }
         }
     }

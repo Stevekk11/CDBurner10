@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using CDBurner10.Core.Burning;
+using CDBurner10.Core.Dvd;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 
 namespace CDBurner10.App.Services;
@@ -142,40 +145,109 @@ public sealed class LocalizationService
 
     /// <summary>
     /// Recursively translates a WinUI 3 visual tree (including collapsed Expanders, ComboBoxItems,
-    /// NavigationViewItems, RadioButtons, headers, placeholders, and tooltips) losslessly.
+    /// NavigationViewItems, CommandBar AppBarButtons, MenuFlyouts, RadioButtons, headers, placeholders, and tooltips) losslessly.
     /// </summary>
     public void TranslateTree(DependencyObject? root)
     {
         if (root is null) return;
+        TranslateTreeInternal(root, new HashSet<object>(ReferenceEqualityComparer.Instance));
+    }
+
+    private void TranslateTreeInternal(DependencyObject? root, HashSet<object> visited)
+    {
+        if (root is null || !visited.Add(root)) return;
 
         TranslateElement(root);
 
-        // Traverse logical children that may not be in the VisualTree yet (collapsed Expanders, closed ComboBoxes, NavView menus)
+        // Traverse Flyouts attached to buttons or ContextFlyout attached to any UIElement
+        if (root is UIElement uiElem && uiElem.ContextFlyout is FlyoutBase contextFlyout)
+        {
+            TranslateFlyout(contextFlyout, visited);
+        }
+
+        if (root is Button button && button.Flyout is FlyoutBase buttonFlyout)
+        {
+            TranslateFlyout(buttonFlyout, visited);
+        }
+
+        // Traverse logical children that may not be in the VisualTree yet (collapsed Expanders, closed ComboBoxes, NavView menus, CommandBars)
         if (root is NavigationView nav)
         {
             foreach (var item in nav.MenuItems)
             {
-                if (item is DependencyObject dep) TranslateTree(dep);
+                if (item is DependencyObject dep) TranslateTreeInternal(dep, visited);
             }
             foreach (var item in nav.FooterMenuItems)
             {
-                if (item is DependencyObject dep) TranslateTree(dep);
+                if (item is DependencyObject dep) TranslateTreeInternal(dep, visited);
             }
             if (nav.Content is DependencyObject navContent)
-                TranslateTree(navContent);
+                TranslateTreeInternal(navContent, visited);
+        }
+
+        if (root is NavigationViewItem navItem)
+        {
+            foreach (var item in navItem.MenuItems)
+            {
+                if (item is DependencyObject dep) TranslateTreeInternal(dep, visited);
+            }
+        }
+
+        if (root is CommandBar commandBar)
+        {
+            foreach (var cmd in commandBar.PrimaryCommands)
+            {
+                if (cmd is DependencyObject dep) TranslateTreeInternal(dep, visited);
+            }
+            foreach (var cmd in commandBar.SecondaryCommands)
+            {
+                if (cmd is DependencyObject dep) TranslateTreeInternal(dep, visited);
+            }
+        }
+
+        if (root is MenuBar menuBar)
+        {
+            foreach (var item in menuBar.Items)
+            {
+                TranslateTreeInternal(item, visited);
+            }
+        }
+
+        if (root is MenuBarItem menuBarItem)
+        {
+            foreach (var item in menuBarItem.Items)
+            {
+                TranslateTreeInternal(item, visited);
+            }
+        }
+
+        if (root is MenuFlyout menuFlyout)
+        {
+            foreach (var item in menuFlyout.Items)
+            {
+                TranslateTreeInternal(item, visited);
+            }
+        }
+
+        if (root is MenuFlyoutSubItem subItem)
+        {
+            foreach (var item in subItem.Items)
+            {
+                TranslateTreeInternal(item, visited);
+            }
         }
 
         if (root is Expander expander)
         {
-            if (expander.Header is DependencyObject headerDep) TranslateTree(headerDep);
-            if (expander.Content is DependencyObject contentDep) TranslateTree(contentDep);
+            if (expander.Header is DependencyObject headerDep) TranslateTreeInternal(headerDep, visited);
+            if (expander.Content is DependencyObject contentDep) TranslateTreeInternal(contentDep, visited);
         }
 
         if (root is ItemsControl itemsControl)
         {
             foreach (var item in itemsControl.Items)
             {
-                if (item is DependencyObject dep) TranslateTree(dep);
+                if (item is DependencyObject dep) TranslateTreeInternal(dep, visited);
             }
         }
 
@@ -183,19 +255,31 @@ public sealed class LocalizationService
         {
             foreach (var item in radioButtons.Items)
             {
-                if (item is DependencyObject dep) TranslateTree(dep);
+                if (item is DependencyObject dep) TranslateTreeInternal(dep, visited);
             }
         }
 
         if (root is ContentControl cc && cc.Content is DependencyObject ccDep && root is not NavigationView && root is not Expander)
         {
-            TranslateTree(ccDep);
+            TranslateTreeInternal(ccDep, visited);
         }
 
         int childCount = VisualTreeHelper.GetChildrenCount(root);
         for (int i = 0; i < childCount; i++)
         {
-            TranslateTree(VisualTreeHelper.GetChild(root, i));
+            TranslateTreeInternal(VisualTreeHelper.GetChild(root, i), visited);
+        }
+    }
+
+    private void TranslateFlyout(FlyoutBase flyoutBase, HashSet<object> visited)
+    {
+        if (flyoutBase is MenuFlyout mf)
+        {
+            TranslateTreeInternal(mf, visited);
+        }
+        else if (flyoutBase is Flyout f && f.Content is DependencyObject contentDep)
+        {
+            TranslateTreeInternal(contentDep, visited);
         }
     }
 
@@ -241,9 +325,33 @@ public sealed class LocalizationService
                     infoBar.Message = ibMsg;
                 break;
 
+            case MenuBarItem mbi when !string.IsNullOrWhiteSpace(mbi.Title):
+                if (TryTranslateTracked(mbi, "Title", mbi.Title, out var mbiTitle))
+                    mbi.Title = mbiTitle;
+                break;
+
+            case MenuFlyoutSubItem mfsi when !string.IsNullOrWhiteSpace(mfsi.Text):
+                if (TryTranslateTracked(mfsi, "Text", mfsi.Text, out var mfsiText))
+                    mfsi.Text = mfsiText;
+                break;
+
             case MenuFlyoutItem mfi when !string.IsNullOrWhiteSpace(mfi.Text):
                 if (TryTranslateTracked(mfi, "Text", mfi.Text, out var mfiText))
                     mfi.Text = mfiText;
+                break;
+
+            case AppBarButton abb:
+                if (!string.IsNullOrWhiteSpace(abb.Label) && TryTranslateTracked(abb, "Label", abb.Label, out var abbLabel))
+                    abb.Label = abbLabel;
+                if (abb.Content is string abbContent && !string.IsNullOrWhiteSpace(abbContent) && TryTranslateTracked(abb, "Content", abbContent, out var abbContentText))
+                    abb.Content = abbContentText;
+                break;
+
+            case AppBarToggleButton abtb:
+                if (!string.IsNullOrWhiteSpace(abtb.Label) && TryTranslateTracked(abtb, "Label", abtb.Label, out var abtbLabel))
+                    abtb.Label = abtbLabel;
+                if (abtb.Content is string abtbContent && !string.IsNullOrWhiteSpace(abtbContent) && TryTranslateTracked(abtb, "Content", abtbContent, out var abtbContentText))
+                    abtb.Content = abtbContentText;
                 break;
 
             case TextBox textBox:
@@ -383,4 +491,34 @@ public static class Loc
 
         return result;
     }
+
+    public static List<DriveSpeedModel> LocalizeSpeeds(IEnumerable<DriveSpeedModel> speeds) =>
+        speeds.Select(s => s.SpeedKBps <= 0
+            ? s with { DisplayTextOverride = T("Maximum") }
+            : s).ToList();
+
+    public static string LocalizeDvdLanguage(string? languageCode) =>
+        T(DvdVideoConverter.GetLanguageName(languageCode));
+
+    public static List<DvdAudioTrack> LocalizeAudioTracks(IEnumerable<DvdAudioTrack> tracks) =>
+        tracks.Select(t =>
+        {
+            string lang = LocalizeDvdLanguage(t.Language);
+            string chan = t.Channels switch
+            {
+                1 => T("Mono"),
+                2 => T("Stereo"),
+                6 => "5.1",
+                8 => "7.1",
+                > 0 => F("{0} ch", t.Channels),
+                _ => T("Audio")
+            };
+            return t with { DisplayNameOverride = $"{lang} • {chan} {t.Codec.ToUpperInvariant()}" };
+        }).ToList();
+
+    public static List<DvdSubtitleTrack> LocalizeSubtitleTracks(IEnumerable<DvdSubtitleTrack> tracks) =>
+        tracks.Select(t => t with
+        {
+            DisplayNameOverride = $"{LocalizeDvdLanguage(t.Language)} ({T("DVD subtitles")})"
+        }).ToList();
 }

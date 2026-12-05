@@ -22,7 +22,7 @@ public sealed partial class BurnAudioDialog : ContentDialog
         InitializeComponent();
         _compilation = compilation;
 
-        SummaryText.Text = $"{compilation.Tracks.Count} track(s) • Total duration: {FormatHelper.FormatDuration(compilation.TotalDuration)}";
+        SummaryText.Text = Loc.F("{0} track(s) • Total duration: {1}", compilation.Tracks.Count, FormatHelper.FormatDuration(compilation.TotalDuration));
 
         var s = AppServices.Current.Settings.Current;
         PauseSecondsBox.Value = Math.Clamp(s.AudioPauseLength, 0, 10);
@@ -44,16 +44,16 @@ public sealed partial class BurnAudioDialog : ContentDialog
         if (drives.Count == 0)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = "No Optical Drive Detected";
-            StatusInfoBar.Message = "Connect a CD writer before burning an Audio CD.";
+            StatusInfoBar.Title = Loc.T("No Optical Drive Detected");
+            StatusInfoBar.Message = Loc.T("Connect a CD writer before burning an Audio CD.");
             StatusInfoBar.IsOpen = true;
             IsPrimaryButtonEnabled = false;
         }
         else if (compilation.Tracks.Count == 0)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = "No Tracks";
-            StatusInfoBar.Message = "Add at least one audio track to the compilation first.";
+            StatusInfoBar.Title = Loc.T("No Tracks");
+            StatusInfoBar.Message = Loc.T("Add at least one audio track to the compilation first.");
             StatusInfoBar.IsOpen = true;
             IsPrimaryButtonEnabled = false;
         }
@@ -65,7 +65,7 @@ public sealed partial class BurnAudioDialog : ContentDialog
     private void PopulateSpeeds()
     {
         var drive = DriveComboBox.SelectedItem as DriveModel;
-        SpeedComboBox.ItemsSource = drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)];
+        SpeedComboBox.ItemsSource = Loc.LocalizeSpeeds(drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)]);
         SpeedComboBox.DisplayMemberPath = nameof(DriveSpeedModel.DisplayText);
         SpeedComboBox.SelectedIndex = 0;
     }
@@ -138,7 +138,7 @@ public sealed partial class BurnAudioDialog : ContentDialog
             CDBurner10.Core.Utilities.DiagnosticLogger.Info("BurnAudio", msg);
         }
 
-        AppendLog($"Starting Audio CD burn ({_compilation.Tracks.Count} tracks) to {drive.DisplayName}...");
+        AppendLog(Loc.F("Starting Audio CD burn ({0} tracks) to {1}...", _compilation.Tracks.Count, drive.DisplayName));
         var sw = Stopwatch.StartNew();
         _cts = new CancellationTokenSource();
         string lastLogged = string.Empty;
@@ -158,16 +158,16 @@ public sealed partial class BurnAudioDialog : ContentDialog
 
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Burn Audio CD"),
-            $"Burning Audio CD ({_compilation.Tracks.Count} track(s)) to {drive.DisplayName}...");
+            Loc.F("Burning Audio CD ({0} track(s)) to {1}...", _compilation.Tracks.Count, drive.DisplayName));
 
         var progress = new Progress<BurnProgress>(p =>
         {
             _cancelGuard.ReportProgress(p);
             BurnProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
-            PhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{p.Phase} ({p.Percent}%)" : p.Message;
-            BufferText.Text = $"Device Buffer: {p.BufferPercent}%";
-            var rem = p.TimeRemaining > TimeSpan.Zero ? $" • Remaining: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
-            TimeText.Text = $"Elapsed: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}";
+            PhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{Loc.T(p.Phase.ToString())} ({p.Percent}%)" : Loc.T(p.Message);
+            BufferText.Text = $"{Loc.T("Device Buffer")}: {p.BufferPercent}%";
+            var rem = p.TimeRemaining > TimeSpan.Zero ? $" • {Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
+            TimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}";
             op.Report(p);
             if (!string.IsNullOrWhiteSpace(p.Message) && p.Message != lastLogged && p.Phase != BurnPhase.Burning)
             {
@@ -179,34 +179,34 @@ public sealed partial class BurnAudioDialog : ContentDialog
         try
         {
             await _burner.BurnAsync(_compilation, options, progress, _cts.Token);
-            AppendLog("Audio CD burned successfully.");
+            AppendLog(Loc.T("Audio CD burned successfully."));
             StatusInfoBar.Severity = InfoBarSeverity.Success;
-            StatusInfoBar.Title = "Audio CD Burned";
-            StatusInfoBar.Message = "Your Audio CD has been created successfully.";
+            StatusInfoBar.Title = Loc.T("Audio CD Burned");
+            StatusInfoBar.Message = Loc.T("Your Audio CD has been created successfully.");
             StatusInfoBar.IsOpen = true;
-            op.Complete("Your Audio CD has been created successfully.");
+            op.Complete(Loc.T("Your Audio CD has been created successfully."));
 
             if (ShutdownCheckBox.IsChecked == true && !_cts.IsCancellationRequested)
             {
-                AppendLog("Initiating system shutdown...");
+                AppendLog(Loc.T("Initiating system shutdown..."));
                 SystemPowerHelper.ShutdownComputer();
             }
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
-            AppendLog("Burn cancelled by user.");
+            AppendLog(Loc.T("Burn cancelled by user."));
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = "Cancelled";
-            StatusInfoBar.Message = "Audio CD burn was cancelled.";
+            StatusInfoBar.Title = Loc.T("Cancelled");
+            StatusInfoBar.Message = Loc.T("Audio CD burn was cancelled.");
             StatusInfoBar.IsOpen = true;
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
-            AppendLog($"ERROR: {ex.Message}");
+            AppendLog($"{Loc.T("ERROR")}: {ex.Message}");
             StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = "Burn Failed";
+            StatusInfoBar.Title = Loc.T("Burn Failed");
             StatusInfoBar.Message = ex.Message;
             StatusInfoBar.IsOpen = true;
         }
@@ -217,7 +217,7 @@ public sealed partial class BurnAudioDialog : ContentDialog
             _cts = null;
             _isBurning = false;
             CancelBurnButton.IsEnabled = false;
-            CloseButtonText = "Close";
+            CloseButtonText = Loc.T("Close");
         }
     }
 

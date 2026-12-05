@@ -145,7 +145,7 @@ public sealed partial class DataCompilationPage : Page
 
     private async void NewFolder_Click(object sender, RoutedEventArgs e)
     {
-        var name = await AppServices.Current.Dialogs.PromptTextAsync(XamlRoot, "New Folder", "Folder name", "New Folder");
+        var name = await AppServices.Current.Dialogs.PromptTextAsync(XamlRoot, Loc.T("New Folder"), Loc.T("Folder name"), Loc.T("New Folder"));
         if (!string.IsNullOrWhiteSpace(name))
             ViewModel.CreateNewFolder(name);
     }
@@ -160,7 +160,7 @@ public sealed partial class DataCompilationPage : Page
     private async void RenameSelected_Click(object sender, RoutedEventArgs e)
     {
         if (DiscItemsListView.SelectedItem is not DiscListItem selected) return;
-        var newName = await AppServices.Current.Dialogs.PromptTextAsync(XamlRoot, "Rename Item", "New name", selected.Name);
+        var newName = await AppServices.Current.Dialogs.PromptTextAsync(XamlRoot, Loc.T("Rename Item"), Loc.T("New name"), selected.Name);
         if (!string.IsNullOrWhiteSpace(newName))
             ViewModel.RenameItem(selected.Item, newName);
     }
@@ -168,7 +168,7 @@ public sealed partial class DataCompilationPage : Page
     private async void Clear_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel.Burner.FileCount == 0 && ViewModel.Burner.FolderCount == 0) return;
-        if (await AppServices.Current.Dialogs.ConfirmAsync(XamlRoot, "Clear Compilation", "Remove all files and folders from this compilation?", "Clear"))
+        if (await AppServices.Current.Dialogs.ConfirmAsync(XamlRoot, Loc.T("Clear Compilation"), Loc.T("Remove all files and folders from this compilation?"), Loc.T("Clear")))
             ViewModel.ClearCompilation();
     }
 
@@ -184,7 +184,7 @@ public sealed partial class DataCompilationPage : Page
         }
         catch (Exception ex)
         {
-            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, "Open Compilation Failed", ex.Message);
+            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("Open Compilation Failed"), ex.Message);
         }
     }
 
@@ -192,7 +192,7 @@ public sealed partial class DataCompilationPage : Page
     {
         var path = await FilePickerHelper.PickSaveFileAsync(
             ViewModel.DiscLabel,
-            new Dictionary<string, IList<string>> { ["CDBurnerXP Data Compilation"] = [".dxp"] });
+            new Dictionary<string, IList<string>> { [Loc.T("CDBurnerXP Data Compilation")] = [".dxp"] });
         if (string.IsNullOrEmpty(path)) return;
         try
         {
@@ -200,7 +200,7 @@ public sealed partial class DataCompilationPage : Page
         }
         catch (Exception ex)
         {
-            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, "Save Failed", ex.Message);
+            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("Save Failed"), ex.Message);
         }
     }
 
@@ -208,19 +208,19 @@ public sealed partial class DataCompilationPage : Page
     {
         var path = await FilePickerHelper.PickSaveFileAsync(
             ViewModel.DiscLabel,
-            new Dictionary<string, IList<string>> { ["ISO Disc Image"] = [".iso"] });
+            new Dictionary<string, IList<string>> { [Loc.T("ISO Disc Image")] = [".iso"] });
         if (string.IsNullOrEmpty(path)) return;
 
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Save Data ISO"),
-            $"Saving ISO image to '{Path.GetFileName(path)}'...");
+            Loc.F("Saving ISO image to '{0}'...", Path.GetFileName(path)));
         var progress = new Progress<BurnProgress>(p => op.Report(p));
 
         try
         {
             await ViewModel.Burner.SaveIsoAsync(path, progress: progress);
-            op.Complete($"Created '{Path.GetFileName(path)}'.");
-            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, "ISO Saved", $"ISO image created successfully:\n{path}");
+            op.Complete(Loc.F("Created '{0}'.", Path.GetFileName(path)));
+            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("ISO Saved"), Loc.F("ISO image created successfully:\n{0}", path));
         }
         catch (OperationCanceledException)
         {
@@ -229,7 +229,7 @@ public sealed partial class DataCompilationPage : Page
         catch (Exception ex)
         {
             op.Fail(ex.Message);
-            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, "Save ISO Failed", ex.Message);
+            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("Save ISO Failed"), ex.Message);
         }
     }
 
@@ -244,7 +244,7 @@ public sealed partial class DataCompilationPage : Page
         }
         catch (Exception ex)
         {
-            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, "Import Session Failed", ex.Message);
+            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("Import Session Failed"), ex.Message);
         }
     }
 

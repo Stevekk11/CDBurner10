@@ -145,17 +145,17 @@ public sealed partial class DvdToMp4Page : Page
 
         if (DvdVideoConverter.IsAvailable)
         {
-            FfmpegStatusText.Text = "Checking GPU encoder...";
+            FfmpegStatusText.Text = Loc.T("Checking GPU encoder...");
             string? hw = await Task.Run(DvdVideoConverter.DetectHardwareEncoder);
             string hwLabel = hw is not null ? $"GPU: {hw}" : "CPU: libx264";
-            FfmpegStatusText.Text = $"ffmpeg ready • {hwLabel}";
+            FfmpegStatusText.Text = $"{Loc.T("ffmpeg ready")} • {hwLabel}";
             ToolTipService.SetToolTip(FfmpegStatusText, DvdVideoConverter.FfmpegPath);
-            if (StatusInfoBar.Title == "ffmpeg Not Found")
+            if (StatusInfoBar.Title == Loc.T("ffmpeg Not Found"))
                 StatusInfoBar.IsOpen = false;
         }
         else
         {
-            FfmpegStatusText.Text = "ffmpeg not found";
+            FfmpegStatusText.Text = Loc.T("ffmpeg not found");
             ShowStatus(InfoBarSeverity.Warning, "ffmpeg Not Found", DvdVideoConverter.InstallHint);
         }
     }
@@ -208,12 +208,12 @@ public sealed partial class DvdToMp4Page : Page
         _sourceCssProtected = false;
         if (drive is null)
         {
-            DriveStatusText.Text = "No optical drive detected. Switch to ISO / VIDEO_TS Folder mode to convert local files.";
+            DriveStatusText.Text = Loc.T("No optical drive detected. Switch to ISO / VIDEO_TS Folder mode to convert local files.");
             ResetInfo();
             return;
         }
 
-        DriveStatusText.Text = "Checking inserted disc...";
+        DriveStatusText.Text = Loc.T("Checking inserted disc...");
         TitleProbeProgressBar.Visibility = Visibility.Visible;
         var info = await drive.RefreshDiscInfoAsync();
         if (version != _driveUpdateVersion || !IsOpticalMode)
@@ -227,14 +227,14 @@ public sealed partial class DvdToMp4Page : Page
         if (!info.HasDisc)
         {
             TitleProbeProgressBar.Visibility = Visibility.Collapsed;
-            DriveStatusText.Text = "No disc inserted in drive. Insert a DVD-Video disc and click Refresh.";
+            DriveStatusText.Text = Loc.T("No disc inserted in drive. Insert a DVD-Video disc and click Refresh.");
             ResetInfo();
             return;
         }
 
         _sourceCssProtected = info.IsCssProtected;
-        string protection = info.IsCssProtected ? " • CSS protected" : string.Empty;
-        string baseDriveStatus = $"{info.DiscTypeDescription} • {FormatHelper.FormatBytes(info.UsedSizeBytes)} used{protection}";
+        string protection = info.IsCssProtected ? $" • {Loc.T("CSS protected")}" : string.Empty;
+        string baseDriveStatus = $"{Loc.T(info.DiscTypeDescription)} • {Loc.F("{0} used", FormatHelper.FormatBytes(info.UsedSizeBytes))}{protection}";
         DriveStatusText.Text = baseDriveStatus;
 
         if (!string.IsNullOrWhiteSpace(drive.Letter))
@@ -245,22 +245,22 @@ public sealed partial class DvdToMp4Page : Page
             if (version != _driveUpdateVersion || !IsOpticalMode) return;
             if (probed is { IsXProjectProtected: true } && IsOpticalMode)
             {
-                DriveStatusText.Text = $"{baseDriveStatus} • X-Project 99-title protection";
+                DriveStatusText.Text = $"{baseDriveStatus} • {Loc.T("X-Project 99-title protection")}";
             }
             else if (probed is { AlternateEditionTitles.Count: > 1 } && IsOpticalMode)
             {
-                DriveStatusText.Text = $"{baseDriveStatus} • Multiple editions (Titles {string.Join(", ", probed.AlternateEditionTitles)})";
+                DriveStatusText.Text = $"{baseDriveStatus} • {Loc.F("Multiple editions (Titles {0})", string.Join(", ", probed.AlternateEditionTitles))}";
             }
             if (probed is { IsUnfinalizedRaw: true } && IsOpticalMode)
             {
                 long firstSec = probed.UnfinalizedScan?.FirstMpegSector ?? 0;
-                DriveStatusText.Text = $"{baseDriveStatus} • Unfinalized DVD (raw MPEG-2 recovery from sector {firstSec:N0})";
+                DriveStatusText.Text = $"{baseDriveStatus} • {Loc.F("Unfinalized DVD (raw MPEG-2 recovery from sector {0:N0})", firstSec)}";
                 ShowStatus(
                     InfoBarSeverity.Informational,
                     "Unfinalized DVD Recovery Mode",
-                    $"No VIDEO_TS filesystem was found on this disc. Raw MPEG-2 video sectors (starting at LBA {firstSec:N0}) will be recovered and converted to MP4 in a single pass.");
+                    Loc.F("No VIDEO_TS filesystem was found on this disc. Raw MPEG-2 video sectors (starting at LBA {0:N0}) will be recovered and converted to MP4 in a single pass.", firstSec));
             }
-            else if (StatusInfoBar.Title == "Unfinalized DVD Recovery Mode")
+            else if (StatusInfoBar.Title == Loc.T("Unfinalized DVD Recovery Mode"))
             {
                 StatusInfoBar.IsOpen = false;
             }
@@ -274,7 +274,7 @@ public sealed partial class DvdToMp4Page : Page
     private void PopulateReadSpeeds(DriveModel? drive, OpticalDiscType mediaType)
     {
         int prevSpeed = (ReadSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
-        var speeds = DriveModel.BuildReadSpeedPresets(drive?.MaxReadSpeed ?? 0, mediaType);
+        var speeds = Loc.LocalizeSpeeds(DriveModel.BuildReadSpeedPresets(drive?.MaxReadSpeed ?? 0, mediaType));
         ReadSpeedComboBox.ItemsSource = speeds;
         ReadSpeedComboBox.DisplayMemberPath = nameof(DriveSpeedModel.DisplayText);
         ReadSpeedComboBox.SelectedItem = speeds.FirstOrDefault(s => s.SpeedKBps == prevSpeed) ?? speeds[0];
@@ -404,12 +404,12 @@ public sealed partial class DvdToMp4Page : Page
             int titleNumber = GetSelectedTitleNumber();
             TitleProbeProgressBar.Visibility = Visibility.Visible;
             DvdInfoText.Text = titleNumber > 0
-                ? $"Reading DVD-Video title {titleNumber}..."
-                : "Reading DVD-Video structure...";
+                ? Loc.F("Reading DVD-Video title {0}...", titleNumber)
+                : Loc.T("Reading DVD-Video structure...");
             var statusProgress = new Progress<string>(msg =>
             {
                 if (!cts.IsCancellationRequested && ReferenceEquals(_probeCts, cts))
-                    DvdInfoText.Text = msg;
+                    DvdInfoText.Text = Loc.T(msg);
             });
             bool useMenuVmProbe = AppServices.Current.Settings.Current.DvdMenuProbeTitleDetection;
             var info = await DvdVideoConverter.ProbeAsync(
@@ -425,23 +425,23 @@ public sealed partial class DvdToMp4Page : Page
             TitleNumberBox.IsEnabled = !info.IsUnfinalizedRaw && !info.IsPreWalkedStream && !_isBusy;
             ChaptersComboBox.IsEnabled = !info.IsUnfinalizedRaw && !info.IsPreWalkedStream && !_isBusy;
             string titleLabel = info.IsUnfinalizedRaw
-                ? "Unfinalized DVD (raw MPEG-2 recovery)"
+                ? Loc.T("Unfinalized DVD (raw MPEG-2 recovery)")
                 : info.IsPreWalkedStream
-                    ? "MPEG-2 Video Stream"
+                    ? Loc.T("MPEG-2 Video Stream")
                     : titleNumber > 0
-                        ? $"Title {info.TitleNumber}"
+                        ? Loc.F("Title {0}", info.TitleNumber)
                         : info.TotalTitles > 1
-                            ? $"Main title (Title {info.TitleNumber} of {info.TotalTitles})"
-                            : $"Main title (Title {info.TitleNumber})";
+                            ? Loc.F("Main title (Title {0} of {1})", info.TitleNumber, info.TotalTitles)
+                            : Loc.F("Main title (Title {0})", info.TitleNumber);
             string durPrefix = info.IsUnfinalizedRaw ? "~" : string.Empty;
-            string angleBadge = info.AngleCount > 1 ? $" • {info.AngleCount} angles" : string.Empty;
+            string angleBadge = info.AngleCount > 1 ? $" • {Loc.F("{0} angles", info.AngleCount)}" : string.Empty;
             string editionsBadge = titleNumber == 0 && info.AlternateEditionTitles.Count > 1
-                ? $" • Editions: {string.Join(", ", info.AlternateEditionTitles)}"
+                ? $" • {Loc.F("Editions: {0}", string.Join(", ", info.AlternateEditionTitles))}"
                 : string.Empty;
             DvdInfoText.Text =
                 $"{titleLabel}: {durPrefix}{FormatHelper.FormatDuration(info.Duration)} • {info.Width}×{info.Height} • " +
-                $"{info.AudioTracks.Count} audio track(s) • {info.SubtitleTracks.Count} subtitle track(s){angleBadge}{editionsBadge}";
-            if (StatusInfoBar.Title == "Cannot Read DVD")
+                $"{Loc.F("{0} audio track(s)", info.AudioTracks.Count)} • {Loc.F("{0} subtitle track(s)", info.SubtitleTracks.Count)}{angleBadge}{editionsBadge}";
+            if (StatusInfoBar.Title == Loc.T("Cannot Read DVD"))
                 StatusInfoBar.IsOpen = false;
             return info;
         }
@@ -455,7 +455,7 @@ public sealed partial class DvdToMp4Page : Page
             {
                 _info = null;
                 ResetTrackLists();
-                DvdInfoText.Text = "Could not read the DVD-Video source.";
+                DvdInfoText.Text = Loc.T("Could not read the DVD-Video source.");
                 ShowStatus(InfoBarSeverity.Error, "Cannot Read DVD", ex.Message);
             }
             return null;
@@ -476,12 +476,12 @@ public sealed partial class DvdToMp4Page : Page
         _populatingTracks = true;
         try
         {
-            AudioComboBox.ItemsSource = info.AudioTracks;
+            AudioComboBox.ItemsSource = Loc.LocalizeAudioTracks(info.AudioTracks);
             AudioComboBox.DisplayMemberPath = nameof(DvdAudioTrack.DisplayName);
             AudioComboBox.SelectedIndex = info.AudioTracks.Count > 0 ? 0 : -1;
 
-            var subtitleChoices = new List<DvdSubtitleChoice> { new(null, "None (no subtitles)") };
-            subtitleChoices.AddRange(info.SubtitleTracks.Select(s => new DvdSubtitleChoice(s.Ordinal, s.DisplayName)));
+            var subtitleChoices = new List<DvdSubtitleChoice> { new(null, Loc.T("None (no subtitles)")) };
+            subtitleChoices.AddRange(Loc.LocalizeSubtitleTracks(info.SubtitleTracks).Select(s => new DvdSubtitleChoice(s.Ordinal, s.DisplayName)));
             SubtitleComboBox.ItemsSource = subtitleChoices;
             SubtitleComboBox.DisplayMemberPath = nameof(DvdSubtitleChoice.DisplayName);
             SubtitleComboBox.SelectedIndex = 0;
@@ -541,7 +541,7 @@ public sealed partial class DvdToMp4Page : Page
 
         var selectedAudio = AudioComboBox.SelectedItem as DvdAudioTrack;
         string? langCode = selectedAudio?.Language;
-        string langLabel = DvdVideoConverter.GetLanguageName(langCode);
+        string langLabel = Loc.LocalizeDvdLanguage(langCode);
 
         var cts = new CancellationTokenSource();
         var prev = _angleCts;
@@ -581,11 +581,11 @@ public sealed partial class DvdToMp4Page : Page
         string langSuffix = !string.IsNullOrWhiteSpace(languageLabel) ? $" ({languageLabel})" : string.Empty;
         var choices = new List<DvdAngleChoice>
         {
-            new(0, $"Auto — Angle {autoAngle}{langSuffix}")
+            new(0, $"{Loc.F("Auto — Angle {0}", autoAngle)}{langSuffix}")
         };
         for (int a = 1; a <= totalAngles; a++)
         {
-            choices.Add(new DvdAngleChoice(a, $"Angle {a}"));
+            choices.Add(new DvdAngleChoice(a, Loc.F("Angle {0}", a)));
         }
 
         _updatingAngleUi = true;
@@ -613,20 +613,20 @@ public sealed partial class DvdToMp4Page : Page
         }
 
         var selectedAudio = AudioComboBox.SelectedItem as DvdAudioTrack;
-        string langName = DvdVideoConverter.GetLanguageName(selectedAudio?.Language);
+        string langName = Loc.LocalizeDvdLanguage(selectedAudio?.Language);
         int chosen = (AngleComboBox.SelectedItem as DvdAngleChoice)?.AngleNumber ?? 0;
 
         if (chosen > 0)
         {
-            AngleInfoText.Text = $"Manual override: Angle {chosen} of {info.AngleCount} will be used (Auto for {langName} is Angle {_autoResolvedAngle}).";
+            AngleInfoText.Text = Loc.F("Manual override: Angle {0} of {1} will be used (Auto for {2} is Angle {3}).", chosen, info.AngleCount, langName, _autoResolvedAngle);
         }
         else if (_autoAngleResolvedByVm)
         {
-            AngleInfoText.Text = $"Multi-angle DVD ({info.AngleCount} angles): Angle {_autoResolvedAngle} selected automatically for {langName} audio (via disc VM).";
+            AngleInfoText.Text = Loc.F("Multi-angle DVD ({0} angles): Angle {1} selected automatically for {2} audio (via disc VM).", info.AngleCount, _autoResolvedAngle, langName);
         }
         else
         {
-            AngleInfoText.Text = $"Multi-angle DVD ({info.AngleCount} angles): Angle {_autoResolvedAngle} selected for {langName} audio (default).";
+            AngleInfoText.Text = Loc.F("Multi-angle DVD ({0} angles): Angle {1} selected for {2} audio (default).", info.AngleCount, _autoResolvedAngle, langName);
         }
     }
 
@@ -644,7 +644,7 @@ public sealed partial class DvdToMp4Page : Page
         _angleCts?.Cancel();
         _info = null;
         ResetTrackLists();
-        DvdInfoText.Text = "Insert a DVD-Video disc or choose an ISO / VIDEO_TS folder to detect movie length and tracks.";
+        DvdInfoText.Text = Loc.T("Insert a DVD-Video disc or choose an ISO / VIDEO_TS folder to detect movie length and tracks.");
     }
 
     private void ResetTrackLists()
@@ -839,7 +839,7 @@ public sealed partial class DvdToMp4Page : Page
         string sourceLabel = DvdVideoConverter.TryExtractDriveLetter(source, out char dl)
             ? $"DVD ({dl}:\\)"
             : Path.GetFileName(source);
-        ProgressStatusText.Text = $"Converting {sourceLabel} ({resolvedEncoder})...";
+        ProgressStatusText.Text = Loc.F("Converting {0} ({1})...", sourceLabel, resolvedEncoder);
         ProgressDetailText.Text = string.Empty;
         EventLogBox.Text = string.Empty;
 
@@ -869,7 +869,7 @@ public sealed partial class DvdToMp4Page : Page
 
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("DVD to MP4"),
-            $"Converting {sourceLabel} to '{Path.GetFileName(destination)}'...");
+            Loc.F("Converting {0} to '{1}'...", sourceLabel, Path.GetFileName(destination)));
 
         var progress = new Progress<DvdMp4Progress>(p =>
         {
@@ -882,14 +882,14 @@ public sealed partial class DvdToMp4Page : Page
 
             ConvertProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
             ProgressPercentText.Text = $"{p.Percent}%";
-            ProgressStatusText.Text = $"{p.Message} ({resolvedEncoder})";
+            ProgressStatusText.Text = $"{Loc.T(p.Message)} ({resolvedEncoder})";
             op.Report(p.Percent, BurnPhase.Converting, p.TimeRemaining);
 
             var details = new List<string>();
             if (p.Fps > 0) details.Add($"{p.Fps:0} fps");
             if (p.Speed > 0) details.Add($"{p.Speed:0.0}×");
             if (p.ReadBufferPercent >= 0) details.Add($"{Loc.T("Drive Read Buffer")}: {Math.Clamp(p.ReadBufferPercent, 0, 100)}%");
-            if (p.TimeRemaining > TimeSpan.Zero) details.Add($"ETA {FormatHelper.FormatDuration(p.TimeRemaining)}");
+            if (p.TimeRemaining > TimeSpan.Zero) details.Add($"{Loc.T("ETA")} {FormatHelper.FormatDuration(p.TimeRemaining)}");
             ProgressDetailText.Text = string.Join(" • ", details);
 
             int milestone = p.Percent / 10 * 10;
@@ -907,7 +907,7 @@ public sealed partial class DvdToMp4Page : Page
             _lastOutput = outputs.FirstOrDefault() ?? destination;
             ConvertProgressBar.Value = 100;
             ProgressPercentText.Text = "100%";
-            ProgressStatusText.Text = "Conversion complete.";
+            ProgressStatusText.Text = Loc.T("Conversion complete.");
             long outSize = outputs.Where(File.Exists).Sum(f => new FileInfo(f).Length);
             if (outputs.Count > 1)
             {
@@ -916,7 +916,7 @@ public sealed partial class DvdToMp4Page : Page
                     ? $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved {outputs.Count} chapter MP4 files ({FormatHelper.FormatBytes(outSize)})."
                     : $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved {outputs.Count} chapter MP4 files.");
                 ShowStatus(InfoBarSeverity.Success, "Chapter MP4s Created", Loc.F("Saved {0} chapter MP4 files.", outputs.Count));
-                op.Complete($"Saved {outputs.Count} chapter MP4 files.");
+                op.Complete(Loc.F("Saved {0} chapter MP4 files.", outputs.Count));
             }
             else
             {
@@ -925,7 +925,7 @@ public sealed partial class DvdToMp4Page : Page
                     ? $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved '{Path.GetFileName(_lastOutput)}' ({FormatHelper.FormatBytes(outSize)})."
                     : $"Completed successfully in {FormatHelper.FormatDuration(convertWatch.Elapsed)}. Saved '{Path.GetFileName(_lastOutput)}'.");
                 ShowStatus(InfoBarSeverity.Success, "MP4 Created", Loc.F("Saved '{0}'.", Path.GetFileName(_lastOutput)));
-                op.Complete($"Saved '{Path.GetFileName(_lastOutput)}'.");
+                op.Complete(Loc.F("Saved '{0}'.", Path.GetFileName(_lastOutput)));
             }
             OpenMp4Button.Visibility = Visibility.Visible;
             ShowInFolderButton.Visibility = Visibility.Visible;
@@ -933,14 +933,14 @@ public sealed partial class DvdToMp4Page : Page
         catch (OperationCanceledException)
         {
             op.Cancel();
-            ProgressStatusText.Text = "Conversion cancelled.";
+            ProgressStatusText.Text = Loc.T("Conversion cancelled.");
             AppendLog($"Conversion cancelled by user after {FormatHelper.FormatDuration(convertWatch.Elapsed)}.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "DVD to MP4 conversion was cancelled.");
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
-            ProgressStatusText.Text = "Conversion failed.";
+            ProgressStatusText.Text = Loc.T("Conversion failed.");
             AppendLog($"ERROR after {FormatHelper.FormatDuration(convertWatch.Elapsed)}: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Conversion Failed", ex.Message);
         }
@@ -1053,14 +1053,15 @@ public sealed partial class DvdToMp4Page : Page
         foreach (var opt in DvdSubtitleOcr.CommonLanguages)
         {
             seen.Add(opt.Code);
-            string label = installed.Contains(opt.Code) ? $"{opt.DisplayName} [installed]" : opt.DisplayName;
+            string baseLabel = Loc.T(opt.DisplayName);
+            string label = installed.Contains(opt.Code) ? $"{baseLabel} [{Loc.T("installed")}]" : baseLabel;
             items.Add(new TessdataLanguageOption(opt.Code, label));
         }
 
         foreach (string code in installed.OrderBy(c => c, StringComparer.OrdinalIgnoreCase))
         {
             if (seen.Add(code))
-                items.Add(new TessdataLanguageOption(code, $"{code} [installed]"));
+                items.Add(new TessdataLanguageOption(code, $"{code} [{Loc.T("installed")}]"));
         }
 
         OcrLanguageComboBox.ItemsSource = items;
@@ -1125,12 +1126,12 @@ public sealed partial class DvdToMp4Page : Page
 
         if (isInstalled)
         {
-            OcrLangStatusText.Text = $"OCR language '{lang}' is ready.";
+            OcrLangStatusText.Text = Loc.F("OCR language '{0}' is ready.", lang);
             DownloadOcrLangButton.IsEnabled = !_isBusy;
         }
         else
         {
-            OcrLangStatusText.Text = $"Language pack '{lang}.traineddata' is not installed. Click 'Download language' or browse to a tessdata folder.";
+            OcrLangStatusText.Text = Loc.F("Language pack '{0}.traineddata' is not installed. Click 'Download language' or browse to a tessdata folder.", lang);
             DownloadOcrLangButton.IsEnabled = !_isBusy;
         }
     }
@@ -1200,12 +1201,12 @@ public sealed partial class DvdToMp4Page : Page
 
         string? tessPath = string.IsNullOrWhiteSpace(TessdataPathBox.Text) ? null : TessdataPathBox.Text.Trim();
         DownloadOcrLangButton.IsEnabled = false;
-        OcrLangStatusText.Text = $"Downloading '{lang}.traineddata'...";
+        OcrLangStatusText.Text = Loc.F("Downloading '{0}.traineddata'...", lang);
 
         try
         {
             var progress = new Progress<double>(pct =>
-                OcrLangStatusText.Text = $"Downloading '{lang}.traineddata'... {(int)pct}%");
+                OcrLangStatusText.Text = Loc.F("Downloading '{0}.traineddata'... {1}%", lang, (int)pct));
 
             string savedPath = await DvdSubtitleOcr.DownloadLanguageAsync(lang, tessPath, progress);
             _updatingOcrUi = true;
@@ -1218,11 +1219,11 @@ public sealed partial class DvdToMp4Page : Page
                 _updatingOcrUi = false;
             }
 
-            OcrLangStatusText.Text = $"Downloaded '{lang}.traineddata' to {Path.GetDirectoryName(savedPath)}.";
+            OcrLangStatusText.Text = Loc.F("Downloaded '{0}.traineddata' to {1}.", lang, Path.GetDirectoryName(savedPath) ?? string.Empty);
         }
         catch (Exception ex)
         {
-            OcrLangStatusText.Text = $"Download failed: {ex.Message}";
+            OcrLangStatusText.Text = Loc.F("Download failed: {0}", ex.Message);
             ShowStatus(InfoBarSeverity.Error, "OCR Language Download Failed", ex.Message);
         }
         finally

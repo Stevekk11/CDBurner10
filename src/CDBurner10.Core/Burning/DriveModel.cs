@@ -3,11 +3,11 @@ using CDBurner10.Core.Native;
 
 namespace CDBurner10.Core.Burning;
 
-public sealed record DriveSpeedModel(int SpeedKBps, double SpeedRatio)
+public sealed record DriveSpeedModel(int SpeedKBps, double SpeedRatio, string? DisplayTextOverride = null)
 {
-    public string DisplayText => SpeedKBps <= 0
+    public string DisplayText => DisplayTextOverride ?? (SpeedKBps <= 0
         ? "Maximum"
-        : $"{SpeedRatio:0.#}x ({SpeedKBps:N0} KB/s)";
+        : $"{SpeedRatio:0.#}x ({SpeedKBps:N0} KB/s)");
 
     public override string ToString() => DisplayText;
 }

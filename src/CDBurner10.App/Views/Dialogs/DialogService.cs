@@ -77,9 +77,9 @@ public sealed class DialogService : DefaultDialogService
 
         var dialog = Prepare(new ContentDialog
         {
-            Title = $"Could Not Add {errors.Count} Item(s)",
+            Title = Loc.F("Could Not Add {0} Item(s)", errors.Count),
             Content = list,
-            CloseButtonText = "Close",
+            CloseButtonText = Loc.T("Close"),
             DefaultButton = ContentDialogButton.Close
         }, xamlRoot);
         await dialog.ShowAsync();
@@ -132,6 +132,7 @@ public sealed class DialogService : DefaultDialogService
         dialog.XamlRoot = resolvedRoot;
         dialog.RequestedTheme = activeTheme;
         dialog.CornerRadius = new CornerRadius(8);
+        LocalizationService.Current.TranslateTree(dialog);
         return dialog;
     }
 

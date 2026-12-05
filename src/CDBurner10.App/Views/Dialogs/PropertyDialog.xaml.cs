@@ -1,4 +1,5 @@
 using CDBurner10.App.Converters;
+using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
 using Microsoft.UI.Xaml.Controls;
 
@@ -14,18 +15,18 @@ public sealed partial class PropertyDialog : ContentDialog
         _item = item;
 
         NameBox.Text = item.Name;
-        TypeText.Text = item.IsFolder ? "Virtual Folder" : "File";
+        TypeText.Text = item.IsFolder ? Loc.T("Virtual Folder") : Loc.T("File");
         VirtualPathText.Text = item.FullVirtualPath;
 
         if (item is VirtualFile vf)
         {
-            SourcePathText.Text = string.IsNullOrWhiteSpace(vf.SourcePath) ? "(Imported from disc)" : vf.SourcePath;
-            SizeText.Text = $"{FormatHelper.FormatBytes(vf.FileSizeBytes)} ({vf.FileSizeBytes:N0} bytes)";
+            SourcePathText.Text = string.IsNullOrWhiteSpace(vf.SourcePath) ? Loc.T("(Imported from disc)") : vf.SourcePath;
+            SizeText.Text = Loc.F("{0} ({1:N0} bytes)", FormatHelper.FormatBytes(vf.FileSizeBytes), vf.FileSizeBytes);
         }
         else if (item is VirtualFolder vd)
         {
-            SourcePathText.Text = string.IsNullOrWhiteSpace(vd.SourcePath) ? "(Virtual folder)" : vd.SourcePath;
-            SizeText.Text = $"{FormatHelper.FormatBytes(vd.TotalSizeBytes)} ({vd.FileCount} files, {vd.FolderCount} folders)";
+            SourcePathText.Text = string.IsNullOrWhiteSpace(vd.SourcePath) ? Loc.T("(Virtual folder)") : vd.SourcePath;
+            SizeText.Text = Loc.F("{0} ({1} files, {2} folders)", FormatHelper.FormatBytes(vd.TotalSizeBytes), vd.FileCount, vd.FolderCount);
         }
 
         HiddenCheckBox.IsChecked = item.IsHidden;

@@ -1,3 +1,4 @@
+using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
 using Microsoft.UI.Xaml.Controls;
 
@@ -26,7 +27,7 @@ public sealed partial class DiscLabelDialog : ContentDialog
         if (expanded.Length > _burner.NameMaxLength)
             expanded = expanded[.._burner.NameMaxLength];
         LabelPreviewText.Text =
-            $"Preview: \"{expanded}\" (max {_burner.NameMaxLength} chars) • Variables: $date, $year, $month, $day, $user";
+            Loc.F("Preview: \"{0}\" (max {1} chars) • Variables: $date, $year, $month, $day, $user", expanded, _burner.NameMaxLength);
     }
 
     private void ContentDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)

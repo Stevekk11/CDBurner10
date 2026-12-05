@@ -162,7 +162,7 @@ public sealed partial class SettingsPage : Page
     private void UpdateDiscLabelPreview()
     {
         var preview = DataCompilation.ReplaceDiscLabelVariables(DefaultDiscLabelBox.Text);
-        DiscLabelHintText.Text = $"Variables: $date, $time, $year, $yr, $month, $day, $user  •  Preview: \"{preview}\"";
+        DiscLabelHintText.Text = Loc.F("Variables: $date, $time, $year, $yr, $month, $day, $user  •  Preview: \"{0}\"", preview);
     }
 
     private async void BrowseTempFolderButton_Click(object sender, RoutedEventArgs e)
@@ -197,7 +197,7 @@ public sealed partial class SettingsPage : Page
         catch (Exception ex)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = "Cannot Open Logs Folder";
+            StatusInfoBar.Title = Loc.T("Cannot Open Logs Folder");
             StatusInfoBar.Message = ex.Message;
             StatusInfoBar.IsOpen = true;
         }
@@ -220,14 +220,14 @@ public sealed partial class SettingsPage : Page
             LoadSettingsToUi();
 
             StatusInfoBar.Severity = InfoBarSeverity.Success;
-            StatusInfoBar.Title = "Settings Imported";
-            StatusInfoBar.Message = $"Imported legacy settings from '{Path.GetFileName(iniPath)}'.";
+            StatusInfoBar.Title = Loc.T("Settings Imported");
+            StatusInfoBar.Message = Loc.F("Imported legacy settings from '{0}'.", Path.GetFileName(iniPath));
             StatusInfoBar.IsOpen = true;
         }
         catch (Exception ex)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = "Import Failed";
+            StatusInfoBar.Title = Loc.T("Import Failed");
             StatusInfoBar.Message = ex.Message;
             StatusInfoBar.IsOpen = true;
         }
@@ -237,8 +237,8 @@ public sealed partial class SettingsPage : Page
     {
         bool confirmed = await AppServices.Current.Dialogs.ConfirmAsync(
             XamlRoot,
-            "Reset Settings",
-            "Reset all CDBurner10 preferences back to factory defaults?",
+            Loc.T("Reset Settings"),
+            Loc.T("Reset all CDBurner10 preferences back to factory defaults?"),
             "Reset",
             "Cancel");
         if (!confirmed) return;
@@ -247,8 +247,8 @@ public sealed partial class SettingsPage : Page
         LoadSettingsToUi();
 
         StatusInfoBar.Severity = InfoBarSeverity.Informational;
-        StatusInfoBar.Title = "Defaults Restored";
-        StatusInfoBar.Message = "All settings have been reset to their default values.";
+        StatusInfoBar.Title = Loc.T("Defaults Restored");
+        StatusInfoBar.Message = Loc.T("All settings have been reset to their default values.");
         StatusInfoBar.IsOpen = true;
     }
 

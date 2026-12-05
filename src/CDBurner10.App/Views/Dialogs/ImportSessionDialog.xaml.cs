@@ -32,32 +32,35 @@ public sealed partial class ImportSessionDialog : ContentDialog
         if (drive is null)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Informational;
-            StatusInfoBar.Title = "No Optical Drive";
-            StatusInfoBar.Message = "Connect an optical drive containing a multi-session disc.";
+            StatusInfoBar.Title = Loc.T("No Optical Drive");
+            StatusInfoBar.Message = Loc.T("Connect an optical drive containing a multi-session disc.");
             StatusInfoBar.IsOpen = true;
-            MediaSummaryText.Text = "No drive available.";
+            MediaSummaryText.Text = Loc.T("No drive available.");
             TracksListView.ItemsSource = null;
             IsPrimaryButtonEnabled = false;
             return;
         }
 
-        MediaSummaryText.Text = "Reading disc sessions...";
+        MediaSummaryText.Text = Loc.T("Reading disc sessions...");
         var info = await drive.RefreshDiscInfoAsync();
 
         if (!info.HasDisc || info.IsBlank)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = info.HasDisc ? "Blank Disc" : "No Disc Inserted";
-            StatusInfoBar.Message = "Insert a disc with at least one existing data session to import.";
+            StatusInfoBar.Title = info.HasDisc ? Loc.T("Blank Disc") : Loc.T("No Disc Inserted");
+            StatusInfoBar.Message = Loc.T("Insert a disc with at least one existing data session to import.");
             StatusInfoBar.IsOpen = true;
-            MediaSummaryText.Text = info.DiscTypeDescription;
+            MediaSummaryText.Text = Loc.T(info.DiscTypeDescription);
             TracksListView.ItemsSource = null;
             IsPrimaryButtonEnabled = false;
             return;
         }
 
         StatusInfoBar.IsOpen = false;
-        MediaSummaryText.Text = $"{info.DiscTypeDescription} • {(info.IsNextSessionAllowed ? "Open (Appendable)" : "Finalized")} • {info.Sessions.Count} session(s)";
+        MediaSummaryText.Text = Loc.F("{0} • {1} • {2} session(s)",
+            Loc.T(info.DiscTypeDescription),
+            info.IsNextSessionAllowed ? Loc.T("Open (Appendable)") : Loc.T("Finalized"),
+            info.Sessions.Count);
 
         var rows = new List<ImportTrackRow>();
         int globalNum = 1;
@@ -67,9 +70,9 @@ public sealed partial class ImportSessionDialog : ContentDialog
             {
                 rows.Add(new ImportTrackRow(
                     globalNum++,
-                    $"Session {s.SessionNumber}",
-                    $"Track {t.TrackNumber:D2}",
-                    t.IsAudio ? "Audio" : "Data",
+                    Loc.F("Session {0}", s.SessionNumber),
+                    Loc.F("Track {0:D2}", t.TrackNumber),
+                    t.IsAudio ? Loc.T("Audio") : Loc.T("Data"),
                     FormatHelper.FormatBytes(t.SizeBytes),
                     t.IsAudio));
             }

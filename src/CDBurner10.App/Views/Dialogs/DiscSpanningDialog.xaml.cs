@@ -21,7 +21,7 @@ public sealed partial class DiscSpanningDialog : ContentDialog
         _compilation = compilation;
         _preferredDrive = preferredDrive;
         SourceSummaryText.Text =
-            $"Current compilation: {compilation.DataBurner.FileCount} file(s), {FormatHelper.FormatBytes(compilation.DataBurner.TotalSizeBytes)} total.";
+            Loc.F("Current compilation: {0} file(s), {1} total.", compilation.DataBurner.FileCount, FormatHelper.FormatBytes(compilation.DataBurner.TotalSizeBytes));
     }
 
     private async void SplitButton_Click(object sender, RoutedEventArgs e)
@@ -58,7 +58,7 @@ public sealed partial class DiscSpanningDialog : ContentDialog
             if (result.FileTooBig is not null)
             {
                 ShowStatus(InfoBarSeverity.Error, "File Too Large",
-                    $"'{result.FileTooBig.Name}' ({FormatHelper.FormatBytes(result.FileTooBig.FileSizeBytes)}) exceeds the selected disc capacity.");
+                    Loc.F("'{0}' ({1}) exceeds the selected disc capacity.", result.FileTooBig.Name, FormatHelper.FormatBytes(result.FileTooBig.FileSizeBytes)));
                 ResultsPanel.Visibility = Visibility.Collapsed;
                 return;
             }
@@ -67,13 +67,13 @@ public sealed partial class DiscSpanningDialog : ContentDialog
             var rows = _discs.Select((d, i) => new SplitDiscRow(
                 i,
                 d.VolumeName,
-                $"{d.FileCount} file(s)",
+                Loc.F("{0} file(s)", d.FileCount),
                 FormatHelper.FormatBytes(d.TotalSizeBytes))).ToList();
 
             SplitDiscsListView.ItemsSource = rows;
             if (rows.Count > 0) SplitDiscsListView.SelectedIndex = 0;
 
-            ResultSummaryText.Text = $"Split into {_discs.Count} disc(s):";
+            ResultSummaryText.Text = Loc.F("Split into {0} disc(s):", _discs.Count);
             ResultsPanel.Visibility = Visibility.Visible;
             BurnSelectedButton.IsEnabled = _preferredDrive is not null || AppServices.Current.Drives.Count > 0;
         }
@@ -106,7 +106,7 @@ public sealed partial class DiscSpanningDialog : ContentDialog
 
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Disc Spanning — Burn"),
-            $"Burning '{disc.VolumeName}' to {drive.DisplayName}...");
+            Loc.F("Burning '{0}' to {1}...", disc.VolumeName, drive.DisplayName));
 
         try
         {
@@ -123,8 +123,9 @@ public sealed partial class DiscSpanningDialog : ContentDialog
                 op.Report(p);
             });
             await disc.BurnAsync(opts, prog);
-            ShowStatus(InfoBarSeverity.Success, "Disc Burned", $"Successfully burned '{disc.VolumeName}' to {drive.DisplayName}.");
-            op.Complete($"Successfully burned '{disc.VolumeName}' to {drive.DisplayName}.");
+            var okMsg = Loc.F("Successfully burned '{0}' to {1}.", disc.VolumeName, drive.DisplayName);
+            ShowStatus(InfoBarSeverity.Success, "Disc Burned", okMsg);
+            op.Complete(okMsg);
         }
         catch (OperationCanceledException)
         {
@@ -155,7 +156,7 @@ public sealed partial class DiscSpanningDialog : ContentDialog
 
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Disc Spanning — Save ISOs"),
-            $"Saving {_discs.Count} ISO image(s) to '{folder}'...");
+            Loc.F("Saving {0} ISO image(s) to '{1}'...", _discs.Count, folder));
 
         try
         {
@@ -172,8 +173,8 @@ public sealed partial class DiscSpanningDialog : ContentDialog
                 });
                 await disc.SaveIsoAsync(isoPath, disc.VolumeName, prog);
             }
-            ShowStatus(InfoBarSeverity.Success, "ISOs Saved", $"Saved {_discs.Count} ISO image(s) to '{folder}'.");
-            op.Complete($"Saved {_discs.Count} ISO image(s).");
+            ShowStatus(InfoBarSeverity.Success, "ISOs Saved", Loc.F("Saved {0} ISO image(s) to '{1}'.", _discs.Count, folder));
+            op.Complete(Loc.F("Saved {0} ISO image(s).", _discs.Count));
         }
         catch (OperationCanceledException)
         {

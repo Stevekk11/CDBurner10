@@ -36,7 +36,7 @@ public sealed partial class AppServices : ObservableObject, IDisposable
 
     [ObservableProperty] private DiscInfoModel _selectedDriveDiscInfo = DiscInfoModel.Empty;
 
-    [ObservableProperty] private string _engineStatusMessage = "Initializing burning engine...";
+    [ObservableProperty] private string _engineStatusMessage = Loc.T("Initializing burning engine...");
 
     [ObservableProperty] private bool _isEngineInitialized;
 
@@ -89,13 +89,13 @@ public sealed partial class AppServices : ObservableObject, IDisposable
             BurningEngine.Initialize();
             IsEngineInitialized = BurningEngine.IsInitialized;
             EngineStatusMessage = IsEngineInitialized
-                ? "IMAPI2 / SPTI ready"
-                : "Burning engine unavailable";
+                ? Loc.T("IMAPI2 / SPTI ready")
+                : Loc.T("Burning engine unavailable");
         }
         catch (Exception ex)
         {
             IsEngineInitialized = false;
-            EngineStatusMessage = $"Burning engine error: {ex.Message}";
+            EngineStatusMessage = Loc.F("Burning engine error: {0}", ex.Message);
         }
 
         try

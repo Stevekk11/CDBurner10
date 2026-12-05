@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.IO.Enumeration;
 using CDBurner10.App.Converters;
+using CDBurner10.App.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -232,7 +233,7 @@ public sealed partial class FileBrowserControl : UserControl
                     Name = sub.Name,
                     FullPath = sub.FullName,
                     IsDirectory = true,
-                    TypeDisplay = "Folder",
+                    TypeDisplay = Loc.T("Folder"),
                     LastModified = sub.LastWriteTime
                 });
             }
@@ -248,7 +249,7 @@ public sealed partial class FileBrowserControl : UserControl
                     FullPath = file.FullName,
                     IsDirectory = false,
                     Size = file.Length,
-                    TypeDisplay = string.IsNullOrEmpty(ext) ? "File" : $"{ext} File",
+                    TypeDisplay = string.IsNullOrEmpty(ext) ? Loc.T("File") : Loc.F("{0} File", ext),
                     LastModified = file.LastWriteTime
                 });
             }

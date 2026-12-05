@@ -53,6 +53,7 @@ public class DefaultDialogService : IDialogService
         dialog.XamlRoot = xamlRoot;
         dialog.RequestedTheme = GetActiveTheme(xamlRoot);
         dialog.CornerRadius = new CornerRadius(8);
+        LocalizationService.Current.TranslateTree(dialog);
         return dialog;
     }
 
@@ -62,7 +63,7 @@ public class DefaultDialogService : IDialogService
         {
             Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
-            CloseButtonText = "OK"
+            CloseButtonText = Loc.T("OK")
         }, xamlRoot);
         await dialog.ShowAsync();
     }
@@ -73,8 +74,8 @@ public class DefaultDialogService : IDialogService
         {
             Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
-            PrimaryButtonText = primaryText,
-            CloseButtonText = closeText,
+            PrimaryButtonText = Loc.T(primaryText),
+            CloseButtonText = Loc.T(closeText),
             DefaultButton = ContentDialogButton.Primary
         }, xamlRoot);
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
@@ -87,15 +88,15 @@ public class DefaultDialogService : IDialogService
         {
             Title = title,
             Content = box,
-            PrimaryButtonText = "OK",
-            CloseButtonText = "Cancel",
+            PrimaryButtonText = Loc.T("OK"),
+            CloseButtonText = Loc.T("Cancel"),
             DefaultButton = ContentDialogButton.Primary
         }, xamlRoot);
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? box.Text : null;
     }
 
     public virtual Task ShowBurnDataDialogAsync(XamlRoot xamlRoot, DataCompilation compilation, DriveModel? preferredDrive, bool autoStart = false) =>
-        ShowMessageAsync(xamlRoot, "Burn Data Disc", "Burn Data Disc dialog is not registered yet.");
+        ShowMessageAsync(xamlRoot, Loc.T("Burn Data Disc"), Loc.T("Burn Data Disc dialog is not registered yet."));
 
     public virtual Task<bool> ShowFileSystemDialogAsync(XamlRoot xamlRoot, GenericDataBurner burner) =>
         Task.FromResult(false);
@@ -105,7 +106,7 @@ public class DefaultDialogService : IDialogService
 
     public virtual async Task<bool> ShowDiscLabelDialogAsync(XamlRoot xamlRoot, GenericDataBurner burner)
     {
-        var name = await PromptTextAsync(xamlRoot, "Disc Label", "Volume Label", burner.VolumeName);
+        var name = await PromptTextAsync(xamlRoot, Loc.T("Disc Label"), Loc.T("Volume Label"), burner.VolumeName);
         if (name is null) return false;
         burner.VolumeName = name;
         return true;
@@ -113,7 +114,7 @@ public class DefaultDialogService : IDialogService
 
     public virtual async Task<FileFilterResult?> ShowFileFilterDialogAsync(XamlRoot xamlRoot, string currentPattern, bool include, bool applyToBrowser)
     {
-        var pattern = await PromptTextAsync(xamlRoot, "File Filter", "Wildcard pattern (e.g. *.jpg;*.png)", currentPattern);
+        var pattern = await PromptTextAsync(xamlRoot, Loc.T("File Filter"), Loc.T("Wildcard pattern (e.g. *.jpg;*.png)"), currentPattern);
         return pattern is null ? null : new FileFilterResult(pattern, include, applyToBrowser);
     }
 
@@ -121,7 +122,7 @@ public class DefaultDialogService : IDialogService
         Task.FromResult<int?>(null);
 
     public virtual Task ShowDiscSpanningDialogAsync(XamlRoot xamlRoot, DataCompilation compilation, DriveModel? preferredDrive) =>
-        ShowMessageAsync(xamlRoot, "Disc Spanning", "Disc Spanning dialog is not registered yet.");
+        ShowMessageAsync(xamlRoot, Loc.T("Disc Spanning"), Loc.T("Disc Spanning dialog is not registered yet."));
 
     public virtual Task<bool> ShowItemPropertiesDialogAsync(XamlRoot xamlRoot, VirtualItem item) =>
         Task.FromResult(false);
@@ -129,12 +130,12 @@ public class DefaultDialogService : IDialogService
     public virtual Task ShowFileAddErrorsDialogAsync(XamlRoot xamlRoot, IReadOnlyList<ItemAddError> errors)
     {
         var summary = string.Join("\n", errors.Take(10).Select(e => $"• {e.FilePath}: {e.Message}"));
-        if (errors.Count > 10) summary += $"\n...and {errors.Count - 10} more.";
-        return ShowMessageAsync(xamlRoot, $"Could not add {errors.Count} item(s)", summary);
+        if (errors.Count > 10) summary += "\n" + Loc.F("...and {0} more.", errors.Count - 10);
+        return ShowMessageAsync(xamlRoot, Loc.F("Could not add {0} item(s)", errors.Count), summary);
     }
 
     public virtual Task ShowBurnAudioDialogAsync(XamlRoot xamlRoot, AudioCompilation compilation, DriveModel? preferredDrive) =>
-        ShowMessageAsync(xamlRoot, "Burn Audio CD", "Burn Audio CD dialog is not registered yet.");
+        ShowMessageAsync(xamlRoot, Loc.T("Burn Audio CD"), Loc.T("Burn Audio CD dialog is not registered yet."));
 
     public virtual Task<bool> ShowCdTextAndGapsDialogAsync(XamlRoot xamlRoot, AudioCompilation compilation, AudioTrackItem? selectedTrack) =>
         Task.FromResult(false);

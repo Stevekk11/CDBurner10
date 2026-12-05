@@ -64,36 +64,36 @@ public sealed partial class EraseDiscPage : Page
         if (drive is null)
         {
             _currentDisc = DiscInfoModel.Empty;
-            MediaTypeText.Text = "No Drive";
+            MediaTypeText.Text = Loc.T("No Drive");
             DiscStateText.Text = "—";
-            ErasableText.Text = "No";
+            ErasableText.Text = Loc.T("No");
             EraseButton.IsEnabled = false;
             return;
         }
 
-        MediaTypeText.Text = "Checking...";
+        MediaTypeText.Text = Loc.T("Checking...");
         _currentDisc = await drive.RefreshDiscInfoAsync();
 
         if (!_currentDisc.HasDisc)
         {
-            MediaTypeText.Text = "No Disc Inserted";
-            DiscStateText.Text = "Empty Tray";
-            ErasableText.Text = "No";
+            MediaTypeText.Text = Loc.T("No Disc Inserted");
+            DiscStateText.Text = Loc.T("Empty Tray");
+            ErasableText.Text = Loc.T("No");
             EraseButton.IsEnabled = false;
             ShowStatus(InfoBarSeverity.Informational, "Insert Rewritable Disc",
-                $"Insert a CD-RW, DVD±RW, or BD-RE disc into {drive.DisplayName} and click Refresh.");
+                Loc.F("Insert a CD-RW, DVD±RW, or BD-RE disc into {0} and click Refresh.", drive.DisplayName));
         }
         else
         {
-            MediaTypeText.Text = _currentDisc.DiscTypeDescription;
-            DiscStateText.Text = _currentDisc.IsBlank ? "Blank" : (_currentDisc.IsNextSessionAllowed ? "Open" : "Finalized");
-            ErasableText.Text = _currentDisc.IsErasable ? "Yes (Rewritable)" : "No (Write-Once / ROM)";
+            MediaTypeText.Text = Loc.T(_currentDisc.DiscTypeDescription);
+            DiscStateText.Text = _currentDisc.IsBlank ? Loc.T("Blank") : (_currentDisc.IsNextSessionAllowed ? Loc.T("Open") : Loc.T("Finalized"));
+            ErasableText.Text = _currentDisc.IsErasable ? Loc.T("Yes (Rewritable)") : Loc.T("No (Write-Once / ROM)");
             EraseButton.IsEnabled = !_isBusy && _currentDisc.IsErasable;
 
             if (!_currentDisc.IsErasable)
             {
                 ShowStatus(InfoBarSeverity.Warning, "Disc Not Erasable",
-                    $"The inserted {_currentDisc.DiscTypeDescription} disc cannot be erased.");
+                    Loc.F("The inserted {0} disc cannot be erased.", Loc.T(_currentDisc.DiscTypeDescription)));
             }
             else
             {
@@ -128,10 +128,11 @@ public sealed partial class EraseDiscPage : Page
         if (drive is null) return;
 
         bool fullErase = EraseMethodRadio.SelectedIndex == 1;
+        string methodLabel = fullErase ? Loc.T("Secure / Full Erase") : Loc.T("Fast Erase");
         bool confirmed = await AppServices.Current.Dialogs.ConfirmAsync(
             XamlRoot,
-            "Confirm Erase Disc",
-            $"All existing data on the {_currentDisc.DiscTypeDescription} in {drive.DisplayName} will be permanently erased.\n\nMethod: {(fullErase ? "Secure / Full Erase" : "Fast Erase")}",
+            Loc.T("Confirm Erase Disc"),
+            Loc.F("All existing data on the {0} in {1} will be permanently erased.\n\nMethod: {2}", Loc.T(_currentDisc.DiscTypeDescription), drive.DisplayName, methodLabel),
             "Erase",
             "Cancel");
         if (!confirmed) return;
@@ -143,20 +144,20 @@ public sealed partial class EraseDiscPage : Page
         CancelButton.IsEnabled = true;
         ProgressCard.Visibility = Visibility.Visible;
         EraseProgressBar.Value = 0;
-        ProgressStatusText.Text = "Starting erase...";
+        ProgressStatusText.Text = Loc.T("Starting erase...");
         ProgressTimeText.Text = string.Empty;
 
         _cts = new CancellationTokenSource();
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Erase Disc"),
-            $"Erasing {_currentDisc.DiscTypeDescription} in {drive.DisplayName} ({(fullErase ? "Full" : "Fast")})...");
+            Loc.F("Erasing {0} in {1} ({2})...", Loc.T(_currentDisc.DiscTypeDescription), drive.DisplayName, fullErase ? Loc.T("Full") : Loc.T("Fast")));
 
         var progress = new Progress<EraseProgress>(p =>
         {
             EraseProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
-            ProgressStatusText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"Erasing... {p.Percent}%" : p.Message;
+            ProgressStatusText.Text = string.IsNullOrWhiteSpace(p.Message) ? Loc.F("Erasing... {0}%", p.Percent) : Loc.T(p.Message);
             ProgressTimeText.Text = p.TimeRemaining > TimeSpan.Zero
-                ? $"Remaining: {FormatHelper.FormatDuration(p.TimeRemaining)}"
+                ? $"{Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}"
                 : $"{p.Percent}%";
             op.Report(p);
         });
@@ -165,7 +166,7 @@ public sealed partial class EraseDiscPage : Page
         {
             await _eraser.EraseAsync(drive, fullErase, EjectAfterEraseCheckBox.IsChecked == true, progress, _cts.Token);
             ShowStatus(InfoBarSeverity.Success, "Disc Erased", "The disc has been erased successfully.");
-            op.Complete("The disc has been erased successfully.");
+            op.Complete(Loc.T("The disc has been erased successfully."));
         }
         catch (OperationCanceledException)
         {

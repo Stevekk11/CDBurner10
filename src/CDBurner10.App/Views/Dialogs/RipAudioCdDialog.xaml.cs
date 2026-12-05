@@ -37,7 +37,7 @@ public sealed partial class RipAudioCdDialog : ContentDialog
     private void PopulateReadSpeeds(DriveModel? drive)
     {
         int prevSpeed = (ReadSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
-        var speeds = DriveModel.BuildReadSpeedPresets(drive?.MaxReadSpeed ?? 0, OpticalDiscType.CdRom);
+        var speeds = Loc.LocalizeSpeeds(DriveModel.BuildReadSpeedPresets(drive?.MaxReadSpeed ?? 0, OpticalDiscType.CdRom));
         ReadSpeedComboBox.ItemsSource = speeds;
         ReadSpeedComboBox.DisplayMemberPath = nameof(DriveSpeedModel.DisplayText);
         ReadSpeedComboBox.SelectedItem = speeds.FirstOrDefault(s => s.SpeedKBps == prevSpeed) ?? speeds[0];
@@ -50,8 +50,8 @@ public sealed partial class RipAudioCdDialog : ContentDialog
         if (drive is null)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Informational;
-            StatusInfoBar.Title = "No Optical Drive";
-            StatusInfoBar.Message = "Connect an optical drive containing an Audio CD.";
+            StatusInfoBar.Title = Loc.T("No Optical Drive");
+            StatusInfoBar.Message = Loc.T("Connect an optical drive containing an Audio CD.");
             StatusInfoBar.IsOpen = true;
             AudioTracksListView.ItemsSource = null;
             IsPrimaryButtonEnabled = false;
@@ -59,7 +59,7 @@ public sealed partial class RipAudioCdDialog : ContentDialog
             return;
         }
 
-        RipStatusText.Text = "Scanning Audio CD tracks...";
+        RipStatusText.Text = Loc.T("Scanning Audio CD tracks...");
         var info = await drive.RefreshDiscInfoAsync();
         PopulateReadSpeeds(drive);
         var audioTracks = info.Sessions
@@ -67,7 +67,7 @@ public sealed partial class RipAudioCdDialog : ContentDialog
             .Where(t => t.IsAudio)
             .Select(t => new AudioCdTrackRow(
                 t.TrackNumber,
-                $"Track {t.TrackNumber:D2}",
+                Loc.F("Track {0:D2}", t.TrackNumber),
                 FormatHelper.FormatBytes(t.SizeBytes),
                 FormatHelper.FormatDuration(t.AudioDuration)))
             .ToList();
@@ -76,8 +76,8 @@ public sealed partial class RipAudioCdDialog : ContentDialog
         if (audioTracks.Count == 0)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = "No Audio Tracks Found";
-            StatusInfoBar.Message = "Insert an Audio CD into the selected drive and click Refresh.";
+            StatusInfoBar.Title = Loc.T("No Audio Tracks Found");
+            StatusInfoBar.Message = Loc.T("Insert an Audio CD into the selected drive and click Refresh.");
             StatusInfoBar.IsOpen = true;
             IsPrimaryButtonEnabled = false;
             IsSecondaryButtonEnabled = false;
@@ -89,7 +89,7 @@ public sealed partial class RipAudioCdDialog : ContentDialog
             AudioTracksListView.SelectAll();
             IsPrimaryButtonEnabled = true;
             IsSecondaryButtonEnabled = true;
-            RipStatusText.Text = $"{audioTracks.Count} audio track(s) available.";
+            RipStatusText.Text = Loc.F("{0} audio track(s) available.", audioTracks.Count);
         }
     }
 
@@ -106,7 +106,7 @@ public sealed partial class RipAudioCdDialog : ContentDialog
     private void CancelRipButton_Click(object sender, RoutedEventArgs e)
     {
         CancelRipButton.IsEnabled = false;
-        RipStatusText.Text = "Cancelling rip...";
+        RipStatusText.Text = Loc.T("Cancelling rip...");
         _ripCts?.Cancel();
         _activeGrabber?.Cancel();
     }
@@ -155,20 +155,20 @@ public sealed partial class RipAudioCdDialog : ContentDialog
                 {
                     var details = new List<string>();
                     if (outcome.TotalPaddedSectors > 0)
-                        details.Add($"{outcome.TotalPaddedSectors} scratched sector(s) padded across {string.Join(", ", outcome.PaddedTracks)}");
+                        details.Add(Loc.F("{0} scratched sector(s) padded across {1}", outcome.TotalPaddedSectors, string.Join(", ", outcome.PaddedTracks)));
                     if (outcome.SkippedTracks.Count > 0)
-                        details.Add($"skipped unreadable: {string.Join(", ", outcome.SkippedTracks)}");
+                        details.Add(Loc.F("skipped unreadable: {0}", string.Join(", ", outcome.SkippedTracks)));
 
                     StatusInfoBar.Severity = InfoBarSeverity.Warning;
-                    StatusInfoBar.Title = "Tracks Exported with Read Warnings";
-                    StatusInfoBar.Message = $"Exported {outcome.RippedPaths.Count} WAV track(s) to '{folder}' ({string.Join("; ", details)}).";
+                    StatusInfoBar.Title = Loc.T("Tracks Exported with Read Warnings");
+                    StatusInfoBar.Message = Loc.F("Exported {0} WAV track(s) to '{1}' ({2}).", outcome.RippedPaths.Count, folder, string.Join("; ", details));
                     StatusInfoBar.IsOpen = true;
                 }
                 else
                 {
                     StatusInfoBar.Severity = InfoBarSeverity.Success;
-                    StatusInfoBar.Title = "Tracks Exported";
-                    StatusInfoBar.Message = $"Exported {outcome.RippedPaths.Count} WAV track(s) to '{folder}'.";
+                    StatusInfoBar.Title = Loc.T("Tracks Exported");
+                    StatusInfoBar.Message = Loc.F("Exported {0} WAV track(s) to '{1}'.", outcome.RippedPaths.Count, folder);
                     StatusInfoBar.IsOpen = true;
                 }
             }
@@ -210,7 +210,7 @@ public sealed partial class RipAudioCdDialog : ContentDialog
 
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Rip Audio CD"),
-            $"Ripping {selected.Count} track(s) from {drive.DisplayName}...");
+            Loc.F("Ripping {0} track(s) from {1}...", selected.Count, drive.DisplayName));
 
         try
         {
@@ -258,28 +258,28 @@ public sealed partial class RipAudioCdDialog : ContentDialog
                 catch (Exception trackEx)
                 {
                     PathHelper.TryDeleteFile(wavPath);
-                    skippedTracks.Add($"Track {tr.TrackNumber:D2}");
-                    RipStatusText.Text = $"Skipped unreadable Track {tr.TrackNumber:D2}: {trackEx.Message}";
+                    skippedTracks.Add(Loc.F("Track {0:D2}", tr.TrackNumber));
+                    RipStatusText.Text = Loc.F("Skipped unreadable Track {0:D2}: {1}", tr.TrackNumber, trackEx.Message);
                 }
             }
 
             if (ripped.Count == 0 && skippedTracks.Count > 0)
             {
-                string failMsg = $"Could not read any selected track ({string.Join(", ", skippedTracks)}). Enable scratch recovery or lower the read speed.";
+                string failMsg = Loc.F("Could not read any selected track ({0}). Enable scratch recovery or lower the read speed.", string.Join(", ", skippedTracks));
                 StatusInfoBar.Severity = InfoBarSeverity.Error;
-                StatusInfoBar.Title = "Rip Failed";
+                StatusInfoBar.Title = Loc.T("Rip Failed");
                 StatusInfoBar.Message = failMsg;
                 StatusInfoBar.IsOpen = true;
-                RipStatusText.Text = "No tracks could be ripped.";
+                RipStatusText.Text = Loc.T("No tracks could be ripped.");
                 op.Fail(failMsg);
                 return null;
             }
 
             string warnSuffix = totalPaddedSectors > 0 || skippedTracks.Count > 0
-                ? $" ({totalPaddedSectors} sector(s) padded, {skippedTracks.Count} skipped)"
+                ? $" ({Loc.F("{0} sector(s) padded, {1} skipped", totalPaddedSectors, skippedTracks.Count)})"
                 : string.Empty;
-            RipStatusText.Text = $"Finished ripping {ripped.Count} track(s){warnSuffix}.";
-            op.Complete($"Ripped {ripped.Count} track(s){warnSuffix}.");
+            RipStatusText.Text = Loc.F("Finished ripping {0} track(s){1}.", ripped.Count, warnSuffix);
+            op.Complete(Loc.F("Ripped {0} track(s){1}.", ripped.Count, warnSuffix));
             return new RipBatchOutcome(ripped, totalPaddedSectors, paddedTracks, skippedTracks);
         }
         catch (OperationCanceledException)
@@ -292,19 +292,19 @@ public sealed partial class RipAudioCdDialog : ContentDialog
             }
 
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = "Rip Cancelled";
+            StatusInfoBar.Title = Loc.T("Rip Cancelled");
             StatusInfoBar.Message = string.IsNullOrWhiteSpace(exportFolder) || ripped.Count == 0
-                ? "Audio CD ripping was cancelled."
-                : $"Cancelled after exporting {ripped.Count} completed track(s).";
+                ? Loc.T("Audio CD ripping was cancelled.")
+                : Loc.F("Cancelled after exporting {0} completed track(s).", ripped.Count);
             StatusInfoBar.IsOpen = true;
-            RipStatusText.Text = "Rip cancelled.";
+            RipStatusText.Text = Loc.T("Rip cancelled.");
             return null;
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
             StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = "Rip Failed";
+            StatusInfoBar.Title = Loc.T("Rip Failed");
             StatusInfoBar.Message = ex.Message;
             StatusInfoBar.IsOpen = true;
             return null;

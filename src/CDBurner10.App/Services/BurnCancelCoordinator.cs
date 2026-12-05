@@ -103,7 +103,7 @@ public sealed class BurnCancelCoordinator
 
         try
         {
-            var (title, message) = BurnCancelPolicy.BuildConfirmationPrompt(_mediaType);
+            var (title, message) = BuildLocalizedConfirmationPrompt(_mediaType);
             bool confirmed;
 
             if (_customConfirmAsync is not null)
@@ -173,6 +173,24 @@ public sealed class BurnCancelCoordinator
         try { _confirmDismissCts?.Cancel(); } catch { }
     }
 
+    private static (string Title, string Message) BuildLocalizedConfirmationPrompt(OpticalDiscType mediaType)
+    {
+        string mediaDesc = mediaType == OpticalDiscType.None
+            ? Loc.T("disc")
+            : BurningEngine.GetDiscDescription(mediaType);
+
+        if (BurnCancelPolicy.IsRewritableMedia(mediaType))
+        {
+            return (
+                Loc.T("Stop Burning Rewritable Disc?"),
+                Loc.F("The drive is actively writing to this {0} (rewritable media). Canceling now will leave the disc incomplete, and you will need to erase it afterward before reusing it.\n\nStop burning anyway?", mediaDesc));
+        }
+
+        return (
+            Loc.T("Canceling Will Ruin This Disc"),
+            Loc.F("The drive is actively writing to this {0} (write-once media). Canceling now will ruin the disc and leave it unreadable.\n\nStop burning anyway?", mediaDesc));
+    }
+
     private async Task<bool> ShowContentDialogConfirmAsync(string title, string message, CancellationToken dismissToken)
     {
         var xamlRoot = _getXamlRoot?.Invoke();
@@ -188,11 +206,12 @@ public sealed class BurnCancelCoordinator
                 TextWrapping = TextWrapping.Wrap,
                 MaxWidth = 420
             },
-            PrimaryButtonText = "Continue Burning",
-            CloseButtonText = "Stop Burning",
+            PrimaryButtonText = Loc.T("Continue Burning"),
+            CloseButtonText = Loc.T("Stop Burning"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = xamlRoot
         };
+        LocalizationService.Current.TranslateTree(dialog);
 
         using var reg = dismissToken.Register(() =>
         {

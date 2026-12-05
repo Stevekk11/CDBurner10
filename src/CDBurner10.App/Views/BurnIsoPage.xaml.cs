@@ -83,7 +83,7 @@ public sealed partial class BurnIsoPage : Page
             ShowStatus(InfoBarSeverity.Informational, "No Optical Drive Detected",
                 "Connect a CD/DVD/Blu-ray burner to burn an ISO image.");
         }
-        else if (StatusInfoBar.Title == "No Optical Drive Detected")
+        else if (StatusInfoBar.Title == Loc.T("No Optical Drive Detected"))
         {
             StatusInfoBar.IsOpen = false;
         }
@@ -94,7 +94,7 @@ public sealed partial class BurnIsoPage : Page
     private void PopulateSpeeds()
     {
         var drive = DriveComboBox.SelectedItem as DriveModel;
-        SpeedComboBox.ItemsSource = drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)];
+        SpeedComboBox.ItemsSource = Loc.LocalizeSpeeds(drive?.SupportedWriteSpeeds ?? [new DriveSpeedModel(0, 0)]);
         SpeedComboBox.DisplayMemberPath = nameof(DriveSpeedModel.DisplayText);
         SpeedComboBox.SelectedIndex = 0;
     }
@@ -123,7 +123,7 @@ public sealed partial class BurnIsoPage : Page
         }
 
         var fi = new FileInfo(path);
-        ImageSizeText.Text = $"Image size: {FormatHelper.FormatBytes(fi.Length)} ({fi.Length:N0} bytes)";
+        ImageSizeText.Text = Loc.F("Image size: {0} ({1:N0} bytes)", FormatHelper.FormatBytes(fi.Length), fi.Length);
         ImageSizeText.Visibility = Visibility.Visible;
 
         var ext = Path.GetExtension(path).ToLowerInvariant();
@@ -217,15 +217,15 @@ public sealed partial class BurnIsoPage : Page
 
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Burn ISO Image"),
-            $"Burning '{isoName}' to {drive.DisplayName}...");
+            Loc.F("Burning '{0}' to {1}...", isoName, drive.DisplayName));
 
         var progress = new Progress<BurnProgress>(p =>
         {
             _cancelGuard.ReportProgress(p);
             BurnProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
-            ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{p.Phase} ({p.Percent}%)" : p.Message;
-            var rem = p.TimeRemaining > TimeSpan.Zero ? $" • Remaining: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
-            ProgressTimeText.Text = $"Elapsed: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}";
+            ProgressPhaseText.Text = string.IsNullOrWhiteSpace(p.Message) ? $"{Loc.T(p.Phase.ToString())} ({p.Percent}%)" : Loc.T(p.Message);
+            var rem = p.TimeRemaining > TimeSpan.Zero ? $" • {Loc.T("Remaining")}: {FormatHelper.FormatDuration(p.TimeRemaining)}" : string.Empty;
+            ProgressTimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}{rem}";
             op.Report(p);
             if (!string.IsNullOrWhiteSpace(p.Message) && p.Message != lastLogged && p.Phase != BurnPhase.Burning)
             {
@@ -238,8 +238,8 @@ public sealed partial class BurnIsoPage : Page
         {
             await _burner.BurnAsync(options, progress, _cts.Token);
             AppendLog("ISO image burned successfully.");
-            ShowStatus(InfoBarSeverity.Success, "Burn Completed", $"Successfully burned '{isoName}'.");
-            op.Complete($"Successfully burned '{isoName}'.");
+            ShowStatus(InfoBarSeverity.Success, "Burn Completed", Loc.F("Successfully burned '{0}'.", isoName));
+            op.Complete(Loc.F("Successfully burned '{0}'.", isoName));
 
             if (ShutdownCheckBox.IsChecked == true && !_cts.IsCancellationRequested)
             {
