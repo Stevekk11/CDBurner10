@@ -31,6 +31,7 @@ Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces agi
  - ✅ ARccOS protection
  - ✅ RipGuard protection
  - ✅ Fake title protection
+## ✅ **Disables Riplock on Hitachi, LG Drives.**
  - --
 - Not supported:
 - ⛔ Blu-ray ripping (better use MakeMKV)
