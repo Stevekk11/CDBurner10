@@ -948,6 +948,57 @@ public static class DvdVideoConverter
         };
     }
 
+    private static async Task<int?> ProbeMpegSubtitleStreamIdAsync(
+        string inputPath,
+        DvdSubtitleTrack selectedSubtitle,
+        CancellationToken ct,
+        int? excludeStreamId = null)
+    {
+        if (FindFfprobe() is not { } ffprobeExe || !File.Exists(inputPath))
+            return null;
+
+        var probeArgs = new[]
+        {
+            "-v", "error",
+            "-analyzeduration", "10000000",
+            "-probesize", "50000000",
+            "-show_entries", "format=duration:stream=index,id,codec_type,codec_name:stream_tags=language",
+            "-of", "json",
+            inputPath
+        };
+        var probeRes = await RunCaptureAsync(ffprobeExe, probeArgs, ct);
+        if (probeRes.ExitCode != 0)
+            return null;
+
+        var mpegInfo = ParseProbeJson(probeRes.StdOut);
+        return SelectMpegSubtitleStreamId(mpegInfo, selectedSubtitle, excludeStreamId);
+    }
+
+    internal static int? SelectMpegSubtitleStreamId(
+        DvdVideoInfo mpegInfo,
+        DvdSubtitleTrack selectedSubtitle,
+        int? excludeStreamId = null)
+    {
+        if (!string.IsNullOrWhiteSpace(selectedSubtitle.Language))
+        {
+            var langMatch = mpegInfo.SubtitleTracks.FirstOrDefault(t =>
+                t.StreamId is int sid &&
+                sid != excludeStreamId &&
+                string.Equals(t.Language, selectedSubtitle.Language, StringComparison.OrdinalIgnoreCase));
+            if (langMatch?.StreamId is int matchedId)
+                return matchedId;
+        }
+
+        if (selectedSubtitle.Ordinal >= 0 && selectedSubtitle.Ordinal < mpegInfo.SubtitleTracks.Count)
+        {
+            int? ordinalId = mpegInfo.SubtitleTracks[selectedSubtitle.Ordinal].StreamId;
+            if (ordinalId is int id && id != excludeStreamId)
+                return id;
+        }
+
+        return null;
+    }
+
     private static string? GetTag(JsonElement stream, string name)
     {
         if (!stream.TryGetProperty("tags", out var tags)) return null;
@@ -1425,25 +1476,8 @@ public static class DvdVideoConverter
 
                 int? targetStreamId = selectedSubtitle!.StreamId;
                 string ocrProbeInput = multiPgcChapterMpgs is { Count: > 0 } ? multiPgcChapterMpgs[0] : inputForFfmpeg;
-                if (targetStreamId is null && FindFfprobe() is { } ffprobeExe)
-                {
-                    var probeArgs = new[]
-                    {
-                        "-v", "error",
-                        "-analyzeduration", "10000000",
-                        "-probesize", "50000000",
-                        "-show_entries", "format=duration:stream=index,id,codec_type,codec_name:stream_tags=language",
-                        "-of", "json",
-                        ocrProbeInput
-                    };
-                    var probeRes = await RunCaptureAsync(ffprobeExe, probeArgs, ct);
-                    if (probeRes.ExitCode == 0)
-                    {
-                        var mpegInfo = ParseProbeJson(probeRes.StdOut);
-                        if (selectedSubtitle.Ordinal >= 0 && selectedSubtitle.Ordinal < mpegInfo.SubtitleTracks.Count)
-                            targetStreamId = mpegInfo.SubtitleTracks[selectedSubtitle.Ordinal].StreamId;
-                    }
-                }
+                if (targetStreamId is null)
+                    targetStreamId = await ProbeMpegSubtitleStreamIdAsync(ocrProbeInput, selectedSubtitle, ct);
 
                 if (targetStreamId is null)
                 {
@@ -1458,72 +1492,93 @@ public static class DvdVideoConverter
                     : DvdSubtitleOcr.MapIsoLanguageToTesseract(selectedSubtitle!.Language);
 
                 string candidateSrt = Path.Combine(tempOcrWorkspace!, "subtitles.srt");
-                if (multiPgcChapterMpgs is { Count: > 0 } && multiPgcChapterDurations is not null)
+                async Task RunOcrPassAsync(int streamIdToUse)
                 {
-                    var mergedSrt = new System.Text.StringBuilder();
-                    int nextCueIndex = 1;
-                    TimeSpan offset = TimeSpan.Zero;
-                    for (int mIdx = 0; mIdx < multiPgcChapterMpgs.Count; mIdx++)
+                    if (multiPgcChapterMpgs is { Count: > 0 } && multiPgcChapterDurations is not null)
                     {
-                        ct.ThrowIfCancellationRequested();
-                        int localMIdx = mIdx;
-                        string partSrt = Path.Combine(tempOcrWorkspace!, $"sub_ch_{mIdx:D3}.srt");
-                        var partOcrProgress = new Progress<(int Current, int Total, TimeSpan Remaining)>(p =>
+                        var mergedSrt = new System.Text.StringBuilder();
+                        int nextCueIndex = 1;
+                        TimeSpan offset = TimeSpan.Zero;
+                        for (int mIdx = 0; mIdx < multiPgcChapterMpgs.Count; mIdx++)
                         {
-                            double innerFrac = p.Total > 0 ? (double)p.Current / p.Total : 0;
-                            double totalFrac = (localMIdx + innerFrac) / multiPgcChapterMpgs.Count;
-                            int mapped = Math.Clamp(ocrStart + (int)Math.Round(totalFrac * (ocrEnd - ocrStart)), ocrStart, ocrEnd);
+                            ct.ThrowIfCancellationRequested();
+                            int localMIdx = mIdx;
+                            string partSrt = Path.Combine(tempOcrWorkspace!, $"sub_ch_{mIdx:D3}.srt");
+                            var partOcrProgress = new Progress<(int Current, int Total, TimeSpan Remaining)>(p =>
+                            {
+                                double innerFrac = p.Total > 0 ? (double)p.Current / p.Total : 0;
+                                double totalFrac = (localMIdx + innerFrac) / multiPgcChapterMpgs.Count;
+                                int mapped = Math.Clamp(ocrStart + (int)Math.Round(totalFrac * (ocrEnd - ocrStart)), ocrStart, ocrEnd);
+                                progress?.Report(new DvdMp4Progress(
+                                    mapped,
+                                    0,
+                                    0,
+                                    p.Remaining,
+                                    $"Recognizing DVD subtitles ({ocrLang}, ch {localMIdx + 1}/{multiPgcChapterMpgs.Count})..."));
+                            });
+                            await DvdSubtitleOcr.ExtractAndOcrToSrtAsync(
+                                multiPgcChapterMpgs[mIdx],
+                                streamIdToUse,
+                                partSrt,
+                                ocrLang,
+                                options.TessdataPath,
+                                partOcrProgress,
+                                ct);
+                            if (File.Exists(partSrt))
+                                nextCueIndex = AppendShiftedSrtCues(await File.ReadAllTextAsync(partSrt, ct), offset, nextCueIndex, mergedSrt);
+                            offset += multiPgcChapterDurations[mIdx];
+                        }
+                        await File.WriteAllTextAsync(candidateSrt, mergedSrt.ToString(), new System.Text.UTF8Encoding(false), ct);
+                        ocrSrtPath = candidateSrt;
+                    }
+                    else
+                    {
+                        var ocrProgress = new Progress<(int Current, int Total, TimeSpan Remaining)>(p =>
+                        {
+                            double frac = p.Total > 0 ? (double)p.Current / p.Total : 0;
+                            int mapped = Math.Clamp(ocrStart + (int)Math.Round(frac * (ocrEnd - ocrStart)), ocrStart, ocrEnd);
                             progress?.Report(new DvdMp4Progress(
                                 mapped,
                                 0,
                                 0,
                                 p.Remaining,
-                                $"Recognizing DVD subtitles ({ocrLang}, ch {localMIdx + 1}/{multiPgcChapterMpgs.Count})..."));
+                                $"Recognizing DVD subtitles ({ocrLang})... {p.Current}/{p.Total}"));
                         });
-                        await DvdSubtitleOcr.ExtractAndOcrToSrtAsync(
-                            multiPgcChapterMpgs[mIdx],
-                            targetStreamId.Value,
-                            partSrt,
+
+                        progress?.Report(new DvdMp4Progress(
+                            ocrStart,
+                            0,
+                            0,
+                            TimeSpan.Zero,
+                            $"Recognizing DVD subtitles ({ocrLang})..."));
+
+                        ocrSrtPath = await DvdSubtitleOcr.ExtractAndOcrToSrtAsync(
+                            inputForFfmpeg,
+                            streamIdToUse,
+                            candidateSrt,
                             ocrLang,
                             options.TessdataPath,
-                            partOcrProgress,
+                            ocrProgress,
                             ct);
-                        if (File.Exists(partSrt))
-                            nextCueIndex = AppendShiftedSrtCues(await File.ReadAllTextAsync(partSrt, ct), offset, nextCueIndex, mergedSrt);
-                        offset += multiPgcChapterDurations[mIdx];
                     }
-                    await File.WriteAllTextAsync(candidateSrt, mergedSrt.ToString(), new System.Text.UTF8Encoding(false), ct);
-                    ocrSrtPath = candidateSrt;
                 }
-                else
+
+                try
                 {
-                    var ocrProgress = new Progress<(int Current, int Total, TimeSpan Remaining)>(p =>
+                    await RunOcrPassAsync(targetStreamId.Value);
+                }
+                catch (InvalidOperationException ex) when (ex.Message.Contains("was not found in the MPEG stream", StringComparison.Ordinal))
+                {
+                    int? fallbackStreamId = await ProbeMpegSubtitleStreamIdAsync(
+                        ocrProbeInput, selectedSubtitle, ct, excludeStreamId: targetStreamId.Value);
+                    if (fallbackStreamId is int resolvedId && resolvedId != targetStreamId.Value)
                     {
-                        double frac = p.Total > 0 ? (double)p.Current / p.Total : 0;
-                        int mapped = Math.Clamp(ocrStart + (int)Math.Round(frac * (ocrEnd - ocrStart)), ocrStart, ocrEnd);
-                        progress?.Report(new DvdMp4Progress(
-                            mapped,
-                            0,
-                            0,
-                            p.Remaining,
-                            $"Recognizing DVD subtitles ({ocrLang})... {p.Current}/{p.Total}"));
-                    });
-
-                    progress?.Report(new DvdMp4Progress(
-                        ocrStart,
-                        0,
-                        0,
-                        TimeSpan.Zero,
-                        $"Recognizing DVD subtitles ({ocrLang})..."));
-
-                    ocrSrtPath = await DvdSubtitleOcr.ExtractAndOcrToSrtAsync(
-                        inputForFfmpeg,
-                        targetStreamId.Value,
-                        candidateSrt,
-                        ocrLang,
-                        options.TessdataPath,
-                        ocrProgress,
-                        ct);
+                        await RunOcrPassAsync(resolvedId);
+                    }
+                    else
+                    {
+                        throw;
+                    }
                 }
             }
 

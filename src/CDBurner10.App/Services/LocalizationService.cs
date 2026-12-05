@@ -614,6 +614,20 @@ public static class Loc
             m => F("Encoding title {0}/{1}{2}", m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value)),
         (new Regex(@"^Authoring VIDEO_TS\.\.\. (\d+)%$", RegexOptions.Compiled),
             m => F("Authoring VIDEO_TS... {0}%", m.Groups[1].Value)),
+        (new Regex(@"^Selected DVD subtitle stream \(StreamId (0x[0-9A-Fa-f]+)\) was not found in the MPEG stream(?: \(([^)]+)\))?\.$", RegexOptions.Compiled),
+            m =>
+            {
+                if (!m.Groups[2].Success)
+                    return F("Selected DVD subtitle stream (StreamId {0}) was not found in the MPEG stream.", m.Groups[1].Value);
+
+                string rawDetail = m.Groups[2].Value;
+                string detail = rawDetail.StartsWith("found: ", StringComparison.Ordinal)
+                    ? F("found: {0}", rawDetail["found: ".Length..])
+                    : T(rawDetail);
+                return F("Selected DVD subtitle stream (StreamId {0}) was not found in the MPEG stream ({1}).", m.Groups[1].Value, detail);
+            }),
+        (new Regex(@"^Subtitle OCR produced no usable text cues for DVD subtitle stream (0x[0-9A-Fa-f]+) using language '([^']+)'\.$", RegexOptions.Compiled),
+            m => F("Subtitle OCR produced no usable text cues for DVD subtitle stream {0} using language '{1}'.", m.Groups[1].Value, m.Groups[2].Value)),
     ];
 
     public static string TranslateDynamicStatus(string? message)

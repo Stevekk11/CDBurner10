@@ -1476,5 +1476,13 @@
   "• Optical Burning Engine: Native Windows IMAPI2 + SPTI SCSI MMC": "• Vypalovací engine: Nativní Windows IMAPI2 + SPTI SCSI MMC",
   "• Project Formats: CDBurnerXP .dxp / .axp & cdbxpcmd CLI parity": "• Formáty projektů: CDBurnerXP .dxp / .axp a parita CLI cdbxpcmd",
   "• Runtime: .NET 10 (win-x64) + WinUI 3 / Windows App SDK 1.7": "• Běhové prostředí: .NET 10 (win-x64) + WinUI 3 / Windows App SDK 1.7",
-  "✓ Supported": "✓ Podporováno"
+  "✓ Supported": "✓ Podporováno",
+  "Selected DVD subtitle stream (StreamId {0}) was not found in the MPEG stream.": "Vybraná stopa DVD titulků (StreamId {0}) nebyla v proudu MPEG nalezena.",
+  "Selected DVD subtitle stream (StreamId {0}) was not found in the MPEG stream ({1}).": "Vybraná stopa DVD titulků (StreamId {0}) nebyla v proudu MPEG nalezena ({1}).",
+  "found: {0}": "nalezeno: {0}",
+  "no DVD subtitle packets found": "nenalezeny žádné pakety DVD titulků",
+  "Subtitle OCR produced no usable text cues for DVD subtitle stream {0} using language '{1}'.": "OCR titulků nevytvořilo žádné použitelné textové titulky pro proud DVD titulků {0} s jazykem '{1}'.",
+  "Selected DVD subtitle stream does not expose a DVD subpicture StreamId.": "Vybraná stopa DVD titulků neposkytuje identifikátor subpicture StreamId.",
+  "DVD subtitle OCR is not supported for raw unfinalized DVD sector streams.": "OCR DVD titulků není podporováno pro nezpracované sektorové proudy neuzavřených DVD.",
+  "MPEG stream for subtitle OCR was not found.": "Proud MPEG pro OCR titulků nebyl nalezen."
 }

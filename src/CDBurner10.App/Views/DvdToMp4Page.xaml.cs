@@ -1320,7 +1320,7 @@ public sealed partial class DvdToMp4Page : Page
     {
         StatusInfoBar.Severity = severity;
         StatusInfoBar.Title = Loc.T(title);
-        StatusInfoBar.Message = Loc.T(message);
+        StatusInfoBar.Message = Loc.TranslateDynamicStatus(message);
         StatusInfoBar.IsOpen = true;
     }
 }

@@ -276,8 +276,19 @@ public static class DvdSubtitleOcr
 
             if (matchingPacks.Count == 0)
             {
+                var availableIds = allPacks
+                    .Select(p => p.StreamId)
+                    .Distinct()
+                    .OrderBy(id => id)
+                    .Select(id => $"0x{id:X2}")
+                    .ToList();
+
+                string detail = availableIds.Count > 0
+                    ? $"found: {string.Join(", ", availableIds)}"
+                    : "no DVD subtitle packets found";
+
                 throw new InvalidOperationException(
-                    $"Selected DVD subtitle stream (StreamId 0x{targetStreamId:X2}) was not found in the MPEG stream.");
+                    $"Selected DVD subtitle stream (StreamId 0x{targetStreamId:X2}) was not found in the MPEG stream ({detail}).");
             }
 
             VobSubParser.FixPackTimes(matchingPacks);
@@ -640,15 +651,33 @@ internal sealed class Mpeg2TimestampUnwrappingStream : Stream
 
     public override long Seek(long offset, SeekOrigin origin)
     {
+        long targetPos = origin switch
+        {
+            SeekOrigin.Begin => offset,
+            SeekOrigin.Current => Position + offset,
+            SeekOrigin.End => Length + offset,
+            _ => throw new ArgumentOutOfRangeException(nameof(origin))
+        };
+        if (targetPos < 0)
+            targetPos = 0;
+
         _packPos = 0;
         _packLen = 0;
-        if (origin == SeekOrigin.Begin && offset == 0)
+        if (targetPos == 0)
         {
             _hasLastScr = false;
             _lastScr = 0;
             _scrOffset = 0;
+            return _inner.Seek(0, SeekOrigin.Begin);
         }
-        return _inner.Seek(offset, origin);
+
+        long packStart = (targetPos / PackSize) * PackSize;
+        int inPackOffset = (int)(targetPos - packStart);
+        _inner.Seek(packStart, SeekOrigin.Begin);
+        if (inPackOffset > 0 && FillNextPack())
+            _packPos = Math.Min(inPackOffset, _packLen);
+
+        return Position;
     }
 
     public override void Flush() { }

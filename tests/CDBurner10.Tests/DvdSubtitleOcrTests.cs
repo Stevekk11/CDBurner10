@@ -193,4 +193,40 @@ public sealed class DvdSubtitleOcrTests
         Assert.Equal(pack1Pts, Mpeg2TimestampUnwrappingStream.DecodePts(output, 23));
         Assert.Equal(pack1Scr + 3600 + pack2Pts, Mpeg2TimestampUnwrappingStream.DecodePts(output, 2048 + 23));
     }
+
+    [Fact]
+    public void Mpeg2TimestampUnwrappingStream_Seek_PreservesPackAlignment()
+    {
+        byte[] raw = new byte[4096];
+        raw[2] = 0x01; raw[3] = 0xBA;
+        raw[2048 + 2] = 0x01; raw[2048 + 3] = 0xBA;
+        raw[2048 + 100] = 0xAB;
+        raw[2048 + 101] = 0xCD;
+
+        using var unwrapper = new Mpeg2TimestampUnwrappingStream(new MemoryStream(raw));
+        long pos = unwrapper.Seek(2048 + 100, SeekOrigin.Begin);
+        Assert.Equal(2048 + 100, pos);
+
+        byte[] two = new byte[2];
+        int read = unwrapper.Read(two, 0, 2);
+        Assert.Equal(2, read);
+        Assert.Equal(new byte[] { 0xAB, 0xCD }, two);
+    }
+
+    [Fact]
+    public void SelectMpegSubtitleStreamId_PrefersLanguageAndExcludesFailedId()
+    {
+        var mpegInfo = new DvdVideoInfo(
+            TimeSpan.FromMinutes(100),
+            720,
+            576,
+            [new DvdAudioTrack(0, 0, "ac3", 6, "cze", null, 0x80)],
+            [
+                new DvdSubtitleTrack(1, 0, "dvd_subtitle", "eng", 0x20),
+                new DvdSubtitleTrack(2, 1, "dvd_subtitle", "cze", 0x22)
+            ]);
+
+        var selected = new DvdSubtitleTrack(2, 1, "dvd_subtitle", "cze", 0x21);
+        Assert.Equal(0x22, DvdVideoConverter.SelectMpegSubtitleStreamId(mpegInfo, selected, excludeStreamId: 0x21));
+    }
 }
