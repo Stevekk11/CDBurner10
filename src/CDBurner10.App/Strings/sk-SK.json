@@ -1484,5 +1484,6 @@
   "Subtitle OCR produced no usable text cues for DVD subtitle stream {0} using language '{1}'.": "OCR titulkov nevytvorilo žiadne použiteľné textové titulky pre prúd DVD titulkov {0} s jazykom '{1}'.",
   "Selected DVD subtitle stream does not expose a DVD subpicture StreamId.": "Vybraná stopa DVD titulkov neposkytuje identifikátor subpicture StreamId.",
   "DVD subtitle OCR is not supported for raw unfinalized DVD sector streams.": "OCR DVD titulkov nie je podporované pre nespracované sektorové prúdy neuzavretých DVD.",
-  "MPEG stream for subtitle OCR was not found.": "Prúd MPEG pre OCR titulkov nebol nájdený."
+  "MPEG stream for subtitle OCR was not found.": "Prúd MPEG pre OCR titulkov nebol nájdený.",
+  "Unlock HL-DT-ST / LG DVD-Video Riplock speed limit on startup and disc read": "Odomknúť obmedzenie rýchlosti Riplock pri DVD-Video na mechanikách HL-DT-ST / LG pri spustení a čítaní disku"
 }

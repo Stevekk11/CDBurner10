@@ -204,6 +204,14 @@ public sealed class DiscMovieCopier
 
             Directory.CreateDirectory(destinationFolder);
 
+            if (items.Count > 0 &&
+                CDBurner10.Core.Settings.SettingsService.Default.Current.UnlockDvdRiplock &&
+                Path.GetPathRoot(items[0].FullPath) is { Length: >= 2 } root &&
+                char.IsLetter(root[0]))
+            {
+                CDBurner10.Core.Native.ScsiOpticalDevice.TrySetRiplockUnlock(root[0].ToString(), unlock: true);
+            }
+
             long totalBytes = items.Sum(i => Math.Max(0L, i.SizeBytes));
             long bytesCopied = 0;
             int filesCopied = 0;

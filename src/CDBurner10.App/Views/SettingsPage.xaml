@@ -94,6 +94,7 @@
                     <ToggleSwitch x:Name="ExitToTrayToggle" Header="Minimize / exit to notification tray" Toggled="SettingControl_Changed" />
                     <ToggleSwitch x:Name="CheckUpdatesToggle" Header="Check for new versions on startup (GitHub Releases)" Toggled="SettingControl_Changed" />
                     <ToggleSwitch x:Name="DvdMenuProbeToggle" Header="Simulate DVD menu navigation to detect main title (especially on Disney DVDs)" Toggled="SettingControl_Changed" />
+                    <ToggleSwitch x:Name="UnlockDvdRiplockToggle" Header="Unlock HL-DT-ST / LG DVD-Video Riplock speed limit on startup and disc read" Toggled="SettingControl_Changed" />
 
                     <!-- Custom Temp Folder -->
                     <StackPanel Spacing="8">

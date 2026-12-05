@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Settings;
 using CDBurner10.Core.Utilities;
 using Microsoft.Win32.SafeHandles;
 
@@ -712,6 +713,126 @@ internal static class ScsiOpticalDevice
             $"SetReadWriteSpeed(read={readKBps}, write={writeKBps}) -> 0xB6:{(okB6 ? "OK" : $"{skB6:X2}/{ascB6:X2}/{ascqB6:X2}")}, 0xBB:{(okBB ? "OK" : $"{skBB:X2}/{ascBB:X2}/{ascqBB:X2}")}");
     }
 
+    internal static bool IsHlDtStVendor(ReadOnlySpan<byte> inquiryData)
+    {
+        if (inquiryData.Length < 16)
+            return false;
+
+        string vendor = Encoding.ASCII.GetString(inquiryData.Slice(8, 8)).Trim();
+        return vendor.StartsWith("HL-DT-ST", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryLocateModePage(
+        ReadOnlySpan<byte> modeSense10Buf,
+        byte expectedPageCode,
+        out int pageOff,
+        out int payloadLen)
+    {
+        pageOff = 0;
+        payloadLen = 0;
+        if (modeSense10Buf.Length < 10)
+            return false;
+
+        int modeDataLen = BinaryPrimitives.ReadUInt16BigEndian(modeSense10Buf.Slice(0, 2));
+        int validLen = Math.Min(modeSense10Buf.Length, modeDataLen + 2);
+        int blockDescLen = BinaryPrimitives.ReadUInt16BigEndian(modeSense10Buf.Slice(6, 2));
+        pageOff = 8 + blockDescLen;
+        if (pageOff + 2 > validLen)
+            return false;
+
+        if ((modeSense10Buf[pageOff] & 0x3F) != expectedPageCode)
+            return false;
+
+        payloadLen = modeSense10Buf[pageOff + 1];
+        return pageOff + 2 + payloadLen <= validLen;
+    }
+
+    internal static byte[]? BuildRiplockModeSelectBuffer(
+        ReadOnlySpan<byte> currentModeSense10,
+        ReadOnlySpan<byte> changeableModeSense10,
+        bool unlock,
+        out bool alreadyInDesiredState)
+    {
+        alreadyInDesiredState = false;
+        if (!TryLocateModePage(currentModeSense10, 0x30, out int curPageOff, out int curPayloadLen) || curPayloadLen < 4)
+            return null;
+        if (!TryLocateModePage(changeableModeSense10, 0x30, out int maskPageOff, out int maskPayloadLen) || maskPayloadLen < 4)
+            return null;
+
+        // HL-DT-ST speed/acoustic control lives in payload byte 3 (0x01 = unlock Riplock, 0x00 = default).
+        if ((changeableModeSense10[maskPageOff + 2 + 3] & 0x01) == 0)
+            return null;
+
+        byte curByte3 = currentModeSense10[curPageOff + 2 + 3];
+        bool curUnlocked = (curByte3 & 0x01) != 0;
+        alreadyInDesiredState = curUnlocked == unlock;
+
+        int totalPageLen = 2 + curPayloadLen;
+        var selectBuf = new byte[8 + totalPageLen];
+        currentModeSense10.Slice(curPageOff, totalPageLen).CopyTo(selectBuf.AsSpan(8));
+        selectBuf[8] &= 0x3F; // Clear PS (Parameters Saveable) bit for MODE SELECT (10)
+        selectBuf[8 + 2 + 3] = (byte)((curByte3 & ~0x01) | (unlock ? 0x01 : 0x00));
+        return selectBuf;
+    }
+
+    internal static bool TrySetHlDtStRiplockUnlock(SafeFileHandle handle, bool unlock)
+    {
+        try
+        {
+            var inqBuf = new byte[36];
+            byte[] inqCdb = [0x12, 0x00, 0x00, 0x00, (byte)inqBuf.Length, 0x00];
+            if (!SendScsiCommand(handle, inqCdb, inqBuf, SCSI_IOCTL_DATA_IN, 6, out _, out _, out _))
+                return false;
+            if (!IsHlDtStVendor(inqBuf))
+                return false;
+
+            var curBuf = new byte[64];
+            byte[] curCdb = [0x5A, 0x00, 0x30, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)curBuf.Length, 0x00];
+            if (!SendScsiCommand(handle, curCdb, curBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+                return false;
+
+            var maskBuf = new byte[64];
+            byte[] maskCdb = [0x5A, 0x00, 0x70, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)maskBuf.Length, 0x00];
+            if (!SendScsiCommand(handle, maskCdb, maskBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+                return false;
+
+            byte[]? selectBuf = BuildRiplockModeSelectBuffer(curBuf, maskBuf, unlock, out bool alreadySet);
+            if (selectBuf is null)
+                return false;
+            if (alreadySet)
+                return true;
+
+            int totalLen = selectBuf.Length;
+            byte[] selectCdb = [0x55, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)(totalLen >> 8), (byte)(totalLen & 0xFF), 0x00];
+            bool ok = SendScsiCommand(handle, selectCdb, selectBuf, SCSI_IOCTL_DATA_OUT, 10, out byte sk, out byte asc, out byte ascq);
+            DiagnosticLogger.Info("SCSI", ok
+                ? $"HL-DT-ST Mode Page 0x30 Riplock {(unlock ? "unlocked (byte3=0x01)" : "restored (byte3=0x00)")}."
+                : $"HL-DT-ST Mode Page 0x30 Riplock update failed ({sk:X2}/{asc:X2}/{ascq:X2}).");
+            return ok;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TrySetRiplockUnlock(string? driveLetter, bool unlock)
+    {
+        if (string.IsNullOrWhiteSpace(driveLetter))
+            return false;
+
+        try
+        {
+            using var handle = OpenDrive(driveLetter, writeAccess: true);
+            if (handle.IsInvalid) return false;
+            return TrySetHlDtStRiplockUnlock(handle, unlock);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static bool TrySetReadSpeed(string? driveLetter, int readSpeedKBps)
     {
         if (string.IsNullOrWhiteSpace(driveLetter))
@@ -721,6 +842,8 @@ internal static class ScsiOpticalDevice
         {
             using var handle = OpenDrive(driveLetter, writeAccess: true);
             if (handle.IsInvalid) return false;
+            if (SettingsService.Default.Current.UnlockDvdRiplock)
+                TrySetHlDtStRiplockUnlock(handle, unlock: true);
             SetReadWriteSpeed(handle, readSpeedKBps, 0);
             return true;
         }
@@ -905,6 +1028,8 @@ internal static class ScsiOpticalDevice
         if (handle.IsInvalid)
             throw new IOException($"Could not open optical drive {driveLetter}: for reading.");
 
+        if (SettingsService.Default.Current.UnlockDvdRiplock)
+            TrySetHlDtStRiplockUnlock(handle, unlock: true);
         SetReadWriteSpeed(handle, readSpeedKBps, 0);
 
         var capBuf = new byte[8];

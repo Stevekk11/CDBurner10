@@ -224,12 +224,25 @@ public sealed class DriveModel
 
         if (!string.IsNullOrWhiteSpace(Letter))
         {
+            if (CDBurner10.Core.Settings.SettingsService.Default.Current.UnlockDvdRiplock)
+                ScsiOpticalDevice.TrySetRiplockUnlock(Letter, unlock: true);
             int liveRead = ScsiOpticalDevice.QueryMaxReadSpeedKBps(Letter);
             if (liveRead > 0) MaxReadSpeed = liveRead;
         }
 
         SupportedWriteSpeeds = writeSpeeds;
         SupportedReadSpeeds = BuildReadSpeedPresets(MaxReadSpeed, detectedMedia);
+    }
+
+    public bool TrySetRiplockUnlock(bool unlock)
+    {
+        if (string.IsNullOrWhiteSpace(Letter))
+            return false;
+
+        bool ok = ScsiOpticalDevice.TrySetRiplockUnlock(Letter, unlock);
+        int liveRead = ScsiOpticalDevice.QueryMaxReadSpeedKBps(Letter);
+        if (liveRead > 0) MaxReadSpeed = liveRead;
+        return ok;
     }
 
     public static double GetBase1xSpeedKBps(OpticalDiscType mediaType = OpticalDiscType.None, int speedKBpsHint = 0)

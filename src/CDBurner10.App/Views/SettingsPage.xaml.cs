@@ -58,6 +58,7 @@ public sealed partial class SettingsPage : Page
         ExitToTrayToggle.IsOn = s.ExitToNotify;
         CheckUpdatesToggle.IsOn = s.CheckForUpdates;
         DvdMenuProbeToggle.IsOn = s.DvdMenuProbeTitleDetection;
+        UnlockDvdRiplockToggle.IsOn = s.UnlockDvdRiplock;
         UseCustomTempToggle.IsOn = s.UseCustomTempFolder;
         CustomTempFolderBox.Text = s.CustomTempFolder;
         CustomTempFolderBox.IsEnabled = s.UseCustomTempFolder;
@@ -105,6 +106,8 @@ public sealed partial class SettingsPage : Page
         s.ExitToNotify = ExitToTrayToggle.IsOn;
         s.CheckForUpdates = CheckUpdatesToggle.IsOn;
         s.DvdMenuProbeTitleDetection = DvdMenuProbeToggle.IsOn;
+        bool prevRiplock = s.UnlockDvdRiplock;
+        s.UnlockDvdRiplock = UnlockDvdRiplockToggle.IsOn;
         s.UseCustomTempFolder = UseCustomTempToggle.IsOn;
         s.CustomTempFolder = CustomTempFolderBox.Text?.Trim() ?? string.Empty;
         CustomTempFolderBox.IsEnabled = s.UseCustomTempFolder;
@@ -130,6 +133,19 @@ public sealed partial class SettingsPage : Page
 
         AppServices.Current.Settings.Save();
         AppServices.Current.ApplyDefaultDataBurnerSettings();
+
+        if (prevRiplock != s.UnlockDvdRiplock)
+        {
+            bool unlock = s.UnlockDvdRiplock;
+            var drives = AppServices.Current.Drives.ToList();
+            _ = Task.Run(() =>
+            {
+                foreach (var drive in drives)
+                {
+                    drive.TrySetRiplockUnlock(unlock);
+                }
+            });
+        }
     }
 
     private void ThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

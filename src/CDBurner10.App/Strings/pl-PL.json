@@ -1484,5 +1484,6 @@
   "Subtitle OCR produced no usable text cues for DVD subtitle stream {0} using language '{1}'.": "OCR napisów nie wygenerował żadnych użytecznych tekstów dla strumienia napisów DVD {0} przy użyciu języka '{1}'.",
   "Selected DVD subtitle stream does not expose a DVD subpicture StreamId.": "Wybrany strumień napisów DVD nie udostępnia identyfikatora subpicture StreamId.",
   "DVD subtitle OCR is not supported for raw unfinalized DVD sector streams.": "OCR napisów DVD nie jest obsługiwany dla surowych strumieni sektorów niezamkniętych płyt DVD.",
-  "MPEG stream for subtitle OCR was not found.": "Nie znaleziono strumienia MPEG do OCR napisów."
+  "MPEG stream for subtitle OCR was not found.": "Nie znaleziono strumienia MPEG do OCR napisów.",
+  "Unlock HL-DT-ST / LG DVD-Video Riplock speed limit on startup and disc read": "Odblokuj ograniczenie prędkości Riplock dla DVD-Video w napędach HL-DT-ST / LG przy starcie i odczycie płyty"
 }
