@@ -1212,9 +1212,10 @@ public static class DvdNavigationWalker
 
         try
         {
-            // Readahead OFF, PGC positioning ON (per specification).
-            if (DvdNavInterop.dvdnav_set_readahead_flag(dvd, 0) != DvdNavInterop.DVDNAV_STATUS_OK)
-                ThrowNavError(dvd, "Failed to disable libdvdnav readahead");
+            // Readahead ON for multi-sector optical reads (avoids 2 KB single-sector syscall bottleneck),
+            // PGC positioning ON (per specification).
+            if (DvdNavInterop.dvdnav_set_readahead_flag(dvd, 1) != DvdNavInterop.DVDNAV_STATUS_OK)
+                ThrowNavError(dvd, "Failed to enable libdvdnav readahead");
 
             if (DvdNavInterop.dvdnav_set_PGC_positioning_flag(dvd, 1) != DvdNavInterop.DVDNAV_STATUS_OK)
                 ThrowNavError(dvd, "Failed to enable libdvdnav PGC positioning");
