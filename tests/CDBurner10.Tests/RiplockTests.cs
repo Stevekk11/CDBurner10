@@ -83,4 +83,18 @@ public sealed class RiplockTests
         Assert.Null(ScsiOpticalDevice.BuildRiplockModeSelectBuffer(
             current, nonWritableMask, unlock: true, out _));
     }
+
+    [Fact]
+    public void ParseRiplockState_DetectsActiveUnlockedAndUnknown()
+    {
+        byte[] mask = BuildModeSense10Page30(0x30, 0x00, 0x00,
+            [0x00, 0x00, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        byte[] locked = BuildModeSense10Page30(0xB0, 0x00, 0x00, []);
+        byte[] unlocked = BuildModeSense10Page30(0xB0, 0x00, 0x01, []);
+        byte[] nonWritableMask = BuildModeSense10Page30(0x30, 0x00, 0x00, new byte[14]);
+
+        Assert.Equal(RiplockState.Active, ScsiOpticalDevice.ParseRiplockState(locked, mask));
+        Assert.Equal(RiplockState.Unlocked, ScsiOpticalDevice.ParseRiplockState(unlocked, mask));
+        Assert.Equal(RiplockState.Unknown, ScsiOpticalDevice.ParseRiplockState(locked, nonWritableMask));
+    }
 }

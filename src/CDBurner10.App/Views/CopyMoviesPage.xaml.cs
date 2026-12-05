@@ -256,6 +256,10 @@ public sealed partial class CopyMoviesPage : Page
         CopyProgressBar.Visibility = Visibility.Visible;
         ProgressText.Text = Loc.F("Starting copy of {0} movie(s)...", selectedItems.Count);
         ProgressText.Visibility = Visibility.Visible;
+        if (Path.GetPathRoot(selectedItems[0].FullPath) is { Length: >= 2 } root && char.IsLetter(root[0]))
+            _ = RiplockBadge.RefreshForReadAsync(root[0].ToString());
+        else
+            RiplockBadge.Reset();
 
         bool preserveSubfolders = PreserveSubfoldersCheckBox.IsChecked == true;
         bool includeSubtitles = IncludeSubtitlesCheckBox.IsChecked == true;
@@ -357,6 +361,7 @@ public sealed partial class CopyMoviesPage : Page
         }
         finally
         {
+            RiplockBadge.Reset();
             _copyCts.Dispose();
             _copyCts = null;
             _isBusy = false;

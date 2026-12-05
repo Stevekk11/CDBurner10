@@ -2,6 +2,7 @@
     x:Class="CDBurner10.App.Views.DvdToMp4Page"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CDBurner10.App.Controls"
     AllowDrop="True"
     DragOver="Page_DragOver"
     Drop="Page_Drop">
@@ -379,11 +380,14 @@
                 <StackPanel Spacing="10">
                     <Grid>
                         <TextBlock x:Name="ProgressStatusText" Text="Converting..." Style="{StaticResource BodyStrongTextBlockStyle}" />
-                        <TextBlock
-                            x:Name="ProgressPercentText"
-                            HorizontalAlignment="Right"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                            <controls:RiplockStatusBadge x:Name="RiplockBadge" />
+                            <TextBlock
+                                x:Name="ProgressPercentText"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
                     </Grid>
                     <ProgressBar x:Name="ConvertProgressBar" Minimum="0" Maximum="100" Value="0" />
                     <TextBlock

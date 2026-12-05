@@ -548,6 +548,7 @@ public sealed partial class CopyDiscPage : Page
             : $"Copying {sourceDrive.DisplayName} to {targetDrive!.DisplayName}...";
 
         using var op = AppServices.Current.Operations.Begin(opTitle, opStart);
+        _ = RiplockBadge.RefreshForReadAsync(sourceDrive.Letter);
 
         var sourceMediaType = _sourceDiscInfo?.DiscType ?? OpticalDiscType.None;
         var progress = new Progress<BurnProgress>(p =>
@@ -795,6 +796,7 @@ public sealed partial class CopyDiscPage : Page
         }
         finally
         {
+            RiplockBadge.Reset();
             _cancelGuard.EndSession();
             if (!string.IsNullOrEmpty(tempIso))
                 PathHelper.TryDeleteFile(tempIso);

@@ -10,6 +10,13 @@ using Microsoft.Win32.SafeHandles;
 
 namespace CDBurner10.Core.Native;
 
+public enum RiplockState
+{
+    Unknown = 0,
+    Active = 1,
+    Unlocked = 2
+}
+
 /// <summary>
 /// Pure-C# Win32 SPTI (IOCTL_SCSI_PASS_THROUGH_DIRECT) + Storage IOCTL interface for optical drives.
 /// Works identically on x86, x64, and ARM64 Windows with zero external native DLLs.
@@ -775,25 +782,33 @@ internal static class ScsiOpticalDevice
         return selectBuf;
     }
 
+    private static bool TryReadHlDtStModePage30(SafeFileHandle handle, out byte[] curBuf, out byte[] maskBuf)
+    {
+        curBuf = [];
+        maskBuf = [];
+
+        var inqBuf = new byte[36];
+        byte[] inqCdb = [0x12, 0x00, 0x00, 0x00, (byte)inqBuf.Length, 0x00];
+        if (!SendScsiCommand(handle, inqCdb, inqBuf, SCSI_IOCTL_DATA_IN, 6, out _, out _, out _))
+            return false;
+        if (!IsHlDtStVendor(inqBuf))
+            return false;
+
+        curBuf = new byte[64];
+        byte[] curCdb = [0x5A, 0x00, 0x30, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)curBuf.Length, 0x00];
+        if (!SendScsiCommand(handle, curCdb, curBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+            return false;
+
+        maskBuf = new byte[64];
+        byte[] maskCdb = [0x5A, 0x00, 0x70, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)maskBuf.Length, 0x00];
+        return SendScsiCommand(handle, maskCdb, maskBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _);
+    }
+
     internal static bool TrySetHlDtStRiplockUnlock(SafeFileHandle handle, bool unlock)
     {
         try
         {
-            var inqBuf = new byte[36];
-            byte[] inqCdb = [0x12, 0x00, 0x00, 0x00, (byte)inqBuf.Length, 0x00];
-            if (!SendScsiCommand(handle, inqCdb, inqBuf, SCSI_IOCTL_DATA_IN, 6, out _, out _, out _))
-                return false;
-            if (!IsHlDtStVendor(inqBuf))
-                return false;
-
-            var curBuf = new byte[64];
-            byte[] curCdb = [0x5A, 0x00, 0x30, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)curBuf.Length, 0x00];
-            if (!SendScsiCommand(handle, curCdb, curBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
-                return false;
-
-            var maskBuf = new byte[64];
-            byte[] maskCdb = [0x5A, 0x00, 0x70, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)maskBuf.Length, 0x00];
-            if (!SendScsiCommand(handle, maskCdb, maskBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+            if (!TryReadHlDtStModePage30(handle, out byte[] curBuf, out byte[] maskBuf))
                 return false;
 
             byte[]? selectBuf = BuildRiplockModeSelectBuffer(curBuf, maskBuf, unlock, out bool alreadySet);
@@ -813,6 +828,43 @@ internal static class ScsiOpticalDevice
         catch
         {
             return false;
+        }
+    }
+
+    internal static RiplockState ParseRiplockState(
+        ReadOnlySpan<byte> currentModeSense10,
+        ReadOnlySpan<byte> changeableModeSense10)
+    {
+        if (!TryLocateModePage(currentModeSense10, 0x30, out int curPageOff, out int curPayloadLen) || curPayloadLen < 4)
+            return RiplockState.Unknown;
+        if (!TryLocateModePage(changeableModeSense10, 0x30, out int maskPageOff, out int maskPayloadLen) || maskPayloadLen < 4)
+            return RiplockState.Unknown;
+        if ((changeableModeSense10[maskPageOff + 2 + 3] & 0x01) == 0)
+            return RiplockState.Unknown;
+
+        return (currentModeSense10[curPageOff + 2 + 3] & 0x01) != 0
+            ? RiplockState.Unlocked
+            : RiplockState.Active;
+    }
+
+    public static RiplockState QueryRiplockState(string? driveLetter)
+    {
+        if (string.IsNullOrWhiteSpace(driveLetter))
+            return RiplockState.Unknown;
+
+        try
+        {
+            using var handle = OpenDrive(driveLetter, writeAccess: true);
+            if (handle.IsInvalid)
+                return RiplockState.Unknown;
+
+            return TryReadHlDtStModePage30(handle, out byte[] curBuf, out byte[] maskBuf)
+                ? ParseRiplockState(curBuf, maskBuf)
+                : RiplockState.Unknown;
+        }
+        catch
+        {
+            return RiplockState.Unknown;
         }
     }
 

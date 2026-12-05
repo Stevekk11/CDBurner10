@@ -839,6 +839,10 @@ public sealed partial class DvdToMp4Page : Page
         string sourceLabel = DvdVideoConverter.TryExtractDriveLetter(source, out char dl)
             ? $"DVD ({dl}:\\)"
             : Path.GetFileName(source);
+        if (IsOpticalMode && dl != '\0')
+            _ = RiplockBadge.RefreshForReadAsync(dl.ToString());
+        else
+            RiplockBadge.Reset();
         ProgressStatusText.Text = Loc.F("Converting {0} ({1})...", sourceLabel, resolvedEncoder);
         ProgressDetailText.Text = string.Empty;
         EventLogBox.Text = string.Empty;
@@ -952,6 +956,7 @@ public sealed partial class DvdToMp4Page : Page
         }
         finally
         {
+            RiplockBadge.Reset();
             _cts?.Dispose();
             _cts = null;
             _isBusy = false;

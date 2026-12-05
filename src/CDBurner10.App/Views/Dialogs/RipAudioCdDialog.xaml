@@ -2,6 +2,7 @@
     x:Class="CDBurner10.App.Views.Dialogs.RipAudioCdDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CDBurner10.App.Controls"
     xmlns:dialogs="using:CDBurner10.App.Views.Dialogs"
     Title="Rip Audio CD Tracks"
     PrimaryButtonText="Add to Compilation"
@@ -81,12 +82,14 @@
                 TextWrapping="Wrap"
                 Style="{StaticResource CaptionTextBlockStyle}"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <Button
-                x:Name="CancelRipButton"
-                Grid.Column="1"
-                Content="Cancel Rip"
-                Visibility="Collapsed"
-                Click="CancelRipButton_Click" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <controls:RiplockStatusBadge x:Name="RiplockBadge" />
+                <Button
+                    x:Name="CancelRipButton"
+                    Content="Cancel Rip"
+                    Visibility="Collapsed"
+                    Click="CancelRipButton_Click" />
+            </StackPanel>
         </Grid>
     </StackPanel>
 </ContentDialog>

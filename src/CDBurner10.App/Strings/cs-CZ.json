@@ -1485,5 +1485,7 @@
   "Selected DVD subtitle stream does not expose a DVD subpicture StreamId.": "Vybraná stopa DVD titulků neposkytuje identifikátor subpicture StreamId.",
   "DVD subtitle OCR is not supported for raw unfinalized DVD sector streams.": "OCR DVD titulků není podporováno pro nezpracované sektorové proudy neuzavřených DVD.",
   "MPEG stream for subtitle OCR was not found.": "Proud MPEG pro OCR titulků nebyl nalezen.",
-  "Unlock HL-DT-ST / LG DVD-Video Riplock speed limit on startup and disc read": "Odemknout omezení rychlosti Riplock u DVD-Video na mechanikách HL-DT-ST / LG při spuštění a čtení disku"
+  "Unlock HL-DT-ST / LG DVD-Video Riplock speed limit on startup and disc read": "Odemknout omezení rychlosti Riplock u DVD-Video na mechanikách HL-DT-ST / LG při spuštění a čtení disku",
+  "Riplock: On": "Riplock: Zapnuto",
+  "Riplock: Off": "Riplock: Vypnuto"
 }

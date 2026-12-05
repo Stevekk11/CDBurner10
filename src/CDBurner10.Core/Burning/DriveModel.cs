@@ -245,6 +245,23 @@ public sealed class DriveModel
         return ok;
     }
 
+    public RiplockState QueryRiplockState() =>
+        ScsiOpticalDevice.QueryRiplockState(Letter);
+
+    public static RiplockState QueryRiplockState(string? driveLetter) =>
+        ScsiOpticalDevice.QueryRiplockState(driveLetter);
+
+    public static RiplockState RefreshRiplockStateForRead(string? driveLetter)
+    {
+        if (string.IsNullOrWhiteSpace(driveLetter))
+            return RiplockState.Unknown;
+
+        if (CDBurner10.Core.Settings.SettingsService.Default.Current.UnlockDvdRiplock)
+            ScsiOpticalDevice.TrySetRiplockUnlock(driveLetter, unlock: true);
+
+        return ScsiOpticalDevice.QueryRiplockState(driveLetter);
+    }
+
     public static double GetBase1xSpeedKBps(OpticalDiscType mediaType = OpticalDiscType.None, int speedKBpsHint = 0)
     {
         bool isCd = BurningEngine.IsCdDisc(mediaType) ||

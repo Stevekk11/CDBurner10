@@ -1,7 +1,8 @@
 <Page
     x:Class="CDBurner10.App.Views.CopyDiscPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CDBurner10.App.Controls">
     <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
         <Grid Padding="28,20">
             <StackPanel MaxWidth="980" HorizontalAlignment="Stretch" Spacing="18">
@@ -259,11 +260,14 @@
                 <StackPanel Spacing="12">
                     <Grid>
                         <TextBlock x:Name="ProgressPhaseText" Text="Ready" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                        <TextBlock
-                            x:Name="ProgressTimeText"
-                            HorizontalAlignment="Right"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                            <controls:RiplockStatusBadge x:Name="RiplockBadge" />
+                            <TextBlock
+                                x:Name="ProgressTimeText"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
                     </Grid>
                     <ProgressBar x:Name="CopyProgressBar" Minimum="0" Maximum="100" Value="0" />
                     <TextBox

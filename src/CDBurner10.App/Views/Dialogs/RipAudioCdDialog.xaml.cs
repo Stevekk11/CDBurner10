@@ -198,6 +198,7 @@ public sealed partial class RipAudioCdDialog : ContentDialog
         StatusInfoBar.IsOpen = false;
         SetRipBusyUi(true);
         RipProgressBar.Value = 0;
+        _ = RiplockBadge.RefreshForReadAsync(drive.Letter);
 
         var grabber = new DiscGrabber();
         _activeGrabber = grabber;
@@ -315,6 +316,7 @@ public sealed partial class RipAudioCdDialog : ContentDialog
         }
         finally
         {
+            RiplockBadge.Reset();
             _activeGrabber = null;
             _ripCts?.Dispose();
             _ripCts = null;
