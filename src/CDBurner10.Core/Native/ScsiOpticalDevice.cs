@@ -811,11 +811,9 @@ internal static class ScsiOpticalDevice
             if (!TryReadHlDtStModePage30(handle, out byte[] curBuf, out byte[] maskBuf))
                 return false;
 
-            byte[]? selectBuf = BuildRiplockModeSelectBuffer(curBuf, maskBuf, unlock, out bool alreadySet);
+            byte[]? selectBuf = BuildRiplockModeSelectBuffer(curBuf, maskBuf, unlock, out _);
             if (selectBuf is null)
                 return false;
-            if (alreadySet)
-                return true;
 
             int totalLen = selectBuf.Length;
             byte[] selectCdb = [0x55, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)(totalLen >> 8), (byte)(totalLen & 0xFF), 0x00];
