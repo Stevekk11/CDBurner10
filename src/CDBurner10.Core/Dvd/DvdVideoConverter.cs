@@ -72,6 +72,9 @@ public sealed record DvdVideoInfo(
     /// <summary>True when the source is already a standalone MPEG-2 Program Stream (.mpg / .mpeg) file.</summary>
     public bool IsPreWalkedStream { get; init; }
 
+    /// <summary>MPEG-2 PS stream ID of the primary video track (e.g. 0x1E0) when reported by ffprobe.</summary>
+    public int? VideoStreamId { get; init; }
+
     /// <summary>Scan metadata for unfinalized DVD raw sector recovery.</summary>
     public UnfinalizedDvdScanResult? UnfinalizedScan { get; init; }
 }
@@ -864,6 +867,7 @@ public static class DvdVideoConverter
         }
 
         int width = 0, height = 0;
+        int? videoStreamId = null;
         double fallbackStreamDuration = 0;
         var audio = new List<DvdAudioTrack>();
         var subtitles = new List<DvdSubtitleTrack>();
@@ -900,6 +904,8 @@ public static class DvdVideoConverter
                 {
                     if (stream.TryGetProperty("width", out var w) && w.TryGetInt32(out var ww)) width = ww;
                     if (stream.TryGetProperty("height", out var h) && h.TryGetInt32(out var hh)) height = hh;
+                    if (videoStreamId is null && stream.TryGetProperty("id", out var vidIdProp))
+                        videoStreamId = DvdSubtitleOcr.ParseFfprobeStreamId(vidIdProp.GetString());
                 }
                 else if (type == "audio")
                 {
@@ -945,7 +951,8 @@ public static class DvdVideoConverter
             audio,
             subtitles)
         {
-            Chapters = chapters
+            Chapters = chapters,
+            VideoStreamId = videoStreamId
         };
     }
 
@@ -1033,7 +1040,7 @@ public static class DvdVideoConverter
             {
                 "-fflags", "+genpts+igndts",
                 "-err_detect", "ignore_err",
-                "-analyzeduration", "10000000",
+                "-analyzeduration", "30000000",
                 "-probesize", "32000000",
                 "-f", "mpeg",
                 "-i", "pipe:0"
@@ -1071,6 +1078,14 @@ public static class DvdVideoConverter
                     args.Add(Math.Clamp(options.AngleNumber, 1, 9).ToString(CultureInfo.InvariantCulture));
                 }
             }
+            else
+            {
+                args.AddRange(new[]
+                {
+                    "-analyzeduration", "30000000",
+                    "-probesize", "32000000"
+                });
+            }
 
             args.AddRange(new[] { "-i", normalizedSource });
         }
@@ -1103,13 +1118,20 @@ public static class DvdVideoConverter
             _ => null
         };
 
+        // MPEG-PS demuxer (piped or pre-walked VOB) assigns 0:a:N by packet arrival order,
+        // which frequently differs from IFO track order reported by ffprobe -f dvdvideo.
+        // Map by MPEG stream/substream ID whenever available so language selection is exact.
+        bool useMpegStreamIdMapping = isPipedMpegStream || isPreWalkedMpegStream;
+
         if (burnBitmapSubtitle)
         {
-            int subtitleOrdinal = selectedSubtitle!.Ordinal;
+            string subSpec = useMpegStreamIdMapping && selectedSubtitle!.StreamId is int subId and > 0
+                ? $"0:i:0x{subId:X}"
+                : $"0:s:{selectedSubtitle!.Ordinal}";
             string postOverlay = darFilter is not null ? $",{darFilter}[v]" : "[v]";
             string filter = options.Deinterlace
-                ? $"[0:v]bwdif=0:-1:1[v0];[v0][0:s:{subtitleOrdinal}]overlay=eof_action=pass{postOverlay}"
-                : $"[0:v][0:s:{subtitleOrdinal}]overlay=eof_action=pass{postOverlay}";
+                ? $"[0:v]bwdif=0:-1:1[v0];[v0][{subSpec}]overlay=eof_action=pass{postOverlay}"
+                : $"[0:v][{subSpec}]overlay=eof_action=pass{postOverlay}";
             args.AddRange(new[]
             {
                 "-filter_complex", filter,
@@ -1143,7 +1165,7 @@ public static class DvdVideoConverter
         {
             int audioOrdinal = Math.Clamp(options.AudioOrdinal, 0, info.AudioTracks.Count - 1);
             selectedAudio = info.AudioTracks[audioOrdinal];
-            args.AddRange(new[] { "-map", $"0:a:{audioOrdinal}" });
+            args.AddRange(new[] { "-map", ResolveAudioMapSpecifier(selectedAudio, audioOrdinal, useMpegStreamIdMapping) });
         }
         else
         {
@@ -1172,6 +1194,8 @@ public static class DvdVideoConverter
             });
             if (options.StereoDownmix)
                 args.AddRange(new[] { "-ac", "2" });
+            if (!string.IsNullOrWhiteSpace(selectedAudio.Language))
+                args.AddRange(new[] { "-metadata:s:a:0", $"language={selectedAudio.Language.Trim()}" });
         }
 
         if (selectableOcrSubtitle)
@@ -1190,6 +1214,39 @@ public static class DvdVideoConverter
 
         args.Add(destination);
         return args;
+    }
+
+    internal static string ResolveAudioMapSpecifier(
+        DvdAudioTrack selectedAudio,
+        int audioOrdinal,
+        bool useMpegStreamIdMapping) =>
+        useMpegStreamIdMapping && selectedAudio.StreamId is int streamId and > 0
+            ? $"0:i:0x{streamId:X}"
+            : $"0:a:{audioOrdinal}";
+
+    internal static IReadOnlyList<string> BuildConcatManifestLines(
+        IReadOnlyList<string> chapterPaths,
+        int? videoStreamId,
+        int? audioStreamId)
+    {
+        var lines = new List<string>(chapterPaths.Count + 5);
+        if (audioStreamId is int audId and > 0)
+        {
+            int vidId = videoStreamId is > 0 ? videoStreamId.Value : 0x1E0;
+            lines.Add("ffconcat version 1.0");
+            lines.Add("stream");
+            lines.Add($"exact_stream_id 0x{vidId:X}");
+            lines.Add("stream");
+            lines.Add($"exact_stream_id 0x{audId:X}");
+        }
+
+        foreach (string chapterPath in chapterPaths)
+        {
+            string escaped = chapterPath.Replace("'", "'\\''");
+            lines.Add($"file '{escaped}'");
+        }
+
+        return lines;
     }
 
     private static void AppendVideoEncoderArgs(List<string> args, string encoder, DvdMp4Options options)
@@ -1384,12 +1441,14 @@ public static class DvdVideoConverter
                 multiPgcChapterMpgs = new List<string>(multiPgcPlayableChapters.Count);
                 multiPgcChapterDurations = new List<TimeSpan>(multiPgcPlayableChapters.Count);
 
-                int walkTitle = options.TitleNumber > 0 ? options.TitleNumber : info.TitleNumber;
-                string? selectedAudioLang = options.AudioOrdinal >= 0 && options.AudioOrdinal < info.AudioTracks.Count
-                    ? info.AudioTracks[options.AudioOrdinal].Language
+                DvdAudioTrack? concatSelectedAudio = info.AudioTracks.Count > 0
+                    ? info.AudioTracks[Math.Clamp(options.AudioOrdinal, 0, info.AudioTracks.Count - 1)]
                     : null;
+                int? concatAudioStreamId = concatSelectedAudio?.StreamId is int sid and > 0 ? sid : null;
 
-                var concatLines = new List<string>(multiPgcPlayableChapters.Count);
+                int walkTitle = options.TitleNumber > 0 ? options.TitleNumber : info.TitleNumber;
+                string? selectedAudioLang = concatSelectedAudio?.Language;
+
                 var walkWatch = Stopwatch.StartNew();
 
                 for (int cIdx = 0; cIdx < multiPgcPlayableChapters.Count; cIdx++)
@@ -1432,14 +1491,16 @@ public static class DvdVideoConverter
                     {
                         multiPgcChapterMpgs.Add(chMpgPath);
                         multiPgcChapterDurations.Add(ch.Duration);
-                        string escaped = chMpgPath.Replace("'", "'\\''");
-                        concatLines.Add($"file '{escaped}'");
                     }
                 }
 
-                if (concatLines.Count == 0)
+                if (multiPgcChapterMpgs.Count == 0)
                     throw new InvalidOperationException("No readable chapters were extracted from this multi-PGC DVD title.");
 
+                var concatLines = BuildConcatManifestLines(
+                    multiPgcChapterMpgs,
+                    info.VideoStreamId,
+                    concatAudioStreamId);
                 string concatPath = Path.Combine(tempMultiPgcDir, "concat.txt");
                 await File.WriteAllLinesAsync(concatPath, concatLines, System.Text.Encoding.ASCII, ct);
 
@@ -1590,11 +1651,25 @@ public static class DvdVideoConverter
                 }
             }
 
+            DvdVideoInfo infoForArgs = info;
+            DvdMp4Options optionsForArgs = options;
+            if (isConcatDemuxer && info.AudioTracks.Count > 0)
+            {
+                DvdAudioTrack concatAudio = info.AudioTracks[Math.Clamp(options.AudioOrdinal, 0, info.AudioTracks.Count - 1)];
+                if (concatAudio.StreamId is > 0)
+                {
+                    // BuildConcatManifestLines pins exactly one video and one audio stream via exact_stream_id,
+                    // so ffmpeg sees the selected track at concat ordinal 0:a:0.
+                    infoForArgs = info with { AudioTracks = [concatAudio] };
+                    optionsForArgs = options with { AudioOrdinal = 0 };
+                }
+            }
+
             var args = BuildFfmpegArguments(
                 inputForFfmpeg,
                 destination,
-                info,
-                options,
+                infoForArgs,
+                optionsForArgs,
                 isPreWalkedMpegStream: isPreWalked,
                 isPipedMpegStream: isPipedToFfmpeg,
                 ocrSrtPath: ocrSrtPath,

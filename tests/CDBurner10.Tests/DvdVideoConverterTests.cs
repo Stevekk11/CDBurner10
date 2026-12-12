@@ -349,7 +349,178 @@ public sealed class DvdVideoConverterTests
         Assert.Contains("pipe:0", args);
         Assert.Contains("-probesize", args);
         Assert.Equal("32000000", args[args.IndexOf("-probesize") + 1]);
+        Assert.Equal("30000000", args[args.IndexOf("-analyzeduration") + 1]);
         Assert.Equal("mpeg", args[args.IndexOf("-f") + 1]);
         Assert.DoesNotContain("dvdvideo", args);
+        Assert.Equal("0:i:0x80", args[args.IndexOf("-map") + 1] == "0:v:0"
+            ? args[args.LastIndexOf("-map") + 1]
+            : "");
+        Assert.Contains("language=ces", args);
+    }
+
+    [Fact]
+    public void BuildFfmpegArguments_MapsAudioByStreamIdForMpegStreamsAndByOrdinalForDvdVideo()
+    {
+        var info = new DvdVideoInfo(
+            TimeSpan.FromMinutes(90),
+            720,
+            576,
+            [
+                new DvdAudioTrack(1, 0, "ac3", 6, "eng", null, 0x80),
+                new DvdAudioTrack(2, 1, "ac3", 6, "ces", null, 0x82)
+            ],
+            []);
+
+        var engOpts = new DvdMp4Options { AudioOrdinal = 0 };
+        var cesOpts = new DvdMp4Options { AudioOrdinal = 1 };
+
+        // Direct dvdvideo demuxer uses IFO track ordinals.
+        var dvdArgs = DvdVideoConverter.BuildFfmpegArguments(@"E:\", @"C:\out.mp4", info, cesOpts, "libx264");
+        Assert.Contains("0:a:1", dvdArgs);
+        Assert.DoesNotContain("0:i:0x82", dvdArgs);
+        Assert.Equal("language=ces", dvdArgs[dvdArgs.IndexOf("-metadata:s:a:0") + 1]);
+
+        // Piped MPEG-PS (Drive Read Buffer pipe) maps by physical substream ID so VOB packet order cannot swap languages.
+        var pipedEngArgs = DvdVideoConverter.BuildFfmpegArguments(
+            @"E:\", @"C:\out.mp4", info, engOpts, "libx264", isPipedMpegStream: true);
+        Assert.Contains("0:i:0x80", pipedEngArgs);
+        Assert.DoesNotContain("0:a:0", pipedEngArgs);
+        Assert.Equal("language=eng", pipedEngArgs[pipedEngArgs.IndexOf("-metadata:s:a:0") + 1]);
+
+        // Pre-walked .mpg (e.g. after subtitle OCR) also maps by StreamId and emits probe flags.
+        var walkedCesArgs = DvdVideoConverter.BuildFfmpegArguments(
+            @"C:\tmp\title.mpg", @"C:\out.mp4", info, cesOpts, "libx264", isPreWalkedMpegStream: true);
+        Assert.Contains("0:i:0x82", walkedCesArgs);
+        Assert.DoesNotContain("0:a:1", walkedCesArgs);
+        Assert.Equal("30000000", walkedCesArgs[walkedCesArgs.IndexOf("-analyzeduration") + 1]);
+        Assert.Equal("32000000", walkedCesArgs[walkedCesArgs.IndexOf("-probesize") + 1]);
+
+        // Fallback when StreamId is unavailable.
+        var fallbackInfo = info with
+        {
+            AudioTracks = [new DvdAudioTrack(0, 0, "ac3", 2, null, "Default audio", null)]
+        };
+        var fallbackArgs = DvdVideoConverter.BuildFfmpegArguments(
+            @"E:\", @"C:\out.mp4", fallbackInfo, engOpts, "libx264", isPipedMpegStream: true);
+        Assert.Contains("0:a:0", fallbackArgs);
+    }
+
+    [Fact]
+    public void ParseProbeJson_AndBuildConcatManifestLines_PreserveVideoAndAudioStreamIds()
+    {
+        const string json = """
+        {
+          "format": { "duration": "120.0" },
+          "streams": [
+            { "index": 0, "id": "0x1e0", "codec_type": "video", "codec_name": "mpeg2video", "width": 720, "height": 576 },
+            { "index": 1, "id": "0x80", "codec_type": "audio", "codec_name": "ac3", "channels": 6, "tags": { "language": "eng" } },
+            { "index": 2, "id": "0x82", "codec_type": "audio", "codec_name": "ac3", "channels": 6, "tags": { "language": "ces" } }
+          ]
+        }
+        """;
+
+        var info = DvdVideoConverter.ParseProbeJson(json);
+        Assert.Equal(0x1E0, info.VideoStreamId);
+        Assert.Equal(0x80, info.AudioTracks[0].StreamId);
+        Assert.Equal(0x82, info.AudioTracks[1].StreamId);
+
+        var filtered = DvdVideoConverter.BuildConcatManifestLines(
+            [@"C:\tmp\ch_001.mpg", @"C:\tmp\ch_002.mpg"],
+            info.VideoStreamId,
+            info.AudioTracks[1].StreamId);
+        Assert.Equal(
+            [
+                "ffconcat version 1.0",
+                "stream",
+                "exact_stream_id 0x1E0",
+                "stream",
+                "exact_stream_id 0x82",
+                "file 'C:\\tmp\\ch_001.mpg'",
+                "file 'C:\\tmp\\ch_002.mpg'"
+            ],
+            filtered);
+
+        var plain = DvdVideoConverter.BuildConcatManifestLines([@"C:\tmp\ch_001.mpg"], null, null);
+        Assert.Equal(["file 'C:\\tmp\\ch_001.mpg'"], plain);
+    }
+
+    [Fact]
+    public void BuildFfmpegArguments_RealFfmpeg_SelectsExactAudioStreamIdEvenWhenPacketOrderIsReversed()
+    {
+        if (!DvdVideoConverter.IsAvailable)
+            return;
+
+        string ffmpeg = DvdVideoConverter.FfmpegPath!;
+        string ffprobe = DvdVideoConverter.FfprobePath!;
+        using var tmp = new TempDirectory();
+        string outMp4 = Path.Combine(tmp.Path, "selected.mp4");
+        string partBoth = Path.Combine(tmp.Path, "both.mpg");
+
+        static void RunTool(string exe, string[] toolArgs)
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = exe,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true
+            };
+            foreach (string a in toolArgs) psi.ArgumentList.Add(a);
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            string err = p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            Assert.True(p.ExitCode == 0, $"{Path.GetFileName(exe)} failed: {err}");
+        }
+
+        // Mux 0x80 (mono) then 0x81 (stereo) into an MPEG-PS file so packet order is [0x80, 0x81].
+        RunTool(ffmpeg, [
+            "-y", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=black:s=320x240:r=25:d=0.4",
+            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=0.4",
+            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=0.4",
+            "-map", "0:v", "-map", "1:a", "-map", "2:a",
+            "-c:v", "mpeg2video", "-c:a", "ac3",
+            "-f", "dvd", partBoth
+        ]);
+
+        // Flip metadata in DvdVideoInfo as if IFO listed 0x81 (ces, stereo) at AudioOrdinal=0 while MPEG-PS packet order put 0x80 (eng, mono) first.
+        var info = new DvdVideoInfo(
+            TimeSpan.FromSeconds(1),
+            720,
+            576,
+            [
+                new DvdAudioTrack(1, 0, "ac3", 2, "ces", null, 0x81),
+                new DvdAudioTrack(2, 1, "ac3", 1, "eng", null, 0x80)
+            ],
+            []);
+        var options = new DvdMp4Options
+        {
+            AudioOrdinal = 0, // User picks track 0 ("ces", 0x81, stereo)
+            Deinterlace = false,
+            StereoDownmix = false
+        };
+
+        var buildArgs = DvdVideoConverter.BuildFfmpegArguments(
+            partBoth, outMp4, info, options, "libx264", isPreWalkedMpegStream: true);
+        buildArgs.Remove("-progress");
+        buildArgs.Remove("pipe:1");
+        buildArgs.Remove("-nostats");
+        RunTool(ffmpeg, [.. buildArgs]);
+
+        var probePsi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = ffprobe,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true
+        };
+        foreach (string a in new[] { "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels:stream_tags=language", "-of", "json", outMp4 })
+            probePsi.ArgumentList.Add(a);
+        using var probe = System.Diagnostics.Process.Start(probePsi)!;
+        string json = probe.StandardOutput.ReadToEnd();
+        probe.WaitForExit();
+        Assert.Equal(0, probe.ExitCode);
+        Assert.Contains("\"channels\": 2", json); // Proves 0x81 (stereo) was selected over 0x80 (mono) despite AudioOrdinal=0!
+        Assert.Contains("\"language\": \"ces\"", json);
     }
 }
