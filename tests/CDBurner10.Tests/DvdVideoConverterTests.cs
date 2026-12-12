@@ -213,6 +213,33 @@ public sealed class DvdVideoConverterTests
         var fallbackDvd = CDBurner10.Core.Burning.DriveModel.BuildReadSpeedPresets(0, CDBurner10.Core.Burning.OpticalDiscType.DvdRom);
         Assert.True(fallbackDvd.Count > 1);
         Assert.Equal(0, new DvdMp4Options().ReadSpeedKBps);
+
+        var cappedSingleLayerDvd = CDBurner10.Core.Burning.DriveModel.BuildReadSpeedPresets(
+            22160,
+            CDBurner10.Core.Burning.OpticalDiscType.DvdRom,
+            capSingleLayerDvdAt12x: true);
+        Assert.Equal(0, cappedSingleLayerDvd[0].SpeedKBps);
+        Assert.Equal(CDBurner10.Core.Burning.DriveModel.SingleLayerDvdMaximumReadSpeedKBps, cappedSingleLayerDvd[1].SpeedKBps);
+        Assert.DoesNotContain(cappedSingleLayerDvd, s => s.SpeedKBps > 16620);
+
+        var cappedFallbackDvd = CDBurner10.Core.Burning.DriveModel.BuildReadSpeedPresets(
+            0,
+            CDBurner10.Core.Burning.OpticalDiscType.DvdRom,
+            capSingleLayerDvdAt12x: true);
+        Assert.Equal(16620, cappedFallbackDvd[1].SpeedKBps);
+
+        var capped8xDriveDvd = CDBurner10.Core.Burning.DriveModel.BuildReadSpeedPresets(
+            11080,
+            CDBurner10.Core.Burning.OpticalDiscType.DvdRom,
+            capSingleLayerDvdAt12x: true);
+        Assert.Equal(11080, capped8xDriveDvd[1].SpeedKBps);
+
+        var dualLayerDvd = CDBurner10.Core.Burning.DriveModel.BuildReadSpeedPresets(
+            16620,
+            CDBurner10.Core.Burning.OpticalDiscType.DvdRom,
+            capSingleLayerDvdAt12x: false);
+        Assert.Equal(16620, dualLayerDvd[1].SpeedKBps);
+        Assert.DoesNotContain(dualLayerDvd, s => s.SpeedKBps > 16620);
     }
 
     [Fact]

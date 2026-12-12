@@ -37,6 +37,7 @@ public sealed partial class DvdToMp4Page : Page
     private string _lastOutput = string.Empty;
     private string? _autoDestination;
     private bool _sourceCssProtected;
+    private bool _sourceIsFinalizedSingleLayerDvd;
 
     public DvdToMp4Page()
     {
@@ -204,8 +205,9 @@ public sealed partial class DvdToMp4Page : Page
     {
         int version = ++_driveUpdateVersion;
         var drive = SourceDriveComboBox.SelectedItem as DriveModel;
-        PopulateReadSpeeds(drive, OpticalDiscType.DvdRom);
         _sourceCssProtected = false;
+        _sourceIsFinalizedSingleLayerDvd = drive?.IsFinalizedSingleLayerDvd ?? false;
+        PopulateReadSpeeds(drive, OpticalDiscType.DvdRom, _sourceIsFinalizedSingleLayerDvd);
         if (drive is null)
         {
             DriveStatusText.Text = Loc.T("No optical drive detected. Switch to ISO / VIDEO_TS Folder mode to convert local files.");
@@ -222,7 +224,8 @@ public sealed partial class DvdToMp4Page : Page
                 TitleProbeProgressBar.Visibility = Visibility.Collapsed;
             return;
         }
-        PopulateReadSpeeds(drive, info.HasDisc ? info.DiscType : OpticalDiscType.DvdRom);
+        _sourceIsFinalizedSingleLayerDvd = info.HasDisc && info.IsFinalizedSingleLayerDvd;
+        PopulateReadSpeeds(drive, info.HasDisc ? info.DiscType : OpticalDiscType.DvdRom, _sourceIsFinalizedSingleLayerDvd);
 
         if (!info.HasDisc)
         {
@@ -253,6 +256,8 @@ public sealed partial class DvdToMp4Page : Page
             }
             if (probed is { IsUnfinalizedRaw: true } && IsOpticalMode)
             {
+                _sourceIsFinalizedSingleLayerDvd = false;
+                PopulateReadSpeeds(drive, info.DiscType, capSingleLayerDvdAt12x: false);
                 long firstSec = probed.UnfinalizedScan?.FirstMpegSector ?? 0;
                 DriveStatusText.Text = $"{baseDriveStatus} • {Loc.F("Unfinalized DVD (raw MPEG-2 recovery from sector {0:N0})", firstSec)}";
                 ShowStatus(
@@ -271,10 +276,13 @@ public sealed partial class DvdToMp4Page : Page
         }
     }
 
-    private void PopulateReadSpeeds(DriveModel? drive, OpticalDiscType mediaType)
+    private void PopulateReadSpeeds(DriveModel? drive, OpticalDiscType mediaType, bool capSingleLayerDvdAt12x = false)
     {
         int prevSpeed = (ReadSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
-        var speeds = Loc.LocalizeSpeeds(DriveModel.BuildReadSpeedPresets(drive?.MaxReadSpeed ?? 0, mediaType));
+        var speeds = Loc.LocalizeSpeeds(DriveModel.BuildReadSpeedPresets(
+            drive?.MaxReadSpeed ?? 0,
+            mediaType,
+            capSingleLayerDvdAt12x));
         ReadSpeedComboBox.ItemsSource = speeds;
         ReadSpeedComboBox.DisplayMemberPath = nameof(DriveSpeedModel.DisplayText);
         ReadSpeedComboBox.SelectedItem = speeds.FirstOrDefault(s => s.SpeedKBps == prevSpeed) ?? speeds[0];
@@ -862,7 +870,9 @@ public sealed partial class DvdToMp4Page : Page
         {
             string readSpeedText = readSpeed > 0
                 ? DriveModel.FormatReadSpeed(readSpeed, OpticalDiscType.DvdRom)
-                : "Maximum";
+                : _sourceIsFinalizedSingleLayerDvd && !info.IsUnfinalizedRaw
+                    ? $"Maximum ({DriveModel.FormatReadSpeed(DriveModel.SingleLayerDvdMaximumReadSpeedKBps, OpticalDiscType.DvdRom)})"
+                    : "Maximum";
             AppendLog($"Read speed: {readSpeedText} • 32 MB Drive Read Buffer pipe: {(options.UseReadBufferPipe ? "On" : "Off")}");
         }
         if (IsOpticalMode && _sourceCssProtected)

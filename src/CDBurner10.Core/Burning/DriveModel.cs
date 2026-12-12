@@ -45,6 +45,8 @@ public sealed record DiscInfoModel(
 {
     public DiscProtectionSystem ProtectionSystem { get; init; }
 
+    public bool IsFinalizedSingleLayerDvd { get; init; }
+
     public bool IsCssProtected => ProtectionSystem == DiscProtectionSystem.Css;
 
     public IReadOnlyDictionary<string, bool> RegionInfo => BurningEngine.GetRegionInfo(DvdRegionMask);
@@ -64,6 +66,8 @@ public sealed record DiscInfoModel(
 
 public sealed class DriveModel
 {
+    public const int SingleLayerDvdMaximumReadSpeedKBps = ScsiOpticalDevice.SingleLayerDvdMaximumReadSpeedKBps;
+
     public string UniqueId { get; }
     public int Index { get; }
     public string Letter { get; }
@@ -77,6 +81,7 @@ public sealed class DriveModel
     public bool SupportTestWrite { get; }
     public bool SupportBufferUnderrunProtection { get; }
     public bool IsWriter => SupportedMediaWrite != OpticalDiscType.None;
+    public bool IsFinalizedSingleLayerDvd { get; private set; }
     public int State => (!string.IsNullOrWhiteSpace(Letter) && ScsiOpticalDevice.IsUnitReady(Letter)) ? 0 : 1;
     public string DisplayName => $"{Letter}: {Vendor} {Product}".Trim();
 
@@ -228,10 +233,15 @@ public sealed class DriveModel
                 ScsiOpticalDevice.TrySetRiplockUnlock(Letter, unlock: true);
             int liveRead = ScsiOpticalDevice.QueryMaxReadSpeedKBps(Letter);
             if (liveRead > 0) MaxReadSpeed = liveRead;
+            IsFinalizedSingleLayerDvd = ScsiOpticalDevice.IsFinalizedSingleLayerDvd(Letter);
+        }
+        else
+        {
+            IsFinalizedSingleLayerDvd = false;
         }
 
         SupportedWriteSpeeds = writeSpeeds;
-        SupportedReadSpeeds = BuildReadSpeedPresets(MaxReadSpeed, detectedMedia);
+        SupportedReadSpeeds = BuildReadSpeedPresets(MaxReadSpeed, detectedMedia, IsFinalizedSingleLayerDvd);
     }
 
     public bool TrySetRiplockUnlock(bool unlock)
@@ -290,7 +300,10 @@ public sealed class DriveModel
         return $"{mult:0.#}x ({speedKBps:N0} KB/s)";
     }
 
-    public static IReadOnlyList<DriveSpeedModel> BuildReadSpeedPresets(int maxReadKBps, OpticalDiscType mediaType = OpticalDiscType.None)
+    public static IReadOnlyList<DriveSpeedModel> BuildReadSpeedPresets(
+        int maxReadKBps,
+        OpticalDiscType mediaType = OpticalDiscType.None,
+        bool capSingleLayerDvdAt12x = false)
     {
         var list = new List<DriveSpeedModel> { new(0, 0) };
 
@@ -304,8 +317,16 @@ public sealed class DriveModel
                 : [24, 20, 16, 12, 8, 6, 4, 2, 1];
 
         int maxRealisticKBps = (int)Math.Round(multipliers[0] * base1xKBps);
-        int minFloorKBps = (int)Math.Round((isCd ? 48 : isBd ? 12 : 16) * base1xKBps);
-        int capKBps = Math.Min(Math.Max(maxReadKBps, minFloorKBps), maxRealisticKBps);
+        int fallbackFloorKBps = (int)Math.Round((isCd ? 48 : isBd ? 12 : 16) * base1xKBps);
+        int effectiveMaxReadKBps = maxReadKBps > 0 ? maxReadKBps : fallbackFloorKBps;
+        if (capSingleLayerDvdAt12x && !isCd && !isBd)
+        {
+            effectiveMaxReadKBps = Math.Min(
+                effectiveMaxReadKBps,
+                ScsiOpticalDevice.SingleLayerDvdMaximumReadSpeedKBps);
+        }
+
+        int capKBps = Math.Min(effectiveMaxReadKBps, maxRealisticKBps);
 
         foreach (int mult in multipliers)
         {
@@ -316,10 +337,11 @@ public sealed class DriveModel
         }
 
         // If the drive reports a specific non-standard ceiling (e.g. 10x Silent Play), include it sorted
-        if (maxReadKBps > 0 && maxReadKBps <= maxRealisticKBps &&
-            !list.Any(s => s.SpeedKBps > 0 && Math.Abs(s.SpeedKBps - maxReadKBps) < base1xKBps * 0.4))
+        if ((maxReadKBps > 0 || (capSingleLayerDvdAt12x && !isCd && !isBd)) &&
+            effectiveMaxReadKBps <= maxRealisticKBps &&
+            !list.Any(s => s.SpeedKBps > 0 && Math.Abs(s.SpeedKBps - effectiveMaxReadKBps) < base1xKBps * 0.4))
         {
-            list.Add(new DriveSpeedModel(maxReadKBps, Math.Round(maxReadKBps / base1xKBps, 1)));
+            list.Add(new DriveSpeedModel(effectiveMaxReadKBps, Math.Round(effectiveMaxReadKBps / base1xKBps, 1)));
         }
 
         return [list[0], .. list.Skip(1).OrderByDescending(s => s.SpeedKBps)];
@@ -507,7 +529,10 @@ public sealed class DriveModel
 
         bool isErasable = layout.IsErasable || BurningEngine.IsDiscErasable(discType);
         bool nextSessionAllowed = !isFinalized;
-        SupportedReadSpeeds = BuildReadSpeedPresets(MaxReadSpeed, discType);
+        bool isFinalizedSlDvd = isFinalized && !isBlank && !BurningEngine.IsCdDisc(discType) &&
+                                ScsiOpticalDevice.IsFinalizedSingleLayerDvd(Letter);
+        IsFinalizedSingleLayerDvd = isFinalizedSlDvd;
+        SupportedReadSpeeds = BuildReadSpeedPresets(MaxReadSpeed, discType, isFinalizedSlDvd);
 
         return new DiscInfoModel(
             discType,
@@ -524,7 +549,8 @@ public sealed class DriveModel
             regionMask,
             sessions)
         {
-            ProtectionSystem = protection
+            ProtectionSystem = protection,
+            IsFinalizedSingleLayerDvd = isFinalizedSlDvd
         };
     }
 

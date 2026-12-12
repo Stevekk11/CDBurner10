@@ -1271,8 +1271,10 @@ public static class DvdVideoConverter
         string normalizedSource = NormalizeSource(source);
         if (TryExtractDriveLetter(normalizedSource, out char sourceDriveLetter))
         {
-            CDBurner10.Core.Native.ScsiOpticalDevice.TrySetReadSpeed(sourceDriveLetter.ToString(),
-                options.ReadSpeedKBps);
+            CDBurner10.Core.Native.ScsiOpticalDevice.TrySetReadSpeed(
+                sourceDriveLetter.ToString(),
+                options.ReadSpeedKBps,
+                excludeSingleLayerDvdCap: info.IsUnfinalizedRaw);
         }
 
         if (string.Equals(

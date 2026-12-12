@@ -215,6 +215,7 @@ public sealed partial class CopyDiscPage : Page
 
         if (_sourceIsUnfinalizedDvd)
         {
+            PopulateReadSpeeds(drive, excludeSingleLayerDvdCap: true);
             ShowStatus(
                 InfoBarSeverity.Informational,
                 "Unfinalized DVD Detected",
@@ -370,10 +371,18 @@ public sealed partial class CopyDiscPage : Page
         WriteSpeedComboBox.SelectedIndex = 0;
     }
 
-    private void PopulateReadSpeeds(DriveModel? drive)
+    private void PopulateReadSpeeds(DriveModel? drive, bool excludeSingleLayerDvdCap = false)
     {
         int prevSpeed = (ReadSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
-        var speeds = Loc.LocalizeSpeeds(drive?.SupportedReadSpeeds is { Count: > 0 } ? drive.SupportedReadSpeeds : [new DriveSpeedModel(0, 0)]);
+        IReadOnlyList<DriveSpeedModel> rawSpeeds = excludeSingleLayerDvdCap && drive is not null
+            ? DriveModel.BuildReadSpeedPresets(
+                drive.MaxReadSpeed,
+                _sourceDiscInfo.HasDisc ? _sourceDiscInfo.DiscType : OpticalDiscType.DvdRom,
+                capSingleLayerDvdAt12x: false)
+            : drive?.SupportedReadSpeeds is { Count: > 0 }
+                ? drive.SupportedReadSpeeds
+                : [new DriveSpeedModel(0, 0)];
+        var speeds = Loc.LocalizeSpeeds(rawSpeeds);
         ReadSpeedComboBox.ItemsSource = speeds;
         ReadSpeedComboBox.DisplayMemberPath = nameof(DriveSpeedModel.DisplayText);
         ReadSpeedComboBox.SelectedItem = speeds.FirstOrDefault(s => s.SpeedKBps == prevSpeed) ?? speeds[0];
@@ -602,7 +611,12 @@ public sealed partial class CopyDiscPage : Page
             AppendLog(toHardDisc
                 ? $"Target: file '{targetPath}'"
                 : $"Target: {targetDrive!.DisplayName}");
-            AppendLog($"Options: read speed {(readSpeed > 0 ? readSpeed + " KB/s" : "max")}, ignore bad blocks: {s.CopyIgnoreUnreadableData}, disable hardware EC: {s.CopyDisableHardwareEC}, read retries: {s.CopyReadRetries}");
+            string readSpeedDesc = readSpeed > 0
+                ? $"{readSpeed} KB/s"
+                : _sourceDiscInfo?.IsFinalizedSingleLayerDvd == true && !_sourceIsUnfinalizedDvd
+                    ? $"max ({DriveModel.FormatReadSpeed(DriveModel.SingleLayerDvdMaximumReadSpeedKBps, OpticalDiscType.DvdRom)})"
+                    : "max";
+            AppendLog($"Options: read speed {readSpeedDesc}, ignore bad blocks: {s.CopyIgnoreUnreadableData}, disable hardware EC: {s.CopyDisableHardwareEC}, read retries: {s.CopyReadRetries}");
             if (!toHardDisc)
                 AppendLog($"Write options: write speed {((WriteSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps is int ws and > 0 ? ws + " KB/s" : "max")}, finalize: {s.CopyFinaliseDisc}, eject: {s.CopyEjectDisc}, copies: {Math.Max(1, (int)CopiesBox.Value)}");
             if (cssProtected && !navigatedMpg && !unfinalizedMpg)

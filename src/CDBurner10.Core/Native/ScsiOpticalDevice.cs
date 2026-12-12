@@ -46,6 +46,8 @@ internal static class ScsiOpticalDevice
 
     public const int DataSectorSize = 2048;
     public const int AudioSectorSize = 2352;
+    public const int SingleLayerDvdMaximumReadSpeedKBps = 12 * 1385; // 16,620 KB/s (12x DVD)
+    private const long SingleLayerDvdMaxSectors = 2_300_000;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct SCSI_PASS_THROUGH_DIRECT
@@ -646,12 +648,23 @@ internal static class ScsiOpticalDevice
 
     public static int QueryMaxReadSpeedKBps(string driveLetter)
     {
-        int best = 0;
         try
         {
             using var handle = OpenDrive(driveLetter, writeAccess: true);
             if (handle.IsInvalid) return 0;
+            return QueryMaxReadSpeedKBps(handle);
+        }
+        catch
+        {
+            return 0;
+        }
+    }
 
+    private static int QueryMaxReadSpeedKBps(SafeFileHandle handle)
+    {
+        int best = 0;
+        try
+        {
             // 1. GET PERFORMANCE (0xAC), DataType = 0x10 (Nominal Read Performance)
             var perfBuf = new byte[8 + 16 * 16];
             byte[] perfCdb = [0xAC, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 16, 0x00, 0x00];
@@ -681,6 +694,153 @@ internal static class ScsiOpticalDevice
         }
         catch { }
         return best;
+    }
+
+    internal static bool IsSingleLayerDvdProfile(ushort profile) =>
+        profile is 0x0010 or 0x0011 or 0x0012 or 0x0013 or 0x0014 or 0x001A or 0x001B;
+
+    internal static bool IsFinalizedSingleLayerDvdMedia(
+        ushort currentProfile,
+        ReadOnlySpan<byte> physicalFormat00,
+        ReadOnlySpan<byte> discInfo51,
+        long totalSectors = 0)
+    {
+        if (!IsSingleLayerDvdProfile(currentProfile))
+            return false;
+
+        // Exclude blank and unfinalized/appendable DVDs (only Complete disc + Complete last session qualify).
+        if (discInfo51.Length >= 3 && BinaryPrimitives.ReadUInt16BigEndian(discInfo51.Slice(0, 2)) >= 1)
+        {
+            int discStatus = discInfo51[2] & 0x03;
+            int lastSessionStatus = (discInfo51[2] >> 2) & 0x03;
+            if (discStatus != 2 || lastSessionStatus != 3)
+                return false;
+        }
+        else if (currentProfile != 0x0010)
+        {
+            // Writable DVD profiles must explicitly confirm finalized status via READ DISC INFORMATION.
+            return false;
+        }
+
+        if (physicalFormat00.Length >= 7)
+        {
+            int numLayers = ((physicalFormat00[6] >> 5) & 0x03) + 1;
+            return numLayers == 1;
+        }
+
+        if (currentProfile == 0x0010)
+            return totalSectors is > 0 and <= SingleLayerDvdMaxSectors;
+
+        return true;
+    }
+
+    internal static bool IsFinalizedSingleLayerDvd(SafeFileHandle handle)
+    {
+        try
+        {
+            var cfgBuf = new byte[8];
+            byte[] cfgCdb = [0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00];
+            if (!SendScsiCommand(handle, cfgCdb, cfgBuf, SCSI_IOCTL_DATA_IN, 5, out _, out _, out _))
+                return false;
+
+            ushort currentProfile = BinaryPrimitives.ReadUInt16BigEndian(cfgBuf.AsSpan(6, 2));
+            if (!IsSingleLayerDvdProfile(currentProfile))
+                return false;
+
+            var discBuf = new byte[34];
+            byte[] discCdb = [0x51, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)discBuf.Length, 0x00];
+            ReadOnlySpan<byte> discSpan = SendScsiCommand(handle, discCdb, discBuf, SCSI_IOCTL_DATA_IN, 5, out _, out _, out _)
+                ? discBuf
+                : ReadOnlySpan<byte>.Empty;
+
+            var pfiBuf = new byte[24];
+            byte[] pfiCdb = [0xAD, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)pfiBuf.Length, 0x00, 0x00];
+            ReadOnlySpan<byte> pfiSpan = SendScsiCommand(handle, pfiCdb, pfiBuf, SCSI_IOCTL_DATA_IN, 5, out _, out _, out _)
+                ? pfiBuf
+                : ReadOnlySpan<byte>.Empty;
+
+            long totalSectors = 0;
+            if (pfiSpan.IsEmpty && currentProfile == 0x0010)
+            {
+                var capBuf = new byte[8];
+                byte[] capCdb = [0x25, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+                if (SendScsiCommand(handle, capCdb, capBuf, SCSI_IOCTL_DATA_IN, 5, out _, out _, out _))
+                    totalSectors = BinaryPrimitives.ReadUInt32BigEndian(capBuf.AsSpan(0, 4)) + 1L;
+            }
+
+            return IsFinalizedSingleLayerDvdMedia(currentProfile, pfiSpan, discSpan, totalSectors);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool IsFinalizedSingleLayerDvd(string? driveLetter)
+    {
+        if (string.IsNullOrWhiteSpace(driveLetter))
+            return false;
+
+        try
+        {
+            using var handle = OpenDrive(driveLetter, writeAccess: true);
+            return !handle.IsInvalid && IsFinalizedSingleLayerDvd(handle);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static int ResolveEffectiveReadSpeedKBps(
+        int requestedReadSpeedKBps,
+        int driveMaxReadKBps,
+        bool isFinalizedSingleLayerDvd,
+        bool excludeSingleLayerDvdCap = false)
+    {
+        if (excludeSingleLayerDvdCap || !isFinalizedSingleLayerDvd)
+            return requestedReadSpeedKBps;
+
+        if (requestedReadSpeedKBps <= 0)
+        {
+            // Cap Maximum (0) to 12x (16,620 KB/s) on finalized single-layer DVDs unless the drive's
+            // hardware max is already <= 12x; prevents HL-DT-ST 16x RPM from tripping a 6x fallback.
+            return driveMaxReadKBps > 0 && driveMaxReadKBps <= SingleLayerDvdMaximumReadSpeedKBps
+                ? 0
+                : SingleLayerDvdMaximumReadSpeedKBps;
+        }
+
+        return Math.Min(requestedReadSpeedKBps, SingleLayerDvdMaximumReadSpeedKBps);
+    }
+
+    private static int ResolveEffectiveReadSpeedForDrive(
+        SafeFileHandle handle,
+        int requestedReadSpeedKBps,
+        bool excludeSingleLayerDvdCap)
+    {
+        if (excludeSingleLayerDvdCap ||
+            (requestedReadSpeedKBps > 0 && requestedReadSpeedKBps <= SingleLayerDvdMaximumReadSpeedKBps))
+        {
+            return requestedReadSpeedKBps;
+        }
+
+        if (!IsFinalizedSingleLayerDvd(handle))
+            return requestedReadSpeedKBps;
+
+        int driveMaxKBps = requestedReadSpeedKBps <= 0 ? QueryMaxReadSpeedKBps(handle) : 0;
+        int effectiveKBps = ResolveEffectiveReadSpeedKBps(
+            requestedReadSpeedKBps,
+            driveMaxKBps,
+            isFinalizedSingleLayerDvd: true,
+            excludeSingleLayerDvdCap: false);
+
+        if (effectiveKBps > 0 && effectiveKBps != requestedReadSpeedKBps)
+        {
+            DiagnosticLogger.Info("SCSI",
+                $"Finalized single-layer DVD detected — capping Maximum read speed to 12x ({effectiveKBps:N0} KB/s).");
+        }
+
+        return effectiveKBps;
     }
 
     public static void SetReadWriteSpeed(SafeFileHandle handle, int readKBps, int writeKBps)
@@ -883,7 +1043,10 @@ internal static class ScsiOpticalDevice
         }
     }
 
-    public static bool TrySetReadSpeed(string? driveLetter, int readSpeedKBps)
+    public static bool TrySetReadSpeed(
+        string? driveLetter,
+        int readSpeedKBps,
+        bool excludeSingleLayerDvdCap = false)
     {
         if (string.IsNullOrWhiteSpace(driveLetter))
             return false;
@@ -894,7 +1057,11 @@ internal static class ScsiOpticalDevice
             if (handle.IsInvalid) return false;
             if (SettingsService.Default.Current.UnlockDvdRiplock)
                 TrySetHlDtStRiplockUnlock(handle, unlock: true);
-            SetReadWriteSpeed(handle, readSpeedKBps, 0);
+            int effectiveSpeedKBps = ResolveEffectiveReadSpeedForDrive(
+                handle,
+                readSpeedKBps,
+                excludeSingleLayerDvdCap);
+            SetReadWriteSpeed(handle, effectiveSpeedKBps, 0);
             return true;
         }
         catch
@@ -1072,7 +1239,8 @@ internal static class ScsiOpticalDevice
         bool ignoreBadBlocks,
         IProgress<BurnProgress>? progress,
         CancellationToken ct,
-        bool disableHardwareEc = false)
+        bool disableHardwareEc = false,
+        bool excludeSingleLayerDvdCap = false)
     {
         using var handle = OpenDrive(driveLetter, writeAccess: true);
         if (handle.IsInvalid)
@@ -1080,7 +1248,11 @@ internal static class ScsiOpticalDevice
 
         if (SettingsService.Default.Current.UnlockDvdRiplock)
             TrySetHlDtStRiplockUnlock(handle, unlock: true);
-        SetReadWriteSpeed(handle, readSpeedKBps, 0);
+        int effectiveSpeedKBps = ResolveEffectiveReadSpeedForDrive(
+            handle,
+            readSpeedKBps,
+            excludeSingleLayerDvdCap);
+        SetReadWriteSpeed(handle, effectiveSpeedKBps, 0);
 
         var capBuf = new byte[8];
         byte[] capCdb = [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0];

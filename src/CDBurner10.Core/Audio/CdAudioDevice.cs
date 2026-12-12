@@ -300,7 +300,7 @@ public static class CdAudioDevice
 
         var tracker = new BadSectorTracker();
         char letter = char.ToUpperInvariant(driveLetter.Trim()[0]);
-        ScsiOpticalDevice.TrySetReadSpeed(letter.ToString(), readSpeedKBps);
+        ScsiOpticalDevice.TrySetReadSpeed(letter.ToString(), readSpeedKBps, excludeSingleLayerDvdCap: true);
         using var handle = OpenDevice(letter);
         if (handle.IsInvalid)
             throw new IOException($"Could not open optical drive {letter}: for CD-DA reading.");

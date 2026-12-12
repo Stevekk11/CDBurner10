@@ -338,7 +338,10 @@ public sealed class DiscGrabber
                     UnfinalizedDvdReader.TryScanDrive(options.Drive.Letter, out var unfinalizedScan) &&
                     unfinalizedScan is not null)
                 {
-                    ScsiOpticalDevice.TrySetReadSpeed(options.Drive.Letter, options.ReadSpeedKBps);
+                    ScsiOpticalDevice.TrySetReadSpeed(
+                        options.Drive.Letter,
+                        options.ReadSpeedKBps,
+                        excludeSingleLayerDvdCap: true);
                     progress?.Report(new BurnProgress(
                         BurnPhase.Grabbing,
                         0,
@@ -433,7 +436,8 @@ public sealed class DiscGrabber
                         ignoreBadBlocks: options.IgnoreBadBlocks,
                         progress,
                         token,
-                        disableHardwareEc: options.DisableHardwareErrorCorrection);
+                        disableHardwareEc: options.DisableHardwareErrorCorrection,
+                        excludeSingleLayerDvdCap: options.ForceUnfinalizedRecovery);
                 }
                 catch (OperationCanceledException)
                 {
@@ -554,7 +558,8 @@ public sealed class DiscGrabber
                             options.IgnoreBadBlocks,
                             trackProg,
                             token,
-                            disableHardwareEc: options.DisableHardwareErrorCorrection);
+                            disableHardwareEc: options.DisableHardwareErrorCorrection,
+                        excludeSingleLayerDvdCap: options.ForceUnfinalizedRecovery);
                         tracks[trackNum] = new GrabTrackInfo(isoPath, IsAudio: false, track.SizeBlocks, dataTracker.BadSectorCount);
                     }
                 }
@@ -638,7 +643,8 @@ public sealed class DiscGrabber
                         options.IgnoreBadBlocks,
                         progress,
                         token,
-                        disableHardwareEc: options.DisableHardwareErrorCorrection);
+                        disableHardwareEc: options.DisableHardwareErrorCorrection,
+                        excludeSingleLayerDvdCap: options.ForceUnfinalizedRecovery);
                 }
 
                 long written = File.Exists(options.TargetPath) ? new FileInfo(options.TargetPath).Length : 0;
