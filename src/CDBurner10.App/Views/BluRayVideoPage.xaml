@@ -5,46 +5,207 @@
     <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
         <Grid Padding="28,20">
             <StackPanel MaxWidth="980" HorizontalAlignment="Stretch" Spacing="18">
-            <StackPanel Spacing="4">
-                <TextBlock Text="Burn Video Blu-ray" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock TextWrapping="Wrap"
-                           Text="Burn a BDMV folder to a Blu-ray video disc, or save it as an ISO image."
-                           Style="{StaticResource BodyTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Button Content="Burn from MP4/MKV..." Click="BurnFromFile_Click" HorizontalAlignment="Left" Margin="0,8,0,0" />
-            </StackPanel>
-
-            <InfoBar x:Name="StatusInfoBar" IsOpen="True" IsClosable="False" Severity="Informational"
-                     Title="Preview" Message="This feature is a UI placeholder. Burning is not implemented yet." />
-
-            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="20">
-                <StackPanel Spacing="14">
-                    <TextBlock Text="Source Folders" Style="{StaticResource SubtitleTextBlockStyle}" />
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="BdmvPathBox" Header="BDMV Folder (required)"
-                                 PlaceholderText="Select folder containing index.bdmv, PLAYLIST and STREAM..." />
-                        <Button Grid.Column="1" Content="Browse..." VerticalAlignment="Bottom" Click="Browse_Click" />
-                    </Grid>
-                    <TextBox x:Name="DiscLabelBox" Header="Disc label" MaxLength="32" Text="MY_BLURAY" />
-                    <ComboBox x:Name="DiscTypeCombo" Header="Target disc" HorizontalAlignment="Stretch" SelectedIndex="0">
-                        <ComboBoxItem Content="BD-R 25 GB" />
-                        <ComboBoxItem Content="BD-R DL 50 GB" />
-                        <ComboBoxItem Content="BD-RE 25 GB" />
-                    </ComboBox>
-                    <ToggleSwitch Header="Verify after burning" IsOn="True" />
+                <!-- Header -->
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Burn Video Blu-ray" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock
+                        TextWrapping="Wrap"
+                        Text="Burn a BDMV folder to a Blu-ray video disc, or save it as a UDF 2.50 ISO image via tsMuxeR."
+                        Style="{StaticResource BodyTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button Content="Burn from MP4/MKV..." Click="BurnFromFile_Click" HorizontalAlignment="Left" Margin="0,8,0,0" />
                 </StackPanel>
-            </Border>
 
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <Button Content="Burn Video Blu-ray" Style="{StaticResource AccentButtonStyle}" Click="Soon_Click" />
-                <Button Content="Save as ISO..." Click="Soon_Click" />
-            </StackPanel>
+                <InfoBar
+                    x:Name="StatusInfoBar"
+                    IsOpen="False"
+                    IsClosable="True" />
+
+                <!-- Source Folders Card -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="20">
+                    <StackPanel Spacing="14">
+                        <TextBlock Text="Source Folders" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Name="BdmvPathBox"
+                                Grid.Column="0"
+                                Header="BDMV Folder (required)"
+                                PlaceholderText="Select disc root or BDMV folder containing index.bdmv, PLAYLIST and STREAM..."
+                                TextChanged="BdmvPathBox_TextChanged" />
+                            <Button
+                                x:Name="BrowseBdmvButton"
+                                Grid.Column="1"
+                                Content="Browse..."
+                                VerticalAlignment="Bottom"
+                                Click="Browse_Click" />
+                        </Grid>
+
+                        <InfoBar
+                            x:Name="ValidationInfoBar"
+                            IsOpen="False"
+                            IsClosable="False" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Drive & Burn Settings Card -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="20">
+                    <StackPanel Spacing="14">
+                        <TextBlock Text="Target Drive &amp; Options" Style="{StaticResource SubtitleTextBlockStyle}" />
+
+                        <Grid ColumnSpacing="14" RowSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="120" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <ComboBox
+                                x:Name="DriveComboBox"
+                                Grid.Row="0"
+                                Grid.Column="0"
+                                HorizontalAlignment="Stretch"
+                                Header="Target Optical Drive"
+                                PlaceholderText="No optical drive detected"
+                                SelectionChanged="DriveComboBox_SelectionChanged" />
+
+                            <ComboBox
+                                x:Name="SpeedComboBox"
+                                Grid.Row="0"
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                Header="Write Speed" />
+
+                            <NumberBox
+                                x:Name="CopiesBox"
+                                Grid.Row="0"
+                                Grid.Column="2"
+                                Header="Copies"
+                                Value="1"
+                                Minimum="1"
+                                Maximum="99"
+                                SpinButtonPlacementMode="Compact" />
+
+                            <TextBox
+                                x:Name="DiscLabelBox"
+                                Grid.Row="1"
+                                Grid.Column="0"
+                                Grid.ColumnSpan="2"
+                                Header="Disc Label (Volume Name)"
+                                MaxLength="32"
+                                Text="MY_BLURAY"
+                                PlaceholderText="MY_BLURAY" />
+
+                            <ComboBox
+                                x:Name="DiscTypeCombo"
+                                Grid.Row="1"
+                                Grid.Column="2"
+                                HorizontalAlignment="Stretch"
+                                Header="Target disc"
+                                SelectedIndex="0">
+                                <ComboBoxItem Content="BD-R 25 GB" />
+                                <ComboBoxItem Content="BD-R DL 50 GB" />
+                                <ComboBoxItem Content="BD-RE 25 GB" />
+                            </ComboBox>
+                        </Grid>
+
+                        <Grid ColumnSpacing="20">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="6">
+                                <CheckBox x:Name="KeepExtraFilesCheckBox" Content="Preserve companion folders beside BDMV / CERTIFICATE" IsChecked="True" />
+                                <CheckBox x:Name="VerifyCheckBox" Content="Verify data after burning" IsChecked="True" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="6">
+                                <CheckBox x:Name="EjectCheckBox" Content="Eject disc after burning" IsChecked="True" />
+                                <CheckBox x:Name="ShutdownCheckBox" Content="Shut down computer after completion" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Action Buttons -->
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button
+                        x:Name="BurnButton"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Click="BurnButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE714;" FontSize="15" />
+                            <TextBlock Text="Burn Video Blu-ray" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="SaveIsoButton"
+                        Click="SaveIsoButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE74E;" FontSize="15" />
+                            <TextBlock Text="Save as ISO..." />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="BurnAcrossLanButton"
+                        Click="BurnAcrossLanButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE968;" FontSize="15" />
+                            <TextBlock Text="Burn Across LAN..." />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="CancelButton"
+                        Content="Cancel"
+                        IsEnabled="False"
+                        Click="CancelButton_Click" />
+                </StackPanel>
+
+                <!-- Live Progress & Log Card -->
+                <Border
+                    x:Name="ProgressCard"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="20"
+                    Visibility="Collapsed">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <TextBlock x:Name="ProgressPhaseText" Text="Ready" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock
+                                x:Name="ProgressTimeText"
+                                HorizontalAlignment="Right"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                        <ProgressBar x:Name="BurnProgressBar" Minimum="0" Maximum="100" Value="0" />
+                        <TextBox
+                            x:Name="EventLogBox"
+                            Header="Event Log"
+                            IsReadOnly="True"
+                            AcceptsReturn="True"
+                            TextWrapping="Wrap"
+                            Height="130"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </Grid>
     </ScrollViewer>

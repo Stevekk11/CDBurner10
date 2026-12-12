@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
+using CDBurner10.Core.BluRay;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Dvd;
 using Microsoft.UI.Xaml;
@@ -64,6 +65,7 @@ public sealed partial class VideoFromFilePanel : UserControl
 
     private readonly ObservableCollection<SourceVideoItem> _sources = [];
     private readonly DvdFromFileAuthorer _authorer = new();
+    private readonly BluRayFromFileAuthorer _bluRayAuthorer = new();
     private readonly BurnCancelCoordinator _cancelGuard = new();
 
     private bool _bluRay;
@@ -86,7 +88,7 @@ public sealed partial class VideoFromFilePanel : UserControl
         BackButtonText.Text = Loc.F("Back to {0}", disc);
         TitleText.Text = Loc.F("Burn from MP4/MKV - {0}", disc);
         SubtitleText.Text = Loc.T(bluRay
-            ? "Convert MP4 or MKV files into a Blu-ray compatible disc (BDMV)."
+            ? "Convert MP4 or MKV files into a Blu-ray compatible disc (BDMV) or UDF 2.50 ISO using tsMuxeR."
             : "Convert MP4 or MKV files into a DVD-Video compatible disc.");
         BurnButtonText.Text = Loc.F("Burn {0}", disc);
 
@@ -97,29 +99,17 @@ public sealed partial class VideoFromFilePanel : UserControl
         Fill(AudioTrackCombo, ["First track", "All tracks"]);
         Fill(SubtitleCombo, ["None", "Embedded", "External file (.srt)"]);
 
-        DriveCard.Visibility = bluRay ? Visibility.Collapsed : Visibility.Visible;
-        CancelButton.Visibility = bluRay ? Visibility.Collapsed : Visibility.Visible;
-        DiscUsageRow.Visibility = bluRay ? Visibility.Collapsed : Visibility.Visible;
+        DriveCard.Visibility = Visibility.Visible;
+        CancelButton.Visibility = Visibility.Visible;
+        DiscUsageRow.Visibility = Visibility.Visible;
+        MenuToggle.Visibility = bluRay ? Visibility.Collapsed : Visibility.Visible;
 
-        if (bluRay)
-        {
-            StatusInfoBar.Severity = InfoBarSeverity.Informational;
-            StatusInfoBar.Title = Loc.T("Preview");
-            StatusInfoBar.Message = Loc.T("This feature is a UI placeholder. Encoding and burning are not implemented yet.");
-            StatusInfoBar.IsClosable = false;
-            StatusInfoBar.IsOpen = true;
-        }
-        else
-        {
-            UpdateFfmpegAvailabilityBanner();
-            UpdateDiscUsageSummary();
-        }
+        UpdateFfmpegAvailabilityBanner();
+        UpdateDiscUsageSummary();
     }
 
     private void VideoFromFilePanel_Loaded(object sender, RoutedEventArgs e)
     {
-        if (_bluRay) return;
-
         AppServices.Current.DrivesRefreshed += OnDrivesRefreshed;
         if (!_isBusy)
         {
@@ -136,9 +126,21 @@ public sealed partial class VideoFromFilePanel : UserControl
 
     private void UpdateFfmpegAvailabilityBanner()
     {
+        if (_bluRay && !TsMuxerService.IsAvailable)
+        {
+            StatusInfoBar.Severity = InfoBarSeverity.Warning;
+            StatusInfoBar.Title = Loc.T("tsMuxeR Not Found");
+            StatusInfoBar.Message = Loc.T(TsMuxerService.InstallHint);
+            StatusInfoBar.IsClosable = false;
+            StatusInfoBar.IsOpen = true;
+            return;
+        }
+
         if (DvdVideoConverter.IsAvailable)
         {
-            if (StatusInfoBar.Title == Loc.T("Preview") || StatusInfoBar.Title == Loc.T("FFmpeg Not Found"))
+            if (StatusInfoBar.Title == Loc.T("Preview") ||
+                StatusInfoBar.Title == Loc.T("FFmpeg Not Found") ||
+                StatusInfoBar.Title == Loc.T("tsMuxeR Not Found"))
             {
                 StatusInfoBar.IsOpen = false;
             }
@@ -210,7 +212,10 @@ public sealed partial class VideoFromFilePanel : UserControl
     {
         if (_isBusy) return;
 
-        var paths = await FilePickerHelper.PickFilesAsync([".mp4", ".mkv"], multiple: true, PickerLocationId.VideosLibrary);
+        var extensions = _bluRay
+            ? new[] { ".mp4", ".mkv", ".m2ts", ".ts", ".mov" }
+            : new[] { ".mp4", ".mkv" };
+        var paths = await FilePickerHelper.PickFilesAsync(extensions, multiple: true, PickerLocationId.VideosLibrary);
         if (paths.Count == 0) return;
 
         var addedItems = new List<SourceVideoItem>();
@@ -218,10 +223,6 @@ public sealed partial class VideoFromFilePanel : UserControl
         {
             if (string.IsNullOrWhiteSpace(path)) continue;
             var item = new SourceVideoItem(path);
-            if (_bluRay)
-            {
-                item.DetailsText = path;
-            }
             _sources.Add(item);
             addedItems.Add(item);
         }
@@ -236,12 +237,9 @@ public sealed partial class VideoFromFilePanel : UserControl
         UpdateSourceListUi();
         UpdateDiscUsageSummary();
 
-        if (!_bluRay)
+        foreach (var item in addedItems)
         {
-            foreach (var item in addedItems)
-            {
-                _ = ProbeItemAsync(item);
-            }
+            _ = ProbeItemAsync(item);
         }
     }
 
@@ -333,10 +331,7 @@ public sealed partial class VideoFromFilePanel : UserControl
 
     private void OptionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_bluRay)
-        {
-            UpdateDiscUsageSummary();
-        }
+        UpdateDiscUsageSummary();
     }
 
     private void SubtitleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -357,11 +352,20 @@ public sealed partial class VideoFromFilePanel : UserControl
 
     private void UpdateDiscUsageSummary()
     {
-        if (_bluRay) return;
-
-        var targetDisc = GetSelectedTargetDisc();
-        string capacityLabel = targetDisc == DvdTargetDisc.Dvd9_8_5GB ? "8.5 GB" : "4.7 GB";
-        long maxBytes = targetDisc == DvdTargetDisc.Dvd9_8_5GB ? Dvd9UsableBytes : Dvd5UsableBytes;
+        string capacityLabel;
+        long maxBytes;
+        if (_bluRay)
+        {
+            BluRayDiscType bdType = GetSelectedBluRayDiscType();
+            capacityLabel = BluRayMediaProber.GetCapacityLabel(bdType);
+            maxBytes = BluRayMediaProber.GetUsableDiscBytes(bdType);
+        }
+        else
+        {
+            var targetDisc = GetSelectedTargetDisc();
+            capacityLabel = targetDisc == DvdTargetDisc.Dvd9_8_5GB ? "8.5 GB" : "4.7 GB";
+            maxBytes = targetDisc == DvdTargetDisc.Dvd9_8_5GB ? Dvd9UsableBytes : Dvd5UsableBytes;
+        }
 
         if (_sources.Count == 0)
         {
@@ -395,13 +399,62 @@ public sealed partial class VideoFromFilePanel : UserControl
         var quality = GetSelectedQuality();
         var audioSel = GetSelectedAudioSelection();
         int audioStreams = audioSel == DvdAudioSelection.AllTracks ? Math.Clamp(maxAudioStreams, 1, 8) : 1;
-        int videoBitrateKbps = DvdMediaProber.CalculateVideoBitrateKbps(totalDuration, targetDisc, quality, audioStreams);
-        long estimatedBytes = DvdMediaProber.EstimateDiscBytes(totalDuration, videoBitrateKbps, audioStreams * 192);
+        int videoBitrateKbps = _bluRay
+            ? BluRayMediaProber.CalculateVideoBitrateKbps(totalDuration, GetSelectedBluRayDiscType(), quality, audioStreams)
+            : DvdMediaProber.CalculateVideoBitrateKbps(totalDuration, GetSelectedTargetDisc(), quality, audioStreams);
+        long estimatedBytes = _bluRay
+            ? BluRayMediaProber.EstimateDiscBytes(totalDuration, videoBitrateKbps, audioStreams * BluRayMediaProber.DefaultAc3AudioBitrateKbps)
+            : DvdMediaProber.EstimateDiscBytes(totalDuration, videoBitrateKbps, audioStreams * 192);
         double estimatedGb = estimatedBytes / 1_000_000_000.0;
 
         string overCapacity = estimatedBytes > maxBytes ? $" ({Loc.T("exceeds disc capacity")})" : string.Empty;
         DiscUsageText.Text =
             Loc.F("Estimated Disc Usage: {0} • ~{1:0.00} GB / {2} ({3} kbps){4}", FormatHelper.FormatDuration(totalDuration), estimatedGb, capacityLabel, videoBitrateKbps, overCapacity);
+    }
+
+    private BluRayDiscType GetSelectedBluRayDiscType() => DiscTypeCombo.SelectedIndex switch
+    {
+        1 => BluRayDiscType.Bd50,
+        2 => BluRayDiscType.BdRe25,
+        _ => BluRayDiscType.Bd25
+    };
+
+    private BluRayVideoStandard GetSelectedBluRayStandard() => StandardCombo.SelectedIndex switch
+    {
+        1 => BluRayVideoStandard.Interlaced1080i,
+        2 => BluRayVideoStandard.Progressive720p,
+        _ => BluRayVideoStandard.Progressive1080p
+    };
+
+    private BluRayAuthoringOptions BuildBluRayAuthoringOptions(DriveModel? drive)
+    {
+        var subtitleMode = GetSelectedSubtitleMode();
+        string? externalSrt = subtitleMode == DvdSubtitleMode.ExternalSrt && !string.IsNullOrWhiteSpace(ExternalSrtPathBox.Text)
+            ? ExternalSrtPathBox.Text.Trim()
+            : null;
+
+        var sources = _sources
+            .Select(s => new DvdSourceVideo(s.FilePath, externalSrt))
+            .ToList();
+
+        int speedKBps = (SpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
+        string volumeName = string.IsNullOrWhiteSpace(DiscLabelBox.Text) ? "MY_BLURAY" : DiscLabelBox.Text.Trim();
+
+        return new BluRayAuthoringOptions
+        {
+            Sources = sources,
+            Drive = drive,
+            WriteSpeedKBps = speedKBps,
+            TargetDisc = GetSelectedBluRayDiscType(),
+            Standard = GetSelectedBluRayStandard(),
+            AspectRatio = GetSelectedAspectRatio(),
+            Quality = GetSelectedQuality(),
+            AudioSelection = GetSelectedAudioSelection(),
+            SubtitleMode = subtitleMode,
+            VolumeName = volumeName,
+            VerifyAfterBurn = VerifyToggle.IsOn,
+            EjectAfterBurn = AppServices.Current.Settings.Current.DataBurnEject
+        };
     }
 
     private DvdTargetDisc GetSelectedTargetDisc()
@@ -469,7 +522,13 @@ public sealed partial class VideoFromFilePanel : UserControl
 
     private bool ValidateBeforeAuthoring()
     {
-        if (!DvdVideoConverter.IsAvailable)
+        if (_bluRay && !TsMuxerService.IsAvailable)
+        {
+            UpdateFfmpegAvailabilityBanner();
+            return false;
+        }
+
+        if (!DvdVideoConverter.IsAvailable && !_bluRay)
         {
             UpdateFfmpegAvailabilityBanner();
             return false;
@@ -496,18 +555,22 @@ public sealed partial class VideoFromFilePanel : UserControl
 
     private async void Burn_Click(object sender, RoutedEventArgs e)
     {
-        if (_bluRay)
-        {
-            ShowComingSoon();
-            return;
-        }
-
         if (_isBusy || !ValidateBeforeAuthoring()) return;
 
         var drive = DriveComboBox.SelectedItem as DriveModel;
         if (drive is null)
         {
             ShowStatus(InfoBarSeverity.Warning, "No Drive Selected", "Select an optical writer before burning, or use 'Save as ISO...'.");
+            return;
+        }
+
+        if (_bluRay)
+        {
+            var bdOptions = BuildBluRayAuthoringOptions(drive);
+            await ExecuteOperationAsync(
+                $"Authoring and burning Video Blu-ray to {drive.DisplayName}...",
+                (progress, ct) => _bluRayAuthorer.BurnAsync(bdOptions, progress, ct),
+                targetDrive: drive);
             return;
         }
 
@@ -520,20 +583,26 @@ public sealed partial class VideoFromFilePanel : UserControl
 
     private async void SaveIso_Click(object sender, RoutedEventArgs e)
     {
-        if (_bluRay)
-        {
-            ShowComingSoon();
-            return;
-        }
-
         if (_isBusy || !ValidateBeforeAuthoring()) return;
 
-        var suggested = string.IsNullOrWhiteSpace(DiscLabelBox.Text) ? "MY_VIDEO" : DiscLabelBox.Text.Trim();
+        var suggested = string.IsNullOrWhiteSpace(DiscLabelBox.Text)
+            ? (_bluRay ? "MY_BLURAY" : "MY_VIDEO")
+            : DiscLabelBox.Text.Trim();
         var isoPath = await FilePickerHelper.PickSaveFileAsync(suggested, new Dictionary<string, IList<string>>
         {
             ["ISO Disc Image"] = [".iso"]
         });
         if (string.IsNullOrWhiteSpace(isoPath)) return;
+
+        if (_bluRay)
+        {
+            var bdOptions = BuildBluRayAuthoringOptions(null);
+            await ExecuteOperationAsync(
+                $"Authoring Video Blu-ray ISO to {Path.GetFileName(isoPath)}...",
+                (progress, ct) => _bluRayAuthorer.SaveIsoAsync(bdOptions, isoPath, progress, ct),
+                targetDrive: null);
+            return;
+        }
 
         var options = BuildAuthoringOptions(null);
         await ExecuteOperationAsync(
@@ -575,10 +644,14 @@ public sealed partial class VideoFromFilePanel : UserControl
             () =>
             {
                 _cts?.Cancel();
-                _authorer.Cancel();
+                if (_bluRay)
+                    _bluRayAuthorer.Cancel();
+                else
+                    _authorer.Cancel();
             });
 
-        using var op = AppServices.Current.Operations.Begin(Loc.T("Video DVD"), startMessage);
+        string opTitle = Loc.T(_bluRay ? "Video Blu-ray" : "Video DVD");
+        using var op = AppServices.Current.Operations.Begin(opTitle, startMessage);
 
         var progress = new Progress<BurnProgress>(p =>
         {
@@ -604,14 +677,20 @@ public sealed partial class VideoFromFilePanel : UserControl
             ProgressPhaseText.Text = Loc.T("Completed");
             ProgressTimeText.Text = $"{Loc.T("Elapsed")}: {FormatHelper.FormatDuration(sw.Elapsed)}";
             AppendLog("Operation completed successfully.");
-            ShowStatus(InfoBarSeverity.Success, "Completed", "Video DVD authoring operation finished successfully.");
-            op.Complete(Loc.T("Video DVD authoring operation finished successfully."));
+            string doneMsg = _bluRay
+                ? "Video Blu-ray authoring operation finished successfully."
+                : "Video DVD authoring operation finished successfully.";
+            ShowStatus(InfoBarSeverity.Success, "Completed", doneMsg);
+            op.Complete(Loc.T(doneMsg));
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
             AppendLog("Operation cancelled by user.");
-            ShowStatus(InfoBarSeverity.Warning, "Cancelled", "Video DVD authoring operation was cancelled.");
+            string cancelMsg = _bluRay
+                ? "Video Blu-ray authoring operation was cancelled."
+                : "Video DVD authoring operation was cancelled.";
+            ShowStatus(InfoBarSeverity.Warning, "Cancelled", cancelMsg);
         }
         catch (Exception ex)
         {
@@ -664,16 +743,6 @@ public sealed partial class VideoFromFilePanel : UserControl
         StatusInfoBar.Title = Loc.T(title);
         StatusInfoBar.Message = Loc.T(message);
         StatusInfoBar.IsClosable = true;
-        StatusInfoBar.IsOpen = true;
-    }
-
-    private void ShowComingSoon()
-    {
-        StatusInfoBar.Severity = InfoBarSeverity.Warning;
-        StatusInfoBar.Title = Loc.T("Coming soon");
-        StatusInfoBar.Message = Loc.T(_bluRay
-            ? "Burning Video Blu-ray from MP4/MKV is not implemented yet."
-            : "Burning Video DVD from MP4/MKV is not implemented yet.");
         StatusInfoBar.IsOpen = true;
     }
 }
