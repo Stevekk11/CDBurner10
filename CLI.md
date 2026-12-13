@@ -431,12 +431,13 @@ cdbxpcmd --dvd-to-mp4 "-folder:D:\Rips\MyDVD\VIDEO_TS"
 Inspects or finalizes an unfinalized `DVD-R` / `DVD-RW` Sequential disc created by a standalone DVD recorder (such as LG recorders that leave Track 1 as an open blank reserved track). Synthesizes a valid ISO9660 + UDF 1.02 bridge filesystem and `VIDEO_TS.IFO`/`VIDEO_TS.BUP` Video Manager pointing to the existing VTS recordings on disc, writes Track 1 (and an optional trailing UDF Anchor into the open last track), and closes/finalizes the disc via SCSI MMC-5.
 
 ```text
-cdbxpcmd --finalize [-device:<letter|index>] [-name:<label>] [-eject] [-scanonly]
+cdbxpcmd --finalize [-device:<letter|index>] [-name:<label>] [-playall] [-eject] [-scanonly]
 ```
 
 **Options & Flags:**
 - `-device:<letter|index>` — Target optical drive (default `0`).
 - `-name:<label>` — Volume label for ISO9660/UDF (sanitized to uppercase ASCII, max 32 characters; defaults to any title detected in LG recorder metadata or `DVD_VIDEO`).
+- `-playall` — Synthesize an extra combined "Play All" title (`VTS_{N+1}`) pointing to all titles in sequence (useful for ripping all titles at once in DVD to MP4).
 - `-eject` — Eject the disc after finalization completes.
 - `-scanonly` — Inspect the disc and print detected DVD-Video titles and eligibility without writing anything to the disc.
 
