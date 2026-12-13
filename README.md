@@ -16,7 +16,7 @@ Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces agi
 - ✅ **Author Video DVDs** — Create PAL/NTSC Video DVDs from `VIDEO_TS` folders or MP4/MKV files with embedded or external `.srt` subtitles.
 - ✅ **Convert DVDs to MP4** — DVD → MP4 from discs, `.iso`, `VIDEO_TS`, or `.mpg` with GPU H.264 encoding, deinterlacing, and VobSub-to-SRT subtitle OCR (burn-in or selectable MP4 track).
 - ✅ **Read Scratched & Protected DVDs** — Resilient `libdvdnav`/`libdvdread`/`libdvdcss` reading for damaged sectors and 99-title discs and ARccOS protected disks.
-- ✅ **Recover Unfinalized DVDs** — Extract video directly from open `DVD-R`, `DVD+R`, and `DVD-RW` camcorder/recorder discs.
+- ✅ **Recover & Finalize Unfinalized DVDs** — Extract video directly from open `DVD-R`, `DVD+R`, and `DVD-RW` camcorder/recorder discs, or finalize unfinalized DVD-R discs in place by synthesizing a standard UDF 1.02 / ISO9660 + `VIDEO_TS` filesystem and closing the disc.
 - ✅ **LAN Multi-Machine Control** — Discover & pair CDBurner10 PCs over TLS, then run Burn ISO, Data Disc, Copy Disc, Erase Disc, or DVD-to-MP4 across LAN directly from each sidebar tool.
 - ✅ **Covers, Automation & Upscaling** — Built-in Cover & Label Designer, `cdbxpcmd.exe` CLI, `.dxp`/`.axp` & `UserSettings.ini` import, in-app auto-updater, sleep prevention while burning/copying, portable mode, and companion 2×/4× GPU video upscaler.
 
@@ -32,6 +32,7 @@ Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces agi
  - ✅ RipGuard protection
  - ✅ Fake title protection
  - ✅ Blu-ray authoring 
+ - ✅ Unfinalized DVD-R finalization (UDF 1.02 / ISO9660 + `VIDEO_TS`)
 ## ✅ **Disables Riplock on Hitachi, LG Drives.**
  - --
 - Not supported:
@@ -55,7 +56,7 @@ Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces agi
 - **Author Video DVDs** from `VIDEO_TS` folders or MP4/MKV files (PAL/NTSC, UDF 1.02 bridge, embedded and external `.srt` subtitles).
 - **DVD → MP4 with VobSub-to-SRT OCR** directly from an optical drive, `.iso`, `VIDEO_TS` folder, or `.mpg` with automatic GPU H.264 encoding (NVENC / Quick Sync / AMF → CPU `libx264` fallback), deinterlacing, and Tesseract OCR for DVD bitmap subtitles (burn into video or mux as a selectable `mov_text` track; bundled English + one-click language downloads).
 - **Resilient DVD & Damaged-Disc Reading** powered by 64-bit `libdvdnav`, `libdvdread`, and `libdvdcss` — handles scratched discs, bad sectors, and 99-title copy-protected discs (with an optional Menu VM Title Probe in Settings).
-- **Unfinalized DVD Recovery** recovers video directly from open or unfinalized `DVD-R`, `DVD+R`, and `DVD-RW` camcorder/recorder discs that Windows Explorer cannot read.
+- **Unfinalized DVD Recovery & Finalization** recovers video directly from open or unfinalized `DVD-R`, `DVD+R`, and `DVD-RW` camcorder/recorder discs that Windows Explorer cannot read — or uses the built-in **Finalize DVD** tool to synthesize a standard UDF 1.02 / ISO9660 bridge filesystem and `VIDEO_TS.IFO`/`VIDEO_TS.BUP` manager into open reserved Track 1 and close/finalize the disc via SCSI MMC-5.
 
 ### LAN Multi-Machine Control
 - **LAN Control** manages TLS 1.3/1.2 security, shared Cluster Passphrase pairing, peer discovery/trust, and quick tray Eject/Load across machines on your local network.
@@ -103,6 +104,10 @@ cdbxpcmd.exe --burn-data -device:E "-folder[\Backup]:D:\Backups" -udf:2.5 -name:
 
 # Convert a DVD in drive E: to MP4 using GPU encoding
 cdbxpcmd.exe --dvd-to-mp4 -device:E "-out:D:\Videos\Movie.mp4"
+
+# Inspect or finalize an unfinalized DVD-R from a standalone recorder
+cdbxpcmd.exe --finalize -device:E -scanonly
+cdbxpcmd.exe --finalize -device:E -name:HOME_VIDEO
 ```
 
 See the full **[CLI Reference (`CLI.md`)](CLI.md)** for every command, flag, label variable, and exit code.

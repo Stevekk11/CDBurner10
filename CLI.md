@@ -21,6 +21,7 @@
   - [`--burn-audio`](#--burn-audio)
   - [`--burn-video`](#--burn-video)
   - [`--dvd-to-mp4`](#--dvd-to-mp4)
+  - [`--finalize`](#--finalize)
 - [Disc Label Variables](#disc-label-variables)
 - [Configuration, Portable Mode & Logging](#configuration-portable-mode--logging)
 - [Exit Codes](#exit-codes)
@@ -121,6 +122,7 @@ Sets the write speed multiplier for `--burn-iso`, `--burn-data`, `--burn-audio`,
 | `--burn-audio` | Burn an Audio CD (Red Book CD-DA) from audio files or a folder. |
 | `--burn-video` | Burn a DVD-Video disc or `.iso` image from a `VIDEO_TS` folder. |
 | `--dvd-to-mp4` | Convert a DVD drive, `.iso`, `VIDEO_TS` folder, or `.mpg` stream to `.mp4`. |
+| `--finalize` | Inspect or finalize an unfinalized DVD-R / DVD-RW Sequential disc (writes UDF 1.02 / ISO9660 + `VIDEO_TS` into Track 1 and closes the disc). |
 
 ---
 
@@ -420,6 +422,31 @@ cdbxpcmd --dvd-to-mp4 "-file:D:\ISOs\Concert.iso" "-out:D:\Videos\Concert.mp4" -
 
 # Convert from a VIDEO_TS folder with default output name
 cdbxpcmd --dvd-to-mp4 "-folder:D:\Rips\MyDVD\VIDEO_TS"
+```
+
+---
+
+### `--finalize`
+
+Inspects or finalizes an unfinalized `DVD-R` / `DVD-RW` Sequential disc created by a standalone DVD recorder (such as LG recorders that leave Track 1 as an open blank reserved track). Synthesizes a valid ISO9660 + UDF 1.02 bridge filesystem and `VIDEO_TS.IFO`/`VIDEO_TS.BUP` Video Manager pointing to the existing VTS recordings on disc, writes Track 1 (and an optional trailing UDF Anchor into the open last track), and closes/finalizes the disc via SCSI MMC-5.
+
+```text
+cdbxpcmd --finalize [-device:<letter|index>] [-name:<label>] [-eject] [-scanonly]
+```
+
+**Options & Flags:**
+- `-device:<letter|index>` — Target optical drive (default `0`).
+- `-name:<label>` — Volume label for ISO9660/UDF (sanitized to uppercase ASCII, max 32 characters; defaults to any title detected in LG recorder metadata or `DVD_VIDEO`).
+- `-eject` — Eject the disc after finalization completes.
+- `-scanonly` — Inspect the disc and print detected DVD-Video titles and eligibility without writing anything to the disc.
+
+**Examples:**
+```powershell
+# Scan an unfinalized DVD-R in drive E: without writing
+cdbxpcmd --finalize -device:E -scanonly
+
+# Finalize the unfinalized DVD-R with a custom label
+cdbxpcmd --finalize -device:E -name:MALY_PRINC
 ```
 
 ---
