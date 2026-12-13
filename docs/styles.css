@@ -141,13 +141,15 @@ a:focus-visible, button:focus-visible, summary:focus-visible {
 .btn:hover { text-decoration: none; transform: translateY(-1px); }
 .btn svg { width: 18px; height: 18px; flex-shrink: 0; }
 
-.btn-primary {
-  background: linear-gradient(180deg, #1084dc 0%, var(--accent-strong) 100%);
+.btn-primary,
+.nav-links a.btn-primary {
+  background: linear-gradient(180deg, #0b7ad1 0%, #005fa8 100%);
   color: #ffffff;
   box-shadow: 0 8px 24px rgba(0, 120, 212, 0.36);
 }
-.btn-primary:hover {
-  background: linear-gradient(180deg, #1f92e8 0%, var(--accent-hover) 100%);
+.btn-primary:hover,
+.nav-links a.btn-primary:hover {
+  background: linear-gradient(180deg, #1287e0 0%, #006bbd 100%);
   color: #ffffff;
   box-shadow: 0 12px 28px rgba(0, 120, 212, 0.44);
 }
