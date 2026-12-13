@@ -127,6 +127,7 @@ public sealed partial class FinalizeDiscPage : Page
             }
 
             VolumeLabelBox.Text = analysis.SuggestedVolumeLabel;
+            IncludePlayAllCheckBox.IsEnabled = analysis.Titles.Count > 1;
             FinalizeButton.IsEnabled = analysis.CanFinalize;
 
             if (analysis.CanFinalize)
@@ -207,6 +208,7 @@ public sealed partial class FinalizeDiscPage : Page
         RefreshButton.IsEnabled = false;
         EjectButton.IsEnabled = false;
         VolumeLabelBox.IsEnabled = false;
+        IncludePlayAllCheckBox.IsEnabled = false;
         EjectAfterFinalizeCheckBox.IsEnabled = false;
         ProgressCard.Visibility = Visibility.Visible;
         FinalizeProgressBar.Value = 0;
@@ -233,7 +235,8 @@ public sealed partial class FinalizeDiscPage : Page
             {
                 Drive = drive,
                 VolumeLabel = volLabel,
-                EjectAfterFinalize = EjectAfterFinalizeCheckBox.IsChecked == true
+                EjectAfterFinalize = EjectAfterFinalizeCheckBox.IsChecked == true,
+                IncludePlayAllTitle = IncludePlayAllCheckBox.IsChecked == true && _analysis.Titles.Count > 1
             };
 
             var result = await _finalizer.FinalizeDiscAsync(opts, _analysis, progress);
@@ -254,6 +257,7 @@ public sealed partial class FinalizeDiscPage : Page
             RefreshButton.IsEnabled = true;
             EjectButton.IsEnabled = true;
             VolumeLabelBox.IsEnabled = true;
+            IncludePlayAllCheckBox.IsEnabled = _analysis?.Titles.Count > 1;
             EjectAfterFinalizeCheckBox.IsEnabled = true;
             await ScanDiscAsync();
         }

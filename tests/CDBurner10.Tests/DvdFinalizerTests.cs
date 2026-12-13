@@ -94,6 +94,82 @@ public sealed class DvdFinalizerTests
     }
 
     [Fact]
+    public void BuildFinalizationImages_WithPlayAllTitle_CreatesCombinedLongestTitleAndValidatesWithLibDvdRead()
+    {
+        var analysis = CreateSyntheticAnalysis(
+            titles:
+            [
+                MakeSyntheticTitle(1, ifoLba: 1536,    ifoSecs: 16, vobLba: 1840,    vobSecs: 422637, bupLba: 424496,  chapters: 6),
+                MakeSyntheticTitle(2, ifoLba: 424544,  ifoSecs: 19, vobLba: 424848,  vobSecs: 529345, bupLba: 954224,  chapters: 7),
+                MakeSyntheticTitle(3, ifoLba: 954288,  ifoSecs: 17, vobLba: 954592,  vobSecs: 464366, bupLba: 1418976, chapters: 7),
+                MakeSyntheticTitle(4, ifoLba: 1419040, ifoSecs: 17, vobLba: 1419344, vobSecs: 461633, bupLba: 1881008, chapters: 7),
+                MakeSyntheticTitle(5, ifoLba: 1881072, ifoSecs: 14, vobLba: 1881376, vobSecs: 350954, bupLba: 2232352, chapters: 5),
+            ],
+            trailingTrackNum: 12,
+            trailingStartLba: 2232400,
+            trailingFreeSectors: 65488);
+
+        var images = DvdFinalizerService.BuildFinalizationImages(
+            analysis,
+            "Malý princ",
+            new DateTime(2012, 12, 3, 16, 48, 0, DateTimeKind.Utc),
+            includePlayAllTitle: true);
+
+        var vmgIfo = images.Files.Single(f => f.FileName == "VIDEO_TS.IFO");
+        var paIfo = images.Files.Single(f => f.FileName == "VTS_06_0.IFO");
+        var paBup = images.Files.Single(f => f.FileName == "VTS_06_0.BUP");
+
+        Assert.Equal(0, paIfo.StartLba % 16);
+        Assert.Equal(0, paBup.StartLba % 16);
+        Assert.True(paBup.StartLba - paIfo.StartLba >= 16);
+        Assert.True(images.Track1Image.AsSpan(paIfo.StartLba * SectorSize, (int)paIfo.SizeBytes)
+            .SequenceEqual(images.Track1Image.AsSpan(paBup.StartLba * SectorSize, (int)paBup.SizeBytes)));
+
+        // TT_SRPT must list 6 titles, with Title 6 pointing to VTS_06_0.IFO
+        var ttSrpt = images.Track1Image.AsSpan((vmgIfo.StartLba + 1) * SectorSize, SectorSize);
+        Assert.Equal((ushort)6, BinaryPrimitives.ReadUInt16BigEndian(ttSrpt[..2]));
+        Assert.Equal((byte)6, ttSrpt[8 + 5 * 12 + 6]);
+        Assert.Equal((uint)paIfo.StartLba, BinaryPrimitives.ReadUInt32BigEndian(ttSrpt.Slice(8 + 5 * 12 + 8, 4)));
+
+        // Play All VOB aliases must match total VOB bytes without duplicating data
+        var paVobs = images.Files
+            .Where(f => f.FileName.StartsWith("VTS_06_", StringComparison.Ordinal) && f.FileName.EndsWith(".VOB", StringComparison.Ordinal))
+            .OrderBy(f => f.FileName, StringComparer.Ordinal)
+            .ToList();
+        Assert.InRange(paVobs.Count, 1, 9);
+        Assert.Equal(analysis.TotalWrittenBytes, paVobs.Sum(v => v.SizeBytes));
+
+        // Verify VTS_06_0.IFO PGC playback time = sum of 5 * 25min = 02:05:00 (BCD 02 05 00)
+        var paIfoSpan = images.Track1Image.AsSpan(paIfo.StartLba * SectorSize, (int)paIfo.SizeBytes);
+        uint pgcitSec = BinaryPrimitives.ReadUInt32BigEndian(paIfoSpan.Slice(0xCC, 4));
+        int pgcitOff = (int)pgcitSec * SectorSize;
+        int pgcOff = pgcitOff + (int)BinaryPrimitives.ReadUInt32BigEndian(paIfoSpan.Slice(pgcitOff + 12, 4));
+        Assert.Equal(0x02, paIfoSpan[pgcOff + 4]);
+        Assert.Equal(0x05, paIfoSpan[pgcOff + 5]);
+        Assert.Equal(0x00, paIfoSpan[pgcOff + 6]);
+
+        // Verify libdvdread-8.dll opens both VMG (title 0) and Play All VTS (title 6)
+        VerifyWithLibDvdReadIfAvailable(images, analysis, expectedPlayAllTitle: 6);
+    }
+
+    [Fact]
+    public void BuildFinalizationImages_SingleTitleWithPlayAllEnabled_DoesNotAddRedundantTitle()
+    {
+        var analysis = CreateSyntheticAnalysis(
+            titles: [MakeSyntheticTitle(1, ifoLba: 1536, ifoSecs: 16, vobLba: 1840, vobSecs: 50000, bupLba: 51856, chapters: 4)],
+            trailingTrackNum: 4,
+            trailingStartLba: 52000,
+            trailingFreeSectors: 10000);
+
+        var images = DvdFinalizerService.BuildFinalizationImages(analysis, "SINGLE_TITLE", includePlayAllTitle: true);
+
+        Assert.DoesNotContain(images.Files, f => f.FileName.StartsWith("VTS_02_", StringComparison.Ordinal));
+        var vmgIfo = images.Files.Single(f => f.FileName == "VIDEO_TS.IFO");
+        var ttSrpt = images.Track1Image.AsSpan((vmgIfo.StartLba + 1) * SectorSize, SectorSize);
+        Assert.Equal((ushort)1, BinaryPrimitives.ReadUInt16BigEndian(ttSrpt[..2]));
+    }
+
+    [Fact]
     public void BuildFinalizationImages_FourGigabyteVob_SplitsIntoFiveContiguousFilesUnderOneGiB()
     {
         var analysis = CreateSyntheticAnalysis(
@@ -260,7 +336,7 @@ public sealed class DvdFinalizerTests
         out uint lpBytesReturned,
         IntPtr lpOverlapped);
 
-    private static void VerifyWithLibDvdReadIfAvailable(FinalizationImages images, UnfinalizedDiscAnalysis analysis)
+    private static void VerifyWithLibDvdReadIfAvailable(FinalizationImages images, UnfinalizedDiscAnalysis analysis, int? expectedPlayAllTitle = null)
     {
         if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "libdvdread-8.dll")))
             return;
@@ -303,6 +379,17 @@ public sealed class DvdFinalizerTests
                 IntPtr vmg = ifoOpen(dvd, 0);
                 Assert.NotEqual(IntPtr.Zero, vmg);
                 ifoClose(vmg);
+
+                if (expectedPlayAllTitle is int paTitle)
+                {
+                    uint paVob1Lba = UDFFindFile(dvd, $"/VIDEO_TS/VTS_{paTitle:00}_1.VOB", out uint paVob1Size);
+                    Assert.NotEqual(0u, paVob1Lba);
+                    Assert.True(paVob1Size > 0);
+
+                    IntPtr paVts = ifoOpen(dvd, paTitle);
+                    Assert.NotEqual(IntPtr.Zero, paVts);
+                    ifoClose(paVts);
+                }
             }
             finally
             {

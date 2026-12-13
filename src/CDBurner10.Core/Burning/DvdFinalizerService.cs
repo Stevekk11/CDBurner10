@@ -85,7 +85,11 @@ public sealed record UnfinalizedDiscAnalysis(
             BlockingReason: reason);
 }
 
-public sealed record FinalizedFileEntry(string FileName, int StartLba, long SizeBytes);
+public sealed record FinalizedFileEntry(
+    string FileName,
+    int StartLba,
+    long SizeBytes,
+    IReadOnlyList<(int StartLba, long SizeBytes)>? Extents = null);
 
 public sealed record FinalizationImages(
     byte[] Track1Image,
@@ -103,6 +107,7 @@ public sealed class DvdFinalizationOptions
     public required DriveModel Drive { get; init; }
     public string? VolumeLabel { get; init; }
     public bool EjectAfterFinalize { get; init; }
+    public bool IncludePlayAllTitle { get; init; }
 }
 
 public sealed record DvdFinalizationResult(
@@ -394,7 +399,8 @@ public sealed class DvdFinalizerService
     public static FinalizationImages BuildFinalizationImages(
         UnfinalizedDiscAnalysis analysis,
         string? volumeLabel = null,
-        DateTime? timestampUtc = null)
+        DateTime? timestampUtc = null,
+        bool includePlayAllTitle = false)
     {
         ArgumentNullException.ThrowIfNull(analysis);
         if (!analysis.CanFinalize)
@@ -414,13 +420,14 @@ public sealed class DvdFinalizerService
             && analysis.TrailingTrackStartLba > PartitionStartLba;
 
         // First compute file list skeleton (we need exact file count to place UDF FEs and VIDEO_TS.IFO/BUP cleanly)
-        var vtsFileList = new List<(string Name, int Lba, long SizeBytes)>();
+        var vtsFileList = new List<FinalizedFileEntry>();
+        var physicalVobChunks = new List<(int StartLba, int SectorCount)>();
         int maxWrittenEndLba = track1Sectors - 1;
 
         foreach (var title in analysis.Titles)
         {
             long ifoBytes = (long)title.IfoSectorCount * SectorSize;
-            vtsFileList.Add(($"VTS_{title.TitleNumber:00}_0.IFO", title.IfoStartLba, ifoBytes));
+            vtsFileList.Add(new FinalizedFileEntry($"VTS_{title.TitleNumber:00}_0.IFO", title.IfoStartLba, ifoBytes));
             maxWrittenEndLba = Math.Max(maxWrittenEndLba, title.IfoStartLba + title.IfoSectorCount - 1);
 
             int remaining = title.VobSectorCount;
@@ -429,7 +436,8 @@ public sealed class DvdFinalizerService
             while (remaining > 0)
             {
                 int take = Math.Min(remaining, MaxVobSectors);
-                vtsFileList.Add(($"VTS_{title.TitleNumber:00}_{partNum}.VOB", curLba, (long)take * SectorSize));
+                vtsFileList.Add(new FinalizedFileEntry($"VTS_{title.TitleNumber:00}_{partNum}.VOB", curLba, (long)take * SectorSize));
+                physicalVobChunks.Add((curLba, take));
                 maxWrittenEndLba = Math.Max(maxWrittenEndLba, curLba + take - 1);
                 curLba += take;
                 remaining -= take;
@@ -438,12 +446,20 @@ public sealed class DvdFinalizerService
 
             if (title.BupStartLba is int bupLba)
             {
-                vtsFileList.Add(($"VTS_{title.TitleNumber:00}_0.BUP", bupLba, ifoBytes));
+                vtsFileList.Add(new FinalizedFileEntry($"VTS_{title.TitleNumber:00}_0.BUP", bupLba, ifoBytes));
                 maxWrittenEndLba = Math.Max(maxWrittenEndLba, bupLba + title.IfoSectorCount - 1);
             }
         }
 
-        int totalFileCount = vtsFileList.Count + 2; // + VIDEO_TS.IFO + VIDEO_TS.BUP
+        bool buildPlayAll = includePlayAllTitle && analysis.Titles.Count > 1 && analysis.Titles.Count < 99;
+        int playAllVtsNum = analysis.Titles.Count + 1;
+        List<FinalizedFileEntry> playAllVobFiles = buildPlayAll
+            ? BuildPlayAllVobAliases(playAllVtsNum, physicalVobChunks)
+            : [];
+        if (buildPlayAll)
+            vtsFileList.AddRange(playAllVobFiles);
+
+        int totalFileCount = vtsFileList.Count + 2 + (buildPlayAll ? 2 : 0); // + VIDEO_TS.IFO/BUP (+ PlayAll IFO/BUP)
 
         // Reserve UDF Partition blocks:
         //   0: FSD, 1: TD
@@ -458,8 +474,42 @@ public sealed class DvdFinalizerService
 
         // Place VIDEO_TS.IFO at the next 16-sector ECC boundary >= 304 and >= afterFesLba
         int vmgIfoLba = AlignUp(Math.Max(304, afterFesLba), EccBlockSectors);
-        byte[] vmgBytes = BuildVmgIfo(analysis.Titles, vmgIfoLba, out int vmgBupLba);
+        byte[] vmgBytes = BuildVmgIfo(
+            analysis.Titles,
+            vmgIfoLba,
+            out int vmgBupLba,
+            playAllEntry: buildPlayAll ? (0, analysis.Titles.Sum(t => Math.Max(1, t.ChapterCount))) : null);
         int vmgSectors = vmgBytes.Length / SectorSize;
+
+        int? playAllIfoLba = null;
+        int playAllBupLba = 0;
+        byte[]? playAllIfoBytes = null;
+        if (buildPlayAll)
+        {
+            int afterVmgLba = AlignUp(vmgBupLba + vmgSectors + EccBlockSectors, EccBlockSectors);
+            playAllIfoLba = afterVmgLba;
+            playAllIfoBytes = BuildPlayAllVtsIfo(
+                analysis.Titles,
+                afterVmgLba,
+                playAllVobFiles[0].StartLba,
+                out playAllBupLba,
+                out int playAllChapterCount);
+
+            int playAllIfoSectors = playAllIfoBytes.Length / SectorSize;
+            if (playAllBupLba + playAllIfoSectors > track1Sectors)
+                throw new InvalidOperationException(
+                    $"Track 1 ({track1Sectors} sectors) is too small to hold Play All VTS_{playAllVtsNum:00}_0.IFO/BUP (needed {playAllBupLba + playAllIfoSectors} sectors).");
+
+            // Rebuild VMG with final Play All IFO LBA and exact chapter count
+            vmgBytes = BuildVmgIfo(
+                analysis.Titles,
+                vmgIfoLba,
+                out vmgBupLba,
+                playAllEntry: (afterVmgLba, playAllChapterCount));
+
+            vtsFileList.Add(new FinalizedFileEntry($"VTS_{playAllVtsNum:00}_0.IFO", afterVmgLba, playAllIfoBytes.Length));
+            vtsFileList.Add(new FinalizedFileEntry($"VTS_{playAllVtsNum:00}_0.BUP", playAllBupLba, playAllIfoBytes.Length));
+        }
 
         if (vmgBupLba + vmgSectors > track1Sectors)
             throw new InvalidOperationException(
@@ -470,8 +520,7 @@ public sealed class DvdFinalizerService
             new("VIDEO_TS.IFO", vmgIfoLba, vmgBytes.Length),
             new("VIDEO_TS.BUP", vmgBupLba, vmgBytes.Length)
         };
-        foreach (var (name, lba, sz) in vtsFileList)
-            allFiles.Add(new FinalizedFileEntry(name, lba, sz));
+        allFiles.AddRange(vtsFileList);
 
         // Sort strictly alphabetically by ASCII filename for ISO9660 & clean UDF ordering
         allFiles.Sort((a, b) => StringComparer.Ordinal.Compare(a.FileName, b.FileName));
@@ -498,7 +547,26 @@ public sealed class DvdFinalizerService
             BuildIsoDirRecord([0x01], 26, SectorSize, isDir: true, dt)
         };
         foreach (var f in allFiles)
-            vtsIsoRecords.Add(BuildIsoDirRecord(Encoding.ASCII.GetBytes(f.FileName + ";1"), f.StartLba, (uint)f.SizeBytes, isDir: false, dt));
+        {
+            byte[] isoName = Encoding.ASCII.GetBytes(f.FileName + ";1");
+            if (f.Extents is { Count: > 1 } extents)
+            {
+                for (int e = 0; e < extents.Count; e++)
+                {
+                    vtsIsoRecords.Add(BuildIsoDirRecord(
+                        isoName,
+                        extents[e].StartLba,
+                        (uint)extents[e].SizeBytes,
+                        isDir: false,
+                        dt,
+                        multiExtent: e < extents.Count - 1));
+                }
+            }
+            else
+            {
+                vtsIsoRecords.Add(BuildIsoDirRecord(isoName, f.StartLba, (uint)f.SizeBytes, isDir: false, dt));
+            }
+        }
 
         byte[] vtsIsoDirBytes = PackIsoDirectorySectors(vtsIsoRecords);
         int vtsIsoDirSectors = vtsIsoDirBytes.Length / SectorSize;
@@ -581,7 +649,17 @@ public sealed class DvdFinalizerService
             ulong uid = (ulong)(18 + i);
             int curBlockRel = 7 + (vtsFidBuf.Count / SectorSize);
             vtsFidBuf.AddRange(BuildUdfFid(curBlockRel, f.FileName, feLbn, 0x00, (uint)uid));
-            Put(PartitionStartLba + feLbn, BuildUdfFe(feLbn, isDir: false, linkCount: 1, f.SizeBytes, f.StartLba - PartitionStartLba, uid, dt));
+            if (f.Extents is { Count: > 1 } extents)
+            {
+                var relExtents = extents
+                    .Select(e => (e.StartLba - PartitionStartLba, e.SizeBytes))
+                    .ToArray();
+                Put(PartitionStartLba + feLbn, BuildUdfFeMultiExtent(feLbn, linkCount: 1, f.SizeBytes, relExtents, uid, dt));
+            }
+            else
+            {
+                Put(PartitionStartLba + feLbn, BuildUdfFe(feLbn, isDir: false, linkCount: 1, f.SizeBytes, f.StartLba - PartitionStartLba, uid, dt));
+            }
         }
 
         if (vtsFidBuf.Count > vtsFidSectors * SectorSize)
@@ -591,9 +669,14 @@ public sealed class DvdFinalizerService
         Put(PartitionStartLba + 6, BuildUdfFe(6, isDir: true, linkCount: 1, vtsFidBuf.Count, dataLbn: 7, uid: 17, dt));
         Put(PartitionStartLba + 7, vtsFidPadded);
 
-        // --- 4. VIDEO_TS.IFO & VIDEO_TS.BUP ---
+        // --- 4. VIDEO_TS.IFO & VIDEO_TS.BUP (+ optional Play All VTS_xx_0.IFO/.BUP) ---
         Put(vmgIfoLba, vmgBytes);
         Put(vmgBupLba, vmgBytes);
+        if (playAllIfoBytes is not null && playAllIfoLba is int paIfoLba)
+        {
+            Put(paIfoLba, playAllIfoBytes);
+            Put(playAllBupLba, playAllIfoBytes);
+        }
 
         // --- 5. Optional 16-sector Trailing AVDP for last open track ---
         byte[]? trailingImg = null;
@@ -698,7 +781,7 @@ public sealed class DvdFinalizerService
             progress?.Report(new BurnProgress(BurnPhase.Preparing, 8, Message: $"Building DVD-Video filesystem ({volLabel})..."));
             ct.ThrowIfCancellationRequested();
 
-            var images = BuildFinalizationImages(analysis, volLabel);
+            var images = BuildFinalizationImages(analysis, volLabel, includePlayAllTitle: options.IncludePlayAllTitle);
             DiagnosticLogger.Info("DvdFinalizer",
                 $"Starting finalization on {letter}: label='{volLabel}', titles={analysis.Titles.Count}, " +
                 $"files={images.Files.Count}, track1={analysis.Track1FreeSectors}s, trailing={(images.TrailingAvdpImage is not null ? images.TrailingStartLba : -1)}");
@@ -1025,9 +1108,342 @@ public sealed class DvdFinalizerService
     // VIDEO_TS.IFO (VMG) Builder
     // =========================================================================
 
-    private static byte[] BuildVmgIfo(IReadOnlyList<DiscoveredVtsTitle> titles, int vmgIfoLba, out int vmgBupLba)
+    private static byte ToBcd(int value)
     {
-        int nVts = titles.Count;
+        int clamped = Math.Clamp(value, 0, 99);
+        return (byte)(((clamped / 10) << 4) | (clamped % 10));
+    }
+
+    private static void WriteDvdBcdDuration(Span<byte> dst4, TimeSpan duration, byte frameRateFlags)
+    {
+        int totalHours = (int)duration.TotalHours;
+        dst4[0] = ToBcd(Math.Min(totalHours, 99));
+        dst4[1] = ToBcd(duration.Minutes);
+        dst4[2] = ToBcd(duration.Seconds);
+        dst4[3] = (byte)(frameRateFlags & 0xC0); // 0 frames, preserve 25fps (0x40) / 29.97fps (0xC0) flag
+    }
+
+    private static List<FinalizedFileEntry> BuildPlayAllVobAliases(
+        int playAllVtsNum,
+        IReadOnlyList<(int StartLba, int SectorCount)> physicalVobChunks)
+    {
+        var buckets = new List<List<(int StartLba, long SizeBytes)>>();
+        var current = new List<(int StartLba, long SizeBytes)>();
+        int currentSectors = 0;
+
+        foreach (var chunk in physicalVobChunks)
+        {
+            if (current.Count > 0 && currentSectors + chunk.SectorCount > MaxVobSectors)
+            {
+                buckets.Add(current);
+                current = new List<(int StartLba, long SizeBytes)>();
+                currentSectors = 0;
+            }
+            current.Add((chunk.StartLba, (long)chunk.SectorCount * SectorSize));
+            currentSectors += chunk.SectorCount;
+        }
+        if (current.Count > 0)
+            buckets.Add(current);
+
+        if (buckets.Count > 9)
+            throw new InvalidOperationException(
+                $"Play All VOB aliases require {buckets.Count} files, exceeding DVD-Video limit of 9 VOB files per VTS.");
+
+        var result = new List<FinalizedFileEntry>(buckets.Count);
+        for (int i = 0; i < buckets.Count; i++)
+        {
+            var extents = buckets[i];
+            long totalBytes = extents.Sum(e => e.SizeBytes);
+            result.Add(new FinalizedFileEntry(
+                FileName: $"VTS_{playAllVtsNum:00}_{i + 1}.VOB",
+                StartLba: extents[0].StartLba,
+                SizeBytes: totalBytes,
+                Extents: extents.Count > 1 ? extents : null));
+        }
+        return result;
+    }
+
+    private static byte[] BuildPlayAllVtsIfo(
+        IReadOnlyList<DiscoveredVtsTitle> titles,
+        int allVtsIfoLba,
+        int firstAllVobLba,
+        out int allVtsBupLba,
+        out int chapterCount)
+    {
+        // Determine frame rate flag from title 1 PGC (default 25fps = 0x40)
+        byte frameRateFlags = 0x40;
+        byte[]? firstPgcTemplate = null;
+        if (titles[0].RawIfoBytes.Length >= SectorSize)
+        {
+            var r0 = titles[0].RawIfoBytes;
+            uint pgcit0 = BinaryPrimitives.ReadUInt32BigEndian(r0.AsSpan(0xCC, 4));
+            if (pgcit0 > 0 && (int)pgcit0 * SectorSize + 16 <= r0.Length)
+            {
+                int off0 = (int)pgcit0 * SectorSize;
+                int pgc0 = off0 + (int)BinaryPrimitives.ReadUInt32BigEndian(r0.AsSpan(off0 + 12, 4));
+                if (pgc0 + 0xEC <= r0.Length)
+                {
+                    firstPgcTemplate = r0.AsSpan(pgc0, 0xEC).ToArray();
+                    if ((firstPgcTemplate[7] & 0xC0) != 0)
+                        frameRateFlags = (byte)(firstPgcTemplate[7] & 0xC0);
+                }
+            }
+        }
+
+        var cells = new List<(byte[] Playback24, ushort VobId, byte CellId, uint StartSec, uint EndSec)>();
+        var programMap = new List<byte>();
+        var vobus = new List<uint>();
+
+        uint vobBase = 0;
+        for (int tIdx = 0; tIdx < titles.Count; tIdx++)
+        {
+            var title = titles[tIdx];
+            var rawIfo = title.RawIfoBytes;
+            ushort vobId = (ushort)(tIdx + 1);
+            bool extractedCells = false;
+
+            if (rawIfo.Length >= SectorSize)
+            {
+                uint pgcitSec = BinaryPrimitives.ReadUInt32BigEndian(rawIfo.AsSpan(0xCC, 4));
+                if (pgcitSec > 0 && (int)pgcitSec * SectorSize + 16 <= rawIfo.Length)
+                {
+                    int off = (int)pgcitSec * SectorSize;
+                    int pgcOff = off + (int)BinaryPrimitives.ReadUInt32BigEndian(rawIfo.AsSpan(off + 12, 4));
+                    if (pgcOff + 0xEC <= rawIfo.Length)
+                    {
+                        int nrProgs = rawIfo[pgcOff + 2];
+                        int nrCells = rawIfo[pgcOff + 3];
+                        int srcProgMapOff = BinaryPrimitives.ReadUInt16BigEndian(rawIfo.AsSpan(pgcOff + 0xE6, 2));
+                        int srcCellPlayOff = BinaryPrimitives.ReadUInt16BigEndian(rawIfo.AsSpan(pgcOff + 0xE8, 2));
+
+                        if (nrCells > 0 && srcCellPlayOff > 0 && pgcOff + srcCellPlayOff + nrCells * 24 <= rawIfo.Length)
+                        {
+                            int baseCellIdx = cells.Count;
+                            for (int c = 0; c < nrCells; c++)
+                            {
+                                var pb = rawIfo.AsSpan(pgcOff + srcCellPlayOff + c * 24, 24).ToArray();
+                                if (c == 0 && tIdx > 0)
+                                {
+                                    // Title boundary: non-seamless + STC discontinuity
+                                    pb[0] = (byte)((pb[0] & ~0x08) | 0x02);
+                                }
+
+                                uint firstSec = BinaryPrimitives.ReadUInt32BigEndian(pb.AsSpan(0x08, 4)) + vobBase;
+                                uint ilvuEnd = BinaryPrimitives.ReadUInt32BigEndian(pb.AsSpan(0x0C, 4));
+                                uint lastVobu = BinaryPrimitives.ReadUInt32BigEndian(pb.AsSpan(0x10, 4)) + vobBase;
+                                uint lastSec = BinaryPrimitives.ReadUInt32BigEndian(pb.AsSpan(0x14, 4)) + vobBase;
+
+                                BinaryPrimitives.WriteUInt32BigEndian(pb.AsSpan(0x08, 4), firstSec);
+                                if (ilvuEnd != 0)
+                                    BinaryPrimitives.WriteUInt32BigEndian(pb.AsSpan(0x0C, 4), ilvuEnd + vobBase);
+                                BinaryPrimitives.WriteUInt32BigEndian(pb.AsSpan(0x10, 4), lastVobu);
+                                BinaryPrimitives.WriteUInt32BigEndian(pb.AsSpan(0x14, 4), lastSec);
+
+                                cells.Add((pb, vobId, (byte)Math.Min(255, c + 1), firstSec, lastSec));
+                            }
+
+                            if (nrProgs > 0 && srcProgMapOff > 0 && pgcOff + srcProgMapOff + nrProgs <= rawIfo.Length)
+                            {
+                                for (int p = 0; p < nrProgs && programMap.Count < 255; p++)
+                                {
+                                    int mapped = baseCellIdx + rawIfo[pgcOff + srcProgMapOff + p];
+                                    programMap.Add((byte)Math.Min(255, mapped));
+                                }
+                            }
+                            else if (programMap.Count < 255)
+                            {
+                                programMap.Add((byte)Math.Min(255, baseCellIdx + 1));
+                            }
+
+                            extractedCells = true;
+                        }
+                    }
+                }
+
+                bool extractedVobus = false;
+                uint vobuSec = BinaryPrimitives.ReadUInt32BigEndian(rawIfo.AsSpan(0xE4, 4));
+                if (vobuSec > 0 && (int)vobuSec * SectorSize + 4 <= rawIfo.Length)
+                {
+                    int vOff = (int)vobuSec * SectorSize;
+                    uint endByte = BinaryPrimitives.ReadUInt32BigEndian(rawIfo.AsSpan(vOff, 4));
+                    if (endByte >= 7 && vOff + (int)endByte + 1 <= rawIfo.Length)
+                    {
+                        int count = (int)((endByte + 1 - 4) / 4);
+                        for (int v = 0; v < count; v++)
+                        {
+                            uint entry = BinaryPrimitives.ReadUInt32BigEndian(rawIfo.AsSpan(vOff + 4 + v * 4, 4));
+                            vobus.Add(entry + vobBase);
+                        }
+                        extractedVobus = count > 0;
+                    }
+                }
+                if (!extractedVobus)
+                    vobus.Add(vobBase);
+            }
+            else
+            {
+                vobus.Add(vobBase);
+            }
+
+            if (!extractedCells)
+            {
+                uint startSec = vobBase;
+                uint endSec = vobBase + (uint)Math.Max(0, title.VobSectorCount - 1);
+                var pb = new byte[24];
+                pb[0] = tIdx > 0 ? (byte)0x02 : (byte)0x00;
+                WriteDvdBcdDuration(pb.AsSpan(4, 4), title.Duration, frameRateFlags);
+                BinaryPrimitives.WriteUInt32BigEndian(pb.AsSpan(0x08, 4), startSec);
+                BinaryPrimitives.WriteUInt32BigEndian(pb.AsSpan(0x10, 4), startSec);
+                BinaryPrimitives.WriteUInt32BigEndian(pb.AsSpan(0x14, 4), endSec);
+                cells.Add((pb, vobId, 1, startSec, endSec));
+                if (programMap.Count < 255)
+                    programMap.Add((byte)Math.Min(255, cells.Count));
+            }
+
+            vobBase += (uint)title.VobSectorCount;
+        }
+
+        // Guard PGC 1-byte cell count limit (max 255 cells)
+        if (cells.Count > 255)
+        {
+            cells.Clear();
+            programMap.Clear();
+            uint cur = 0;
+            for (int tIdx = 0; tIdx < titles.Count && cells.Count < 255; tIdx++)
+            {
+                var title = titles[tIdx];
+                uint startSec = cur;
+                uint endSec = cur + (uint)Math.Max(0, title.VobSectorCount - 1);
+                var pb = new byte[24];
+                pb[0] = tIdx > 0 ? (byte)0x02 : (byte)0x00;
+                WriteDvdBcdDuration(pb.AsSpan(4, 4), title.Duration, frameRateFlags);
+                BinaryPrimitives.WriteUInt32BigEndian(pb.AsSpan(0x08, 4), startSec);
+                BinaryPrimitives.WriteUInt32BigEndian(pb.AsSpan(0x10, 4), startSec);
+                BinaryPrimitives.WriteUInt32BigEndian(pb.AsSpan(0x14, 4), endSec);
+                cells.Add((pb, (ushort)(tIdx + 1), 1, startSec, endSec));
+                programMap.Add((byte)cells.Count);
+                cur += (uint)title.VobSectorCount;
+            }
+        }
+
+        chapterCount = Math.Clamp(programMap.Count, 1, 99);
+        TimeSpan totalDuration = TimeSpan.Zero;
+        foreach (var t in titles)
+            totalDuration += t.Duration;
+
+        // Build VTS_PTT_SRPT (Sector 1)
+        int pttBytesLen = 12 + chapterCount * 4;
+        int pttSectors = (pttBytesLen + SectorSize - 1) / SectorSize;
+        var pttSec = new byte[pttSectors * SectorSize];
+        BinaryPrimitives.WriteUInt16BigEndian(pttSec.AsSpan(0, 2), 1); // nr_of_srpts
+        BinaryPrimitives.WriteUInt32BigEndian(pttSec.AsSpan(4, 4), (uint)(pttBytesLen - 1));
+        BinaryPrimitives.WriteUInt32BigEndian(pttSec.AsSpan(8, 4), 12); // title 1 PTT table offset
+        for (int p = 0; p < chapterCount; p++)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(pttSec.AsSpan(12 + p * 4, 2), 1); // pgcn = 1
+            BinaryPrimitives.WriteUInt16BigEndian(pttSec.AsSpan(12 + p * 4 + 2, 2), (ushort)(p + 1)); // pgn
+        }
+
+        // Build PGC inside VTS_PGCIT
+        int progMapOff = 0xEC;
+        int cellPlayOff = progMapOff + ((programMap.Count + 1) & ~1); // align to 2 bytes
+        int cellPosOff = cellPlayOff + cells.Count * 24;
+        int pgcLen = cellPosOff + cells.Count * 4;
+        var pgc = new byte[pgcLen];
+        if (firstPgcTemplate is not null)
+        {
+            firstPgcTemplate.AsSpan(0, 0xEC).CopyTo(pgc);
+            pgc.AsSpan(0xE4, 8).Clear();
+        }
+        else
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(pgc.AsSpan(0x0C, 2), 0x8000); // Audio stream 0 active
+        }
+        pgc[0x02] = (byte)programMap.Count;
+        pgc[0x03] = (byte)cells.Count;
+        WriteDvdBcdDuration(pgc.AsSpan(0x04, 4), totalDuration, frameRateFlags);
+        BinaryPrimitives.WriteUInt16BigEndian(pgc.AsSpan(0xE6, 2), (ushort)progMapOff);
+        BinaryPrimitives.WriteUInt16BigEndian(pgc.AsSpan(0xE8, 2), (ushort)cellPlayOff);
+        BinaryPrimitives.WriteUInt16BigEndian(pgc.AsSpan(0xEA, 2), (ushort)cellPosOff);
+
+        for (int p = 0; p < programMap.Count; p++)
+            pgc[progMapOff + p] = programMap[p];
+        for (int c = 0; c < cells.Count; c++)
+        {
+            cells[c].Playback24.CopyTo(pgc.AsSpan(cellPlayOff + c * 24, 24));
+            BinaryPrimitives.WriteUInt16BigEndian(pgc.AsSpan(cellPosOff + c * 4, 2), cells[c].VobId);
+            pgc[cellPosOff + c * 4 + 2] = cells[c].CellId;
+        }
+
+        int pgcitBytesLen = 16 + pgc.Length;
+        int pgcitSectors = (pgcitBytesLen + SectorSize - 1) / SectorSize;
+        var pgcitBuf = new byte[pgcitSectors * SectorSize];
+        BinaryPrimitives.WriteUInt16BigEndian(pgcitBuf.AsSpan(0, 2), 1); // nr_of_pgci_srp
+        BinaryPrimitives.WriteUInt32BigEndian(pgcitBuf.AsSpan(4, 4), (uint)(pgcitBytesLen - 1));
+        BinaryPrimitives.WriteUInt32BigEndian(pgcitBuf.AsSpan(8, 4), 0x81000000); // Title 1 entry PGC
+        BinaryPrimitives.WriteUInt32BigEndian(pgcitBuf.AsSpan(12, 4), 16);
+        pgc.CopyTo(pgcitBuf.AsSpan(16));
+
+        // Build VTS_C_ADT
+        int cadtBytesLen = 8 + cells.Count * 12;
+        int cadtSectors = (cadtBytesLen + SectorSize - 1) / SectorSize;
+        var cadtBuf = new byte[cadtSectors * SectorSize];
+        BinaryPrimitives.WriteUInt16BigEndian(cadtBuf.AsSpan(0, 2), (ushort)titles.Count);
+        BinaryPrimitives.WriteUInt32BigEndian(cadtBuf.AsSpan(4, 4), (uint)(cadtBytesLen - 1));
+        for (int c = 0; c < cells.Count; c++)
+        {
+            int o = 8 + c * 12;
+            BinaryPrimitives.WriteUInt16BigEndian(cadtBuf.AsSpan(o, 2), cells[c].VobId);
+            cadtBuf[o + 2] = cells[c].CellId;
+            BinaryPrimitives.WriteUInt32BigEndian(cadtBuf.AsSpan(o + 4, 4), cells[c].StartSec);
+            BinaryPrimitives.WriteUInt32BigEndian(cadtBuf.AsSpan(o + 8, 4), cells[c].EndSec);
+        }
+
+        // Build VTS_VOBU_ADMAP
+        int vobuBytesLen = 4 + vobus.Count * 4;
+        int vobuSectors = (vobuBytesLen + SectorSize - 1) / SectorSize;
+        var vobuBuf = new byte[vobuSectors * SectorSize];
+        BinaryPrimitives.WriteUInt32BigEndian(vobuBuf.AsSpan(0, 4), (uint)(vobuBytesLen - 1));
+        for (int v = 0; v < vobus.Count; v++)
+            BinaryPrimitives.WriteUInt32BigEndian(vobuBuf.AsSpan(4 + v * 4, 4), vobus[v]);
+
+        int pttStartSec = 1;
+        int pgcitStartSec = pttStartSec + pttSectors;
+        int cadtStartSec = pgcitStartSec + pgcitSectors;
+        int vobuStartSec = cadtStartSec + cadtSectors;
+        int ifoSectors = vobuStartSec + vobuSectors;
+
+        allVtsBupLba = AlignUp(allVtsIfoLba + ifoSectors + EccBlockSectors, EccBlockSectors);
+        int vtsLastSector = (allVtsBupLba - allVtsIfoLba) + ifoSectors - 1;
+
+        var sec0 = new byte[SectorSize];
+        "DVDVIDEO-VTS"u8.CopyTo(sec0.AsSpan(0, 12));
+        BinaryPrimitives.WriteUInt32BigEndian(sec0.AsSpan(0x0C, 4), (uint)vtsLastSector);
+        BinaryPrimitives.WriteUInt32BigEndian(sec0.AsSpan(0x1C, 4), (uint)(ifoSectors - 1));
+        BinaryPrimitives.WriteUInt16BigEndian(sec0.AsSpan(0x20, 2), 0x0011);
+        if (titles[0].RawIfoBytes.Length >= 0x400)
+        {
+            titles[0].RawIfoBytes.AsSpan(0x22, 4).CopyTo(sec0.AsSpan(0x22, 4));
+            titles[0].RawIfoBytes.AsSpan(0x100, 0x300).CopyTo(sec0.AsSpan(0x100, 0x300));
+        }
+        BinaryPrimitives.WriteUInt32BigEndian(sec0.AsSpan(0x80, 4), 0x000007FF);
+        BinaryPrimitives.WriteUInt32BigEndian(sec0.AsSpan(0xC0, 4), 0); // vtsm_vobs
+        BinaryPrimitives.WriteUInt32BigEndian(sec0.AsSpan(0xC4, 4), firstAllVobLba > allVtsIfoLba ? (uint)(firstAllVobLba - allVtsIfoLba) : (uint)ifoSectors);
+        BinaryPrimitives.WriteUInt32BigEndian(sec0.AsSpan(0xC8, 4), (uint)pttStartSec);
+        BinaryPrimitives.WriteUInt32BigEndian(sec0.AsSpan(0xCC, 4), (uint)pgcitStartSec);
+        BinaryPrimitives.WriteUInt32BigEndian(sec0.AsSpan(0xE0, 4), (uint)cadtStartSec);
+        BinaryPrimitives.WriteUInt32BigEndian(sec0.AsSpan(0xE4, 4), (uint)vobuStartSec);
+
+        return Concat(sec0, pttSec, pgcitBuf, cadtBuf, vobuBuf);
+    }
+
+    private static byte[] BuildVmgIfo(
+        IReadOnlyList<DiscoveredVtsTitle> titles,
+        int vmgIfoLba,
+        out int vmgBupLba,
+        (int IfoStartLba, int ChapterCount)? playAllEntry = null)
+    {
+        int nVts = titles.Count + (playAllEntry.HasValue ? 1 : 0);
         int atrtByteSize = 8 + 4 * nVts + 0x308 * nVts;
         int atrtSectors = (atrtByteSize + SectorSize - 1) / SectorSize;
         int ifoSectors = 3 + atrtSectors; // Sec 0: VMGI_MAT+FP_PGC, Sec 1: TT_SRPT, Sec 2: VMGM_PGCI_UT, Sec 3..: VMG_VTS_ATRT
@@ -1065,7 +1481,7 @@ public sealed class DvdFinalizerService
         var sec1 = new byte[SectorSize];
         BinaryPrimitives.WriteUInt16BigEndian(sec1.AsSpan(0, 2), (ushort)nVts);
         BinaryPrimitives.WriteUInt32BigEndian(sec1.AsSpan(4, 4), (uint)(8 + 12 * nVts - 1));
-        for (int i = 0; i < nVts; i++)
+        for (int i = 0; i < titles.Count; i++)
         {
             var t = titles[i];
             int o = 8 + i * 12;
@@ -1076,6 +1492,17 @@ public sealed class DvdFinalizerService
             sec1[o + 6] = (byte)t.TitleNumber;
             sec1[o + 7] = 1;
             BinaryPrimitives.WriteUInt32BigEndian(sec1.AsSpan(o + 8, 4), (uint)t.IfoStartLba);
+        }
+        if (playAllEntry is var (paIfoLba, paChapters))
+        {
+            int o = 8 + titles.Count * 12;
+            sec1[o + 0] = 0x3C;
+            sec1[o + 1] = 1;
+            BinaryPrimitives.WriteUInt16BigEndian(sec1.AsSpan(o + 2, 2), (ushort)Math.Clamp(paChapters, 1, 99));
+            BinaryPrimitives.WriteUInt16BigEndian(sec1.AsSpan(o + 4, 2), 0);
+            sec1[o + 6] = (byte)(titles.Count + 1);
+            sec1[o + 7] = 1;
+            BinaryPrimitives.WriteUInt32BigEndian(sec1.AsSpan(o + 8, 4), (uint)paIfoLba);
         }
 
         // Sector 2: VMGM_PGCI_UT (1 language unit 'en', PGC 1 = Title Menu -> JumpTT 1, PGC 2 = Exit)
@@ -1115,7 +1542,7 @@ public sealed class DvdFinalizerService
             int off = firstAttrOff + i * 0x308;
             BinaryPrimitives.WriteUInt32BigEndian(atrtBuf.AsSpan(8 + i * 4, 4), (uint)off);
             BinaryPrimitives.WriteUInt32BigEndian(atrtBuf.AsSpan(off, 4), 0x00000307);
-            var rawIfo = titles[i].RawIfoBytes;
+            var rawIfo = i < titles.Count ? titles[i].RawIfoBytes : titles[0].RawIfoBytes;
             if (rawIfo.Length >= 0x400)
             {
                 rawIfo.AsSpan(0x22, 4).CopyTo(atrtBuf.AsSpan(off + 4, 4));
@@ -1155,7 +1582,7 @@ public sealed class DvdFinalizerService
         BinaryPrimitives.WriteUInt32BigEndian(dst.Slice(4, 4), val);
     }
 
-    private static byte[] BuildIsoDirRecord(byte[] nameBytes, int lba, uint size, bool isDir, DateTime dt)
+    private static byte[] BuildIsoDirRecord(byte[] nameBytes, int lba, uint size, bool isDir, DateTime dt, bool multiExtent = false)
     {
         int rawLen = 33 + nameBytes.Length;
         int len = (rawLen & 1) == 1 ? rawLen + 1 : rawLen;
@@ -1171,7 +1598,7 @@ public sealed class DvdFinalizerService
         rec[22] = (byte)dt.Minute;
         rec[23] = (byte)dt.Second;
         rec[24] = 0;
-        rec[25] = isDir ? (byte)0x02 : (byte)0x00;
+        rec[25] = isDir ? (byte)0x02 : (multiExtent ? (byte)0x80 : (byte)0x00);
         WriteIsoBoth16(rec.AsSpan(28, 4), 1);
         rec[32] = (byte)nameBytes.Length;
         nameBytes.CopyTo(rec.AsSpan(33));
@@ -1563,12 +1990,40 @@ public sealed class DvdFinalizerService
         long infoLen,
         int dataLbn,
         ulong uid,
+        DateTime dt) =>
+        BuildUdfFeMultiExtent(feLbn, isDir, linkCount, infoLen, [(dataLbn, infoLen)], uid, dt);
+
+    private static byte[] BuildUdfFeMultiExtent(
+        int feLbn,
+        ushort linkCount,
+        long infoLen,
+        IReadOnlyList<(int DataLbn, long SizeBytes)> extents,
+        ulong uid,
+        DateTime dt) =>
+        BuildUdfFeMultiExtent(feLbn, isDir: false, linkCount, infoLen, extents, uid, dt);
+
+    private static byte[] BuildUdfFeMultiExtent(
+        int feLbn,
+        bool isDir,
+        ushort linkCount,
+        long infoLen,
+        IReadOnlyList<(int DataLbn, long SizeBytes)> extents,
+        ulong uid,
         DateTime dt)
     {
-        if (infoLen < 0 || infoLen > 0x3FFFFFFF)
-            throw new ArgumentOutOfRangeException(nameof(infoLen), $"UDF 1.02 Short AD extent exceeds 1 GiB limit ({infoLen} bytes).");
+        int adLen = extents.Count * 8;
+        if (16 + 160 + adLen > SectorSize)
+            throw new ArgumentOutOfRangeException(nameof(extents), $"Too many UDF extents ({extents.Count}) for a single FE sector.");
 
-        var body = new byte[160 + 8];
+        long recordedBlocks = 0;
+        foreach (var (_, sz) in extents)
+        {
+            if (sz < 0 || sz > 0x3FFFFFFF)
+                throw new ArgumentOutOfRangeException(nameof(extents), $"UDF 1.02 Short AD extent exceeds 1 GiB limit ({sz} bytes).");
+            recordedBlocks += (sz + SectorSize - 1) / SectorSize;
+        }
+
+        var body = new byte[160 + adLen];
         // ICBTag (20 bytes at body 0..19)
         BinaryPrimitives.WriteUInt16LittleEndian(body.AsSpan(4, 2), 4);            // StrategyType = 4
         BinaryPrimitives.WriteUInt16LittleEndian(body.AsSpan(8, 2), 1);            // MaxEntries = 1
@@ -1580,17 +2035,20 @@ public sealed class DvdFinalizerService
         BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(28, 4), isDir ? 0x14A5u : 0x1084u);
         BinaryPrimitives.WriteUInt16LittleEndian(body.AsSpan(32, 2), linkCount);
         BinaryPrimitives.WriteUInt64LittleEndian(body.AsSpan(40, 8), (ulong)infoLen);
-        BinaryPrimitives.WriteUInt64LittleEndian(body.AsSpan(48, 8), (ulong)((infoLen + SectorSize - 1) / SectorSize));
+        BinaryPrimitives.WriteUInt64LittleEndian(body.AsSpan(48, 8), (ulong)recordedBlocks);
         BuildUdfTimestamp(dt).CopyTo(body.AsSpan(56));
         BuildUdfTimestamp(dt).CopyTo(body.AsSpan(68));
         BuildUdfTimestamp(dt).CopyTo(body.AsSpan(80));
         BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(92, 4), 1);           // Checkpoint
         BuildUdfRegId("*CDBurner10").CopyTo(body.AsSpan(112));
         BinaryPrimitives.WriteUInt64LittleEndian(body.AsSpan(144, 8), uid);
-        BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(156, 4), 8);          // LengthOfAllocationDescriptors
-        // Short AD (8 bytes)
-        BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(160, 4), (uint)infoLen);
-        BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(164, 4), (uint)dataLbn);
+        BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(156, 4), (uint)adLen); // LengthOfAllocationDescriptors
+        for (int i = 0; i < extents.Count; i++)
+        {
+            int o = 160 + i * 8;
+            BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(o, 4), (uint)extents[i].SizeBytes);
+            BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(o + 4, 4), (uint)extents[i].DataLbn);
+        }
 
         return PadSector(BuildUdfTag(261, feLbn, body));
     }

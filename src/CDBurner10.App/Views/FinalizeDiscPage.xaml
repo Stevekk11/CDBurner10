@@ -138,6 +138,11 @@
                             HorizontalAlignment="Left" />
 
                         <CheckBox
+                            x:Name="IncludePlayAllCheckBox"
+                            Content="Include a 'Play All' title pointing to all titles (for ripping all titles at once)"
+                            IsChecked="True" />
+
+                        <CheckBox
                             x:Name="EjectAfterFinalizeCheckBox"
                             Content="Eject disc after finalizing"
                             IsChecked="False" />

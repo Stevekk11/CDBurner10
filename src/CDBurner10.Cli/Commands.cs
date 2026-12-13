@@ -525,6 +525,7 @@ internal static class Commands
 
         string? label = options.Arguments.TryGetValue("-name", out var nameArg) ? nameArg : null;
         bool eject = options.Flags.Contains("-eject");
+        bool includePlayAll = options.Flags.Contains("-playall");
         int lastPct = -1;
         var progress = new Progress<BurnProgress>(p =>
         {
@@ -542,7 +543,8 @@ internal static class Commands
                 {
                     Drive = drive,
                     VolumeLabel = label,
-                    EjectAfterFinalize = eject
+                    EjectAfterFinalize = eject,
+                    IncludePlayAllTitle = includePlayAll
                 },
                 analysis,
                 progress).GetAwaiter().GetResult();
