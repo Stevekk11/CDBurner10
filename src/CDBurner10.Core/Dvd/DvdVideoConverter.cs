@@ -755,7 +755,11 @@ public static class DvdVideoConverter
         try
         {
             long sampleBytes = await Task.Run(() =>
-                    UnfinalizedDvdReader.ReadSampleToFile(driveLetter, tempSample, scan.FirstMpegSector, 1024 * 1024,
+                    UnfinalizedDvdReader.ReadSampleToFile(
+                        driveLetter,
+                        tempSample,
+                        scan.FirstMpegSector,
+                        UnfinalizedDvdReader.DefaultProbeSampleBytes,
                         ct),
                 ct);
             if (sampleBytes <= 0)
@@ -1216,6 +1220,27 @@ public static class DvdVideoConverter
         return args;
     }
 
+    internal static string FormatUnfinalizedReadSummary(UnfinalizedDvdReadResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        double mb = result.BytesWritten / (1024.0 * 1024.0);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"Unfinalized DVD read summary: {result.SectorsWritten:N0} MPEG-2 sectors ({mb:0.1} MB, LBA {result.StartSector:N0}..{result.EndSector:N0}), {result.SkippedUnreadableSectors:N0} unreadable sector(s) skipped in {result.Elapsed:hh\\:mm\\:ss}.");
+    }
+
+    internal static string FormatDvdWalkSummary(DvdWalkResult result, int? chapterNumber = null)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        double mb = result.BytesWritten / (1024.0 * 1024.0);
+        string scope = chapterNumber is > 0
+            ? $"Title {result.TitleNumber}, Ch {chapterNumber.Value}"
+            : $"Title {result.TitleNumber}";
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"DVD read summary ({scope}): {result.BlocksWritten:N0} blocks ({mb:0.1} MB), {result.BadSectorCount:N0} bad sector(s), {result.SkippedPrograms} skipped program(s) in {result.Elapsed:hh\\:mm\\:ss}.");
+    }
+
     internal static string ResolveAudioMapSpecifier(
         DvdAudioTrack selectedAudio,
         int audioOrdinal,
@@ -1482,10 +1507,13 @@ public static class DvdVideoConverter
                         PreferredLanguage = selectedAudioLang
                     };
 
-                    await Task.Run(() =>
+                    var chWalkResult = await Task.Run(() =>
                             DvdNavigationWalker.WalkTitleToFile(normalizedSource, chMpgPath, walkTitle, chWalkProgress,
                                 ct, walkOpts),
                         ct);
+                    progress?.Report(new DvdMp4Progress(
+                        -1, 0, 0, TimeSpan.Zero, string.Empty,
+                        LogLine: FormatDvdWalkSummary(chWalkResult, ch.ChapterNumber)));
 
                     if (File.Exists(chMpgPath) && new FileInfo(chMpgPath).Length > 0)
                     {
@@ -1546,10 +1574,13 @@ public static class DvdVideoConverter
                     TargetChapter = Math.Max(0, options.ChapterNumber),
                     PreferredLanguage = selectedAudioLang
                 };
-                await Task.Run(() =>
+                var walkResult = await Task.Run(() =>
                         DvdNavigationWalker.WalkTitleToFile(normalizedSource, tempWalkedMpg, walkTitle, walkProgress,
                             ct, walkOpts),
                     ct);
+                progress?.Report(new DvdMp4Progress(
+                    -1, 0, 0, TimeSpan.Zero, string.Empty,
+                    LogLine: FormatDvdWalkSummary(walkResult)));
 
                 inputForFfmpeg = tempWalkedMpg;
                 isPreWalked = true;
@@ -1767,7 +1798,10 @@ public static class DvdVideoConverter
                         {
                             string dl = rawDriveLetter.ToString();
                             var scan = info.UnfinalizedScan;
-                            UnfinalizedDvdReader.ReadToStream(dl, bufferedPipe, scan, rawProgress, ct);
+                            UnfinalizedDvdReadResult readResult = UnfinalizedDvdReader.ReadToStream(dl, bufferedPipe, scan, rawProgress, ct);
+                            progress?.Report(new DvdMp4Progress(
+                                -1, 0, 0, TimeSpan.Zero, string.Empty,
+                                LogLine: FormatUnfinalizedReadSummary(readResult)));
                         }
                         else
                         {
@@ -1784,7 +1818,10 @@ public static class DvdVideoConverter
                                 TargetChapter = Math.Max(0, options.ChapterNumber),
                                 PreferredLanguage = selectedAudioLang
                             };
-                            DvdNavigationWalker.WalkTitleToStream(normalizedSource, bufferedPipe, walkTitle, rawProgress, ct, walkOpts);
+                            DvdWalkResult walkResult = DvdNavigationWalker.WalkTitleToStream(normalizedSource, bufferedPipe, walkTitle, rawProgress, ct, walkOpts);
+                            progress?.Report(new DvdMp4Progress(
+                                -1, 0, 0, TimeSpan.Zero, string.Empty,
+                                LogLine: FormatDvdWalkSummary(walkResult)));
                         }
 
                         bufferedPipe.Complete();

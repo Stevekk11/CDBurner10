@@ -523,4 +523,39 @@ public sealed class DvdVideoConverterTests
         Assert.Contains("\"channels\": 2", json); // Proves 0x81 (stereo) was selected over 0x80 (mono) despite AudioOrdinal=0!
         Assert.Contains("\"language\": \"ces\"", json);
     }
+
+    [Fact]
+    public void UnfinalizedProbeSampleAndSummaryFormatting_Report20MbAndSectorCounts()
+    {
+        Assert.Equal(20L * 1024 * 1024, CDBurner10.Core.Burning.UnfinalizedDvdReader.DefaultProbeSampleBytes);
+
+        var readResult = new CDBurner10.Core.Burning.UnfinalizedDvdReadResult(
+            StartSector: 1840,
+            EndSector: 1_900_000,
+            SectorsWritten: 1_890_000,
+            BytesWritten: 1_890_000L * 2048,
+            SkippedUnreadableSectors: 128,
+            Elapsed: TimeSpan.FromMinutes(7) + TimeSpan.FromSeconds(9));
+
+        string unfinalizedSummary = DvdVideoConverter.FormatUnfinalizedReadSummary(readResult);
+        Assert.Contains("1,890,000 MPEG-2 sectors", unfinalizedSummary);
+        Assert.Contains("1,840..1,900,000", unfinalizedSummary);
+        Assert.Contains("128 unreadable sector(s) skipped", unfinalizedSummary);
+        Assert.Contains("00:07:09", unfinalizedSummary);
+
+        var walkResult = new CDBurner10.Core.Burning.DvdWalkResult(
+            TitleNumber: 1,
+            Parts: 11,
+            BlocksWritten: 2_000_000,
+            BytesWritten: 2_000_000L * 2048,
+            Elapsed: TimeSpan.FromMinutes(8),
+            BadSectorCount: 32,
+            SkippedPrograms: 1);
+
+        string walkSummary = DvdVideoConverter.FormatDvdWalkSummary(walkResult);
+        Assert.Contains("Title 1", walkSummary);
+        Assert.Contains("2,000,000 blocks", walkSummary);
+        Assert.Contains("32 bad sector(s)", walkSummary);
+        Assert.Contains("1 skipped program(s)", walkSummary);
+    }
 }

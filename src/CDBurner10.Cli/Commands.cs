@@ -458,7 +458,12 @@ internal static class Commands
             int lastPercent = -1;
             var progress = new Progress<DvdMp4Progress>(p =>
             {
-                if (p.Percent != lastPercent)
+                if (!string.IsNullOrWhiteSpace(p.LogLine))
+                {
+                    Console.WriteLine(p.LogLine);
+                }
+
+                if (p.Percent >= 0 && p.Percent != lastPercent)
                 {
                     lastPercent = p.Percent;
                     Console.WriteLine("{0}% ({1:0.0}x, {2:0} fps)", p.Percent, p.Speed, p.Fps);

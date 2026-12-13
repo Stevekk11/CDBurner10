@@ -28,6 +28,7 @@ public static class UnfinalizedDvdReader
     public const int BlockSize = 2048;
     public const int EccBlockSectors = 16;
     public const int ChunkSectors = 64;
+    public const long DefaultProbeSampleBytes = 20L * 1024 * 1024;
     private const int MaxInitialScanSectors = 65536; // First 128 MB
     private const int MaxTrailingUnreadableSectors = 2048; // 4 MB of blank media -> end of recording
 
@@ -159,14 +160,14 @@ public static class UnfinalizedDvdReader
     }
 
     /// <summary>
-    /// Reads a small MPEG-2 sample (default 4 MB) from the first readable MPEG-2 sector
-    /// into <paramref name="outputPath"/> so ffprobe can inspect video/audio codecs and bitrate.
+    /// Reads an MPEG-2 sample (default 20 MB) from the first readable MPEG-2 sector
+    /// into <paramref name="outputPath"/> so ffprobe can inspect video/audio codecs and average bitrate.
     /// </summary>
     public static long ReadSampleToFile(
         string driveLetter,
         string outputPath,
         int startSector,
-        long maxBytes = 4 * 1024 * 1024,
+        long maxBytes = DefaultProbeSampleBytes,
         CancellationToken ct = default)
     {
         char letter = char.ToUpperInvariant(driveLetter.Trim()[0]);
@@ -180,33 +181,56 @@ public static class UnfinalizedDvdReader
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
             using var fs = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024);
-            var buf = new byte[BlockSize * EccBlockSectors];
+            var chunkBuf = new byte[BlockSize * ChunkSectors];
+            var eccBuf = new byte[BlockSize * EccBlockSectors];
             long written = 0;
             int lba = Math.Max(0, startSector);
-            int maxScan = lba + (int)(maxBytes / BlockSize) * 4;
+            long maxScan = lba + Math.Max(4096L, (maxBytes / BlockSize) * 4);
 
             while (written < maxBytes && lba < maxScan)
             {
                 ct.ThrowIfCancellationRequested();
-                if (dvdcss_seek(dvd, lba, 0) >= 0)
+                int remainingSectors = (int)Math.Clamp((maxBytes - written + BlockSize - 1) / BlockSize, 1, ChunkSectors);
+                int toRead = Math.Min(ChunkSectors, Math.Max(EccBlockSectors, remainingSectors));
+
+                int read = dvdcss_seek(dvd, lba, 0) >= 0
+                    ? dvdcss_read(dvd, chunkBuf, toRead, 0)
+                    : -1;
+                if (read > 0)
                 {
-                    int r = dvdcss_read(dvd, buf, EccBlockSectors, 0);
-                    if (r > 0)
+                    for (int i = 0; i < read && written < maxBytes; i++)
                     {
-                        for (int i = 0; i < r && written < maxBytes; i++)
+                        var slice = chunkBuf.AsSpan(i * BlockSize, BlockSize);
+                        if (IsMpeg2PackSector(slice))
                         {
-                            var slice = buf.AsSpan(i * BlockSize, BlockSize);
-                            if (IsMpeg2PackSector(slice))
-                            {
-                                fs.Write(slice);
-                                written += BlockSize;
-                            }
+                            fs.Write(slice);
+                            written += BlockSize;
                         }
-                        lba += r;
-                        continue;
                     }
+                    lba += read;
+                    continue;
                 }
-                lba += EccBlockSectors;
+
+                int eccRead = dvdcss_seek(dvd, lba, 0) >= 0
+                    ? dvdcss_read(dvd, eccBuf, EccBlockSectors, 0)
+                    : -1;
+                if (eccRead > 0)
+                {
+                    for (int i = 0; i < eccRead && written < maxBytes; i++)
+                    {
+                        var slice = eccBuf.AsSpan(i * BlockSize, BlockSize);
+                        if (IsMpeg2PackSector(slice))
+                        {
+                            fs.Write(slice);
+                            written += BlockSize;
+                        }
+                    }
+                    lba += eccRead;
+                }
+                else
+                {
+                    lba += EccBlockSectors;
+                }
             }
 
             return written;
