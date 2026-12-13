@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
         ["convert"] = typeof(ConvertIsoPage),
         ["mp4"] = typeof(DvdToMp4Page),
         ["movies"] = typeof(CopyMoviesPage),
+        ["finalize"] = typeof(FinalizeDiscPage),
         ["info"] = typeof(DriveDiscInfoPage),
         ["cover"] = typeof(CoverPrintPage),
         ["lan"] = typeof(LanControlPage),
@@ -254,6 +255,9 @@ public sealed partial class MainWindow : Window
                     return;
                 case "/oe":
                     NavigateTo("erase");
+                    return;
+                case "/of":
+                    NavigateTo("finalize");
                     return;
             }
 

@@ -63,6 +63,8 @@ internal static class Program
                 case CliCommand.WaitForDisc:
                     Commands.WaitForDisc(options.DeviceIndex);
                     break;
+                case CliCommand.Finalize:
+                    return Commands.FinalizeDvd(options.DeviceIndex, options);
                 default:
                     Commands.Eject(options.DeviceIndex);
                     break;

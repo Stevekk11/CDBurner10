@@ -134,6 +134,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Button Content="Convert to ISO" Tag="convert" Click="QuickUtilityButton_Click" />
+                        <Button Content="Finalize DVD" Tag="finalize" Click="QuickUtilityButton_Click" />
                         <Button Content="Disc &amp; Drive Info" Tag="info" Click="QuickUtilityButton_Click" />
                         <Button Content="Print Cover" Tag="cover" Click="QuickUtilityButton_Click" />
                         <Button Content="LAN Control" Tag="lan" Click="QuickUtilityButton_Click" />

@@ -483,6 +483,81 @@ internal static class Commands
         }
     }
 
+    public static int FinalizeDvd(short deviceIndex, CommandLineOptions options)
+    {
+        var drive = GetValidDrive(deviceIndex);
+        if (drive is null) return -1;
+
+        var service = new DvdFinalizerService();
+        Console.WriteLine("Scanning drive {0}:\\ ({1} {2})...", drive.Letter, drive.Vendor, drive.Product);
+        var analysis = service.InspectDisc(drive.Letter);
+
+        if (!analysis.HasDisc)
+        {
+            Console.WriteLine("No disc loaded in drive.");
+            return -1;
+        }
+
+        Console.WriteLine("Media: {0} | Status: {1} | Track 1 Reserved: {2} ({3} sectors)",
+            analysis.MediaProfileName,
+            analysis.DiscStatusText,
+            analysis.Track1IsBlankReserved ? "Open" : "No",
+            analysis.Track1FreeSectors);
+
+        foreach (var title in analysis.Titles)
+        {
+            Console.WriteLine("  " + title.SummaryLine);
+        }
+
+        if (options.Flags.Contains("-scanonly"))
+        {
+            Console.WriteLine("CanFinalize: {0}{1}",
+                analysis.CanFinalize,
+                analysis.CanFinalize ? $" (Suggested label: {analysis.SuggestedVolumeLabel})" : $" ({analysis.BlockingReason})");
+            return analysis.CanFinalize ? 0 : 1;
+        }
+
+        if (!analysis.CanFinalize)
+        {
+            Console.WriteLine("Cannot finalize disc: " + analysis.BlockingReason);
+            return -1;
+        }
+
+        string? label = options.Arguments.TryGetValue("-name", out var nameArg) ? nameArg : null;
+        bool eject = options.Flags.Contains("-eject");
+        int lastPct = -1;
+        var progress = new Progress<BurnProgress>(p =>
+        {
+            if (p.Percent != lastPct || p.Phase is BurnPhase.ClosingSession or BurnPhase.Completed)
+            {
+                lastPct = p.Percent;
+                Console.WriteLine("{0}% - {1}", p.Percent, p.Message);
+            }
+        });
+
+        try
+        {
+            var result = service.FinalizeDiscAsync(
+                new DvdFinalizationOptions
+                {
+                    Drive = drive,
+                    VolumeLabel = label,
+                    EjectAfterFinalize = eject
+                },
+                analysis,
+                progress).GetAwaiter().GetResult();
+
+            Console.WriteLine("Finalized '{0}' ({1} title(s), {2} files, status={3}) in {4:0.1}s.",
+                result.VolumeLabel, result.TitlesFinalized, result.FilesMapped, result.DiscStatusAfter, result.Elapsed.TotalSeconds);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("DVD finalization failed: " + ex.Message);
+            return -1;
+        }
+    }
+
     private static int ResolveSpeedKBps(DriveModel drive, CommandLineOptions options)
     {
         if (!options.Arguments.TryGetValue("-speed", out var speedArg))

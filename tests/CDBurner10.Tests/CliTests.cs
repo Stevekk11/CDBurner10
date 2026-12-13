@@ -41,6 +41,7 @@ public sealed class CliTests
     [InlineData("--eject", "Eject")]
     [InlineData("--load", "Load")]
     [InlineData("--wait-for-disc", "WaitForDisc")]
+    [InlineData("--finalize", "Finalize")]
     public void CommandLineOptions_ParsesAllCliCommands(string flag, string expectedName)
     {
         var opts = new CommandLineOptions([flag]);

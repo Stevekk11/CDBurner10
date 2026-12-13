@@ -132,11 +132,24 @@ internal static class ScsiOpticalDevice
         uint timeoutSeconds,
         out byte senseKey,
         out byte asc,
-        out byte ascq)
+        out byte ascq) =>
+        SendScsiCommand(handle, cdb, dataBuffer, dataDirection, timeoutSeconds, out senseKey, out asc, out ascq, out _);
+
+    public static bool SendScsiCommand(
+        SafeFileHandle handle,
+        byte[] cdb,
+        byte[]? dataBuffer,
+        byte dataDirection,
+        uint timeoutSeconds,
+        out byte senseKey,
+        out byte asc,
+        out byte ascq,
+        out byte[] senseBytes)
     {
         senseKey = 0;
         asc = 0;
         ascq = 0;
+        senseBytes = [];
 
         GCHandle pinnedData = default;
         try
@@ -188,6 +201,7 @@ internal static class ScsiOpticalDevice
                 var resp = Marshal.PtrToStructure<SCSI_PASS_THROUGH_DIRECT_WITH_SENSE>(reqPtr);
                 if (resp.Sptd.ScsiStatus != 0)
                 {
+                    senseBytes = resp.SenseBuf;
                     senseKey = (byte)(resp.SenseBuf[2] & 0x0F);
                     asc = resp.SenseBuf[12];
                     ascq = resp.SenseBuf[13];
@@ -2088,5 +2102,293 @@ internal static class ScsiOpticalDevice
                 return;
             Thread.Sleep(500);
         }
+    }
+
+    // =========================================================================
+    // DVD-R Incremental Finalization SCSI Helpers (MMC-5)
+    // =========================================================================
+
+    public sealed record RawTrackDetails(
+        int TrackNumber,
+        int SessionNumber,
+        bool IsBlank,
+        bool IsReservedTrack,
+        bool IsDamaged,
+        int StartLba,
+        int NextWritableAddress,
+        bool NextWritableAddressValid,
+        int FreeBlocks,
+        int TrackSize,
+        int LastRecordedAddress,
+        bool LastRecordedAddressValid);
+
+    public sealed record RawDiscHeaderInfo(
+        ushort CurrentProfile,
+        int DiscStatus,
+        int LastSessionStatus,
+        bool IsErasable,
+        int FirstTrack,
+        int LastTrackLastSession,
+        IReadOnlyList<RawTrackDetails> Tracks);
+
+    public static RawDiscHeaderInfo? QueryRawDiscHeaderInfo(SafeFileHandle handle)
+    {
+        ushort currentProfile = 0;
+        var cfgBuf = new byte[8];
+        byte[] cfgCdb = [0x46, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00];
+        if (SendScsiCommand(handle, cfgCdb, cfgBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+        {
+            currentProfile = BinaryPrimitives.ReadUInt16BigEndian(cfgBuf.AsSpan(6, 2));
+        }
+
+        var discBuf = new byte[34];
+        byte[] discCdb = [0x51, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)discBuf.Length, 0x00];
+        if (!SendScsiCommand(handle, discCdb, discBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+            return null;
+
+        int discStatus = discBuf[2] & 0x03;
+        int lastSessionStatus = (discBuf[2] >> 2) & 0x03;
+        bool isErasable = (discBuf[2] & 0x10) != 0;
+        int firstTrack = discBuf[3];
+        int lastTrack = discBuf[6] | (discBuf[11] << 8);
+
+        var tracks = new List<RawTrackDetails>();
+        if (firstTrack > 0 && lastTrack >= firstTrack && lastTrack <= 99)
+        {
+            for (int t = firstTrack; t <= lastTrack; t++)
+            {
+                var info = QueryRawTrackDetails(handle, t);
+                if (info is not null)
+                    tracks.Add(info);
+            }
+        }
+
+        return new RawDiscHeaderInfo(
+            currentProfile,
+            discStatus,
+            lastSessionStatus,
+            isErasable,
+            firstTrack,
+            lastTrack,
+            tracks);
+    }
+
+    public static RawTrackDetails? QueryRawTrackDetails(SafeFileHandle handle, int trackNumber)
+    {
+        var tiBuf = new byte[48];
+        byte[] tiCdb = [0x52, 0x01, 0x00, 0x00, (byte)(trackNumber >> 8), (byte)(trackNumber & 0xFF), 0x00, 0x00, (byte)tiBuf.Length, 0x00];
+        if (!SendScsiCommand(handle, tiCdb, tiBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+            return null;
+
+        int trkNum = tiBuf[2] | (tiBuf[32] << 8);
+        int sessNum = tiBuf[3] | (tiBuf[33] << 8);
+        bool damage = (tiBuf[5] & 0x20) != 0;
+        bool rt = (tiBuf[6] & 0x80) != 0;
+        bool blank = (tiBuf[6] & 0x40) != 0;
+        bool nwaValid = (tiBuf[7] & 0x01) != 0;
+        bool lraValid = (tiBuf[7] & 0x02) != 0;
+        int start = (int)BinaryPrimitives.ReadUInt32BigEndian(tiBuf.AsSpan(8, 4));
+        int nwa = (int)BinaryPrimitives.ReadUInt32BigEndian(tiBuf.AsSpan(12, 4));
+        int free = (int)BinaryPrimitives.ReadUInt32BigEndian(tiBuf.AsSpan(16, 4));
+        int size = (int)BinaryPrimitives.ReadUInt32BigEndian(tiBuf.AsSpan(24, 4));
+        int lra = (int)BinaryPrimitives.ReadUInt32BigEndian(tiBuf.AsSpan(28, 4));
+
+        return new RawTrackDetails(
+            trkNum > 0 ? trkNum : trackNumber,
+            sessNum > 0 ? sessNum : 1,
+            blank,
+            rt,
+            damage,
+            start,
+            nwa,
+            nwaValid,
+            free,
+            size,
+            lra,
+            lraValid);
+    }
+
+    public static byte[]? ReadDataSectors10(SafeFileHandle handle, int startLba, int sectorCount)
+    {
+        if (sectorCount <= 0) return [];
+        var result = new byte[sectorCount * DataSectorSize];
+        const int maxBatch = 32;
+        var batchBuf = new byte[maxBatch * DataSectorSize];
+
+        int offset = 0;
+        while (offset < sectorCount)
+        {
+            int count = Math.Min(maxBatch, sectorCount - offset);
+            int lba = startLba + offset;
+            byte[] cdb =
+            [
+                0x28, 0x00,
+                (byte)(lba >> 24), (byte)(lba >> 16), (byte)(lba >> 8), (byte)lba,
+                0x00,
+                (byte)(count >> 8), (byte)count,
+                0x00
+            ];
+
+            byte[] target = count == maxBatch ? batchBuf : new byte[count * DataSectorSize];
+            if (!SendScsiCommand(handle, cdb, target, SCSI_IOCTL_DATA_IN, 15, out _, out _, out _))
+                return null;
+
+            Buffer.BlockCopy(target, 0, result, offset * DataSectorSize, count * DataSectorSize);
+            offset += count;
+        }
+
+        return result;
+    }
+
+    public static void ConfigureDvdIncrementalFinalizeWriteParameters(SafeFileHandle handle)
+    {
+        var buf = new byte[64];
+        byte[] senseCdb = [0x5A, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)buf.Length, 0x00];
+        if (!SendScsiCommand(handle, senseCdb, buf, SCSI_IOCTL_DATA_IN, 15, out byte sk, out byte asc, out byte ascq))
+            throw new IOException($"Drive does not support MMC Write Parameters mode page 0x05 (Sense {sk:X2}/{asc:X2}/{ascq:X2}).");
+
+        int blockDescLen = BinaryPrimitives.ReadUInt16BigEndian(buf.AsSpan(6, 2));
+        int pageOff = 8 + blockDescLen;
+        if (pageOff + 10 > buf.Length || (buf[pageOff] & 0x3F) != 0x05)
+            throw new IOException("Invalid Write Parameters mode page returned by optical drive.");
+
+        int pageLen = buf[pageOff + 1] + 2;
+        int totalLen = 8 + pageLen;
+        var modeSelectBuf = new byte[totalLen];
+        Array.Copy(buf, pageOff, modeSelectBuf, 8, pageLen);
+
+        modeSelectBuf[8] &= 0x3F;      // Clear PS bit
+        modeSelectBuf[8 + 2] = 0x40;   // BUFE=1, LS_V=0, TestWrite=0, WriteType=0 (Packet/Incremental)
+        modeSelectBuf[8 + 3] = 0x04;   // MultiSession=0 (Finalize with Lead-Out), FP=0, Copy=0, TrackMode=4 (Data)
+        modeSelectBuf[8 + 4] = 0x08;   // DataBlockType=8 (Mode 1, 2048B)
+        modeSelectBuf[8 + 5] = 0x00;   // LinkSize=0 (drive default 16-sector DVD ECC block)
+        modeSelectBuf[8 + 8] = 0x00;   // SessionFormat=0
+
+        byte[] selectCdb = [0x55, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)(totalLen >> 8), (byte)(totalLen & 0xFF), 0x00];
+        if (!SendScsiCommand(handle, selectCdb, modeSelectBuf, SCSI_IOCTL_DATA_OUT, 15, out sk, out asc, out ascq))
+            throw new IOException($"Drive rejected DVD-R incremental finalization write parameters (Sense {sk:X2}/{asc:X2}/{ascq:X2}).");
+    }
+
+    public static void WriteDataSectors10EccAligned(
+        SafeFileHandle handle,
+        int startLba,
+        byte[] data,
+        Action<int, int>? onBatchWritten = null)
+    {
+        const int eccSectors = 16;
+        const int eccBytes = eccSectors * DataSectorSize;
+        if (data.Length == 0 || data.Length % eccBytes != 0)
+            throw new ArgumentException("DVD-R incremental write buffer must be a non-empty multiple of 16 sectors (32 KiB).", nameof(data));
+
+        int totalSectors = data.Length / DataSectorSize;
+        var chunk = new byte[eccBytes];
+
+        for (int offSec = 0; offSec < totalSectors; offSec += eccSectors)
+        {
+            Buffer.BlockCopy(data, offSec * DataSectorSize, chunk, 0, eccBytes);
+            int lba = startLba + offSec;
+            byte[] cdb =
+            [
+                0x2A, 0x00,
+                (byte)(lba >> 24), (byte)(lba >> 16), (byte)(lba >> 8), (byte)lba,
+                0x00,
+                0x00, (byte)eccSectors,
+                0x00
+            ];
+
+            bool wrote = false;
+            byte lastSk = 0, lastAsc = 0, lastAscq = 0;
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                if (SendScsiCommand(handle, cdb, chunk, SCSI_IOCTL_DATA_OUT, 60, out lastSk, out lastAsc, out lastAscq))
+                {
+                    wrote = true;
+                    break;
+                }
+
+                // 02/04/07 or 02/04/08 = Logical Unit Not Ready, Long Write / Operation in Progress
+                if (lastSk == 0x02 && lastAsc == 0x04 && lastAscq is 0x07 or 0x08)
+                {
+                    Thread.Sleep(400);
+                    continue;
+                }
+                break;
+            }
+
+            if (!wrote)
+                throw new IOException($"SCSI WRITE(10) failed at LBA {lba} (Sense {lastSk:X2}/{lastAsc:X2}/{lastAscq:X2}).");
+
+            onBatchWritten?.Invoke(offSec + eccSectors, totalSectors);
+        }
+    }
+
+    public static void SynchronizeCache10(SafeFileHandle handle)
+    {
+        byte[] syncCdb = [0x35, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+        if (!SendScsiCommand(handle, syncCdb, null, SCSI_IOCTL_DATA_UNSPECIFIED, 120, out byte sk, out byte asc, out byte ascq))
+        {
+            if (sk == 0x02 && asc == 0x04)
+                WaitForDriveReadyWithProgress(handle, null, maxWaitSeconds: 180);
+            else
+                throw new IOException($"SYNCHRONIZE CACHE failed (Sense {sk:X2}/{asc:X2}/{ascq:X2}).");
+        }
+        WaitForDriveReadyWithProgress(handle, null, maxWaitSeconds: 180);
+    }
+
+    public static void CloseTrackOrSessionImmed(
+        SafeFileHandle handle,
+        byte closeFunction,
+        ushort trackNumber,
+        Action<double?>? onProgress = null,
+        int maxWaitSeconds = 300)
+    {
+        byte[] closeCdb =
+        [
+            0x5B, 0x01, closeFunction, 0x00,
+            (byte)(trackNumber >> 8), (byte)(trackNumber & 0xFF),
+            0x00, 0x00, 0x00, 0x00
+        ];
+        if (!SendScsiCommand(handle, closeCdb, null, SCSI_IOCTL_DATA_UNSPECIFIED, 60, out byte sk, out byte asc, out byte ascq))
+            throw new IOException($"CLOSE TRACK/SESSION (func=0x{closeFunction:X2}, track={trackNumber}) failed (Sense {sk:X2}/{asc:X2}/{ascq:X2}).");
+
+        WaitForDriveReadyWithProgress(handle, onProgress, maxWaitSeconds);
+    }
+
+    public static void WaitForDriveReadyWithProgress(
+        SafeFileHandle handle,
+        Action<double?>? onProgress,
+        int maxWaitSeconds = 300)
+    {
+        byte[] turCdb = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+        var sw = Stopwatch.StartNew();
+
+        while (sw.Elapsed.TotalSeconds < maxWaitSeconds)
+        {
+            if (SendScsiCommand(handle, turCdb, null, SCSI_IOCTL_DATA_UNSPECIFIED, 15, out byte sk, out byte asc, out byte ascq, out byte[] sense))
+                return;
+
+            if (sk == 0x02 && asc == 0x04 && ascq is 0x01 or 0x04 or 0x07 or 0x08)
+            {
+                double? pct = null;
+                if (sense.Length >= 18 && (sense[15] & 0x80) != 0)
+                {
+                    ushort raw = BinaryPrimitives.ReadUInt16BigEndian(sense.AsSpan(16, 2));
+                    pct = raw * 100.0 / 65536.0;
+                }
+                onProgress?.Invoke(pct);
+                Thread.Sleep(1000);
+                continue;
+            }
+
+            if (sk == 0x06) // Unit Attention (media/mode changed)
+            {
+                Thread.Sleep(300);
+                continue;
+            }
+
+            Thread.Sleep(500);
+        }
+
+        throw new TimeoutException($"Timed out after {maxWaitSeconds}s waiting for optical drive to finish closing/finalizing.");
     }
 }

@@ -113,6 +113,11 @@
                         <FontIcon Glyph="&#xE714;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem Content="Finalize DVD" Tag="finalize">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE73E;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="Disc &amp; Drive Info" Tag="info">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE946;" />
