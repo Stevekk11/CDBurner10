@@ -39,6 +39,7 @@ Get-ChildItem -Path $docsDir -Recurse -Filter "*.html" | ForEach-Object {
     $updated = [regex]::Replace($updated, 'https://github\.com/Stevekk11/CDBurner10/releases/tag/v\d+\.\d+\.\d+', "https://github.com/Stevekk11/CDBurner10/releases/tag/v$shortVersion")
     $updated = [regex]::Replace($updated, '"softwareVersion"\s*:\s*"\d+\.\d+\.\d+"', "`"softwareVersion`": `"$shortVersion`"")
     $updated = [regex]::Replace($updated, 'CDBurner10-\d+\.\d+\.\d+-win-x64\.msi', "CDBurner10-$shortVersion-win-x64.msi")
+    $updated = [regex]::Replace($updated, '(\.(?:css|js))\?v=\d+\.\d+\.\d+', "`$1?v=$shortVersion")
     $updated = [regex]::Replace($updated, '\bv\d+\.\d+\.\d+\b', "v$shortVersion")
 
     if ($updated -ne $orig) {
