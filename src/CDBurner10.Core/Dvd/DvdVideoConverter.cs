@@ -157,10 +157,10 @@ public sealed record DvdMp4Options
 
     /// <summary>
     /// Stream optical single-PGC DVD reads through a 32 MB Drive Read Buffer pipe instead of direct
-    /// ffmpeg -f dvdvideo reads (helps smooth laptop drive spin-down cycles and diagnose bottlenecks;
-    /// keep off on seamless-branching Disney/Pixar discs to avoid cell-cut timestamp pauses).
+    /// ffmpeg -f dvdvideo reads (keeps optical drives at peak CAV speed; DvdNavigationWalker rebases
+    /// MPEG-PS SCR/PTS/DTS continuously across seamless-branching cell boundaries).
     /// </summary>
-    public bool UseReadBufferPipe { get; init; }
+    public bool UseReadBufferPipe { get; init; } = true;
 
     /// <summary>Optional limit, mainly useful for previews and tests.</summary>
     public TimeSpan? MaxDuration { get; init; }

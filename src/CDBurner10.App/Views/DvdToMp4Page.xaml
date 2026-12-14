@@ -251,7 +251,7 @@
                     <CheckBox
                         x:Name="UseReadBufferPipeCheckBox"
                         Content="Stream optical DVD via 32 MB Drive Read Buffer pipe"
-                        IsChecked="False"
+                        IsChecked="True"
                         Checked="UseReadBufferPipeCheckBox_Changed"
                         Unchecked="UseReadBufferPipeCheckBox_Changed" />
 

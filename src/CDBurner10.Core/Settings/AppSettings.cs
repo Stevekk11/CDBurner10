@@ -60,7 +60,7 @@ public class AppSettings
     public int CopyReadRetries { get; set; } = 3;
     public bool DvdMenuProbeTitleDetection { get; set; } = false;
     public bool UnlockDvdRiplock { get; set; } = true;
-    public bool DvdUseReadBufferPipe { get; set; } = false;
+    public bool DvdUseReadBufferPipe { get; set; } = true;
     public string TessdataPath { get; set; } = string.Empty;
     public string SubtitleOcrLanguage { get; set; } = "eng";
     public int CopyImageType { get; set; } = 0;

@@ -373,6 +373,7 @@ public static class DvdNavigationWalker
 
             int highestPartSeen = 0;
             uint highestPosSeen = 0;
+            var tsRebaser = new MpegPsTimestampRebaser();
 
             while (true)
             {
@@ -500,6 +501,7 @@ public static class DvdNavigationWalker
 
                         if (len > 0)
                         {
+                            tsRebaser.RebasePack(blockBuffer, len);
                             bufferedOutput.Write(blockBuffer, 0, len);
                             blocksWritten++;
                             blocksWrittenInSegment++;
@@ -1935,5 +1937,147 @@ public static class DvdNavigationWalker
             return true;
         }
         return false;
+    }
+}
+
+/// <summary>
+/// Rebases MPEG-2 Program Stream Pack SCR and PES PTS/DTS timestamps continuously across DVD
+/// cell/VOBU timestamp resets (common on seamless-branching Disney/Pixar discs).
+/// Applying the exact same 90 kHz offset to SCR, video PTS/DTS, audio PTS, and subpicture PTS
+/// preserves A/V sync within each cell while eliminating ffmpeg ts_discont double-offset freezes.
+/// </summary>
+internal sealed class MpegPsTimestampRebaser
+{
+    private const long Mask33 = 0x1FFFFFFFFL;
+    private const long BackwardThreshold = 45_000;  // 0.5 s in 90 kHz ticks
+    private const long ForwardThreshold = 180_000;  // 2.0 s in 90 kHz ticks
+    private const long CellStepTicks = 3_600;       // 40 ms (1 PAL frame)
+
+    private bool _hasScr;
+    private long _offset;
+    private long _lastRebasedScr;
+
+    public void RebasePack(byte[] buf, int len)
+    {
+        // Must start with an MPEG-2 Pack Header (00 00 01 BA) with MPEG-2 marker bits (01xxxxxx).
+        if (len < 14
+            || buf[0] != 0x00 || buf[1] != 0x00 || buf[2] != 0x01 || buf[3] != 0xBA
+            || (buf[4] & 0xC0) != 0x40)
+        {
+            return;
+        }
+
+        long rawScr = ReadScrBase(buf);
+        if (!_hasScr)
+        {
+            _hasScr = true;
+            _offset = 0;
+            _lastRebasedScr = rawScr;
+        }
+        else
+        {
+            long candidate = rawScr + _offset;
+            if (candidate < _lastRebasedScr - BackwardThreshold || candidate > _lastRebasedScr + ForwardThreshold)
+            {
+                _offset = (_lastRebasedScr + CellStepTicks) - rawScr;
+                candidate = _lastRebasedScr + CellStepTicks;
+            }
+            if (candidate > _lastRebasedScr)
+                _lastRebasedScr = candidate;
+        }
+
+        if (_offset != 0)
+        {
+            WriteScrBase(buf, Math.Max(0, rawScr + _offset));
+        }
+
+        // Walk PES packets inside this 2048-byte pack and apply the same offset to PTS/DTS.
+        int stuffing = buf[13] & 0x07;
+        int pos = 14 + stuffing;
+
+        if (_offset == 0)
+            return;
+
+        while (pos + 6 <= len)
+        {
+            if (buf[pos] != 0x00 || buf[pos + 1] != 0x00 || buf[pos + 2] != 0x01)
+                break;
+
+            byte streamId = buf[pos + 3];
+            int pesLen = (buf[pos + 4] << 8) | buf[pos + 5];
+
+            if (streamId == 0xBB || streamId == 0xBE || streamId == 0xBF)
+            {
+                if (pesLen == 0)
+                    break;
+                pos += 6 + pesLen;
+                continue;
+            }
+
+            if (streamId >= 0xBD && streamId <= 0xEF)
+            {
+                if (pos + 9 <= len && (buf[pos + 6] & 0xC0) == 0x80)
+                {
+                    int ptsDtsFlags = (buf[pos + 7] >> 6) & 0x03;
+                    int hdrDataLen = buf[pos + 8];
+
+                    if (ptsDtsFlags == 2 && hdrDataLen >= 5 && pos + 14 <= len)
+                    {
+                        long pts = ReadPesTimestamp(buf, pos + 9);
+                        WritePesTimestamp(buf, pos + 9, Math.Max(0, pts + _offset));
+                    }
+                    else if (ptsDtsFlags == 3 && hdrDataLen >= 10 && pos + 19 <= len)
+                    {
+                        long pts = ReadPesTimestamp(buf, pos + 9);
+                        long dts = ReadPesTimestamp(buf, pos + 14);
+                        WritePesTimestamp(buf, pos + 9, Math.Max(0, pts + _offset));
+                        WritePesTimestamp(buf, pos + 14, Math.Max(0, dts + _offset));
+                    }
+                }
+
+                if (pesLen == 0)
+                    break;
+                pos += 6 + pesLen;
+                continue;
+            }
+
+            break;
+        }
+    }
+
+    internal static long ReadScrBase(byte[] buf) =>
+        ((long)(buf[4] & 0x38) << 27)
+        | ((long)(buf[4] & 0x03) << 28)
+        | ((long)buf[5] << 20)
+        | ((long)(buf[6] & 0xF8) << 12)
+        | ((long)(buf[6] & 0x03) << 13)
+        | ((long)buf[7] << 5)
+        | ((long)(buf[8] & 0xF8) >> 3);
+
+    internal static void WriteScrBase(byte[] buf, long scr)
+    {
+        scr &= Mask33;
+        buf[4] = (byte)(0x44 | ((scr >> 27) & 0x38) | ((scr >> 28) & 0x03));
+        buf[5] = (byte)((scr >> 20) & 0xFF);
+        buf[6] = (byte)(0x04 | ((scr >> 12) & 0xF8) | ((scr >> 13) & 0x03));
+        buf[7] = (byte)((scr >> 5) & 0xFF);
+        buf[8] = (byte)((buf[8] & 0x07) | ((scr << 3) & 0xF8) | 0x04);
+    }
+
+    internal static long ReadPesTimestamp(byte[] buf, int offset) =>
+        ((long)(buf[offset] & 0x0E) << 29)
+        | ((long)buf[offset + 1] << 22)
+        | ((long)(buf[offset + 2] & 0xFE) << 14)
+        | ((long)buf[offset + 3] << 7)
+        | ((long)(buf[offset + 4] & 0xFE) >> 1);
+
+    internal static void WritePesTimestamp(byte[] buf, int offset, long ts)
+    {
+        ts &= Mask33;
+        buf[offset] = (byte)((buf[offset] & 0xF0) | ((ts >> 29) & 0x0E) | 0x01);
+        buf[offset + 1] = (byte)((ts >> 22) & 0xFF);
+        buf[offset + 2] = (byte)(((ts >> 14) & 0xFE) | 0x01);
+        buf[offset + 3] = (byte)((ts >> 7) & 0xFF);
+        buf[offset + 4] = (byte)(((ts << 1) & 0xFE) | 0x01);
     }
 }
