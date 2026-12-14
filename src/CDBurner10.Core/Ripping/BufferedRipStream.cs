@@ -1,7 +1,8 @@
+using CDBurner10.Core.Burning;
 using System.Buffers;
 using System.Runtime.ExceptionServices;
 
-namespace CDBurner10.Core.Burning;
+namespace CDBurner10.Core.Ripping;
 
 /// <summary>
 /// Bounded asynchronous producer-consumer stream buffer for optical drive ripping.

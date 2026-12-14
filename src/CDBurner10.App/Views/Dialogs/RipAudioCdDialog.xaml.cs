@@ -1,6 +1,7 @@
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Ripping;
 using CDBurner10.Core.Utilities;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

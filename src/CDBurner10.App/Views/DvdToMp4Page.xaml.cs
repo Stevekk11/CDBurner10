@@ -4,6 +4,7 @@ using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
 using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Ripping;
 using CDBurner10.Core.Dvd;
 using CDBurner10.Core.Lan;
 using Microsoft.UI.Xaml;

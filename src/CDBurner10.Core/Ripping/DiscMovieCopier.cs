@@ -1,10 +1,11 @@
+using CDBurner10.Core.Burning;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using CDBurner10.Core.Dvd;
 
-namespace CDBurner10.Core.Burning;
+namespace CDBurner10.Core.Ripping;
 
 public enum DiscMediaKind
 {

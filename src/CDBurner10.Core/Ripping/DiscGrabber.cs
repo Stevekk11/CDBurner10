@@ -1,7 +1,8 @@
+using CDBurner10.Core.Burning;
 using CDBurner10.Core.Audio;
 using CDBurner10.Core.Native;
 
-namespace CDBurner10.Core.Burning;
+namespace CDBurner10.Core.Ripping;
 
 public enum DiscReadMode
 {

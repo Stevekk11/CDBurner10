@@ -1,4 +1,5 @@
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Ripping;
 using CDBurner10.Core.Dvd;
 using CDBurner10.Core.Native;
 

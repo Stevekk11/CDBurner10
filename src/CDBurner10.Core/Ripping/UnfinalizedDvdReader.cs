@@ -1,7 +1,8 @@
+using CDBurner10.Core.Burning;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace CDBurner10.Core.Burning;
+namespace CDBurner10.Core.Ripping;
 
 public sealed record UnfinalizedDvdScanResult(
     int FirstMpegSector,

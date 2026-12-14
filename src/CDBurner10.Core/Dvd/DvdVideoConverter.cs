@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Ripping;
 
 namespace CDBurner10.Core.Dvd;
 

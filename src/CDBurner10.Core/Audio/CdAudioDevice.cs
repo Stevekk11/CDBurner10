@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Ripping;
 using CDBurner10.Core.Native;
 using Microsoft.Win32.SafeHandles;
 

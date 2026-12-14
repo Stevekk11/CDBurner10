@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using CDBurner10.Core.Native;
+using CDBurner10.Core.Ripping;
 
 namespace CDBurner10.Core.Burning;
 

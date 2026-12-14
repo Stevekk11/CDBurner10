@@ -1,3 +1,4 @@
+using CDBurner10.Core.Ripping;
 using CDBurner10.Core.Dvd;
 
 namespace CDBurner10.Tests;
@@ -311,7 +312,7 @@ public sealed class DvdVideoConverterTests
         {
             OperationType = CDBurner10.Core.Lan.LanOperationType.DvdToMp4,
             DvdTitleNumber = 1,
-            DvdChapterMode = CDBurner10.Core.Burning.DvdChapterMode.EachChapterSeparately,
+            DvdChapterMode = CDBurner10.Core.Ripping.DvdChapterMode.EachChapterSeparately,
             DvdChapterNumber = 4,
             DvdUseReadBufferPipe = true
         };
@@ -322,7 +323,7 @@ public sealed class DvdVideoConverterTests
             CDBurner10.Core.Lan.LanProtocol.JsonOptions);
 
         Assert.NotNull(restored);
-        Assert.Equal(CDBurner10.Core.Burning.DvdChapterMode.EachChapterSeparately, restored!.DvdChapterMode);
+        Assert.Equal(CDBurner10.Core.Ripping.DvdChapterMode.EachChapterSeparately, restored!.DvdChapterMode);
         Assert.Equal(4, restored.DvdChapterNumber);
         Assert.True(restored.DvdUseReadBufferPipe);
         Assert.False(new DvdMp4Options().UseReadBufferPipe);
@@ -527,9 +528,9 @@ public sealed class DvdVideoConverterTests
     [Fact]
     public void UnfinalizedProbeSampleAndSummaryFormatting_Report20MbAndSectorCounts()
     {
-        Assert.Equal(20L * 1024 * 1024, CDBurner10.Core.Burning.UnfinalizedDvdReader.DefaultProbeSampleBytes);
+        Assert.Equal(20L * 1024 * 1024, CDBurner10.Core.Ripping.UnfinalizedDvdReader.DefaultProbeSampleBytes);
 
-        var readResult = new CDBurner10.Core.Burning.UnfinalizedDvdReadResult(
+        var readResult = new CDBurner10.Core.Ripping.UnfinalizedDvdReadResult(
             StartSector: 1840,
             EndSector: 1_900_000,
             SectorsWritten: 1_890_000,
@@ -543,7 +544,7 @@ public sealed class DvdVideoConverterTests
         Assert.Contains("128 unreadable sector(s) skipped", unfinalizedSummary);
         Assert.Contains("00:07:09", unfinalizedSummary);
 
-        var walkResult = new CDBurner10.Core.Burning.DvdWalkResult(
+        var walkResult = new CDBurner10.Core.Ripping.DvdWalkResult(
             TitleNumber: 1,
             Parts: 11,
             BlocksWritten: 2_000_000,

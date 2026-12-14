@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Text;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Ripping;
 
 namespace CDBurner10.Tests;
 

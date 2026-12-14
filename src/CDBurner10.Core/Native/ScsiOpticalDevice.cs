@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Ripping;
 using CDBurner10.Core.Settings;
 using CDBurner10.Core.Utilities;
 using Microsoft.Win32.SafeHandles;

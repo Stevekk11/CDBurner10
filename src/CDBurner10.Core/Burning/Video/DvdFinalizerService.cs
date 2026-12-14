@@ -1,3 +1,4 @@
+using CDBurner10.Core.Ripping;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;

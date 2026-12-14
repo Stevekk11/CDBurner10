@@ -477,14 +477,14 @@ public static class Loc
         }
     }
 
-    public static List<CDBurner10.Core.Burning.DvdChapterChoice> LocalizeChapterChoices(
-        IReadOnlyList<CDBurner10.Core.Burning.DvdChapterChoice> choices)
+    public static List<CDBurner10.Core.Ripping.DvdChapterChoice> LocalizeChapterChoices(
+        IReadOnlyList<CDBurner10.Core.Ripping.DvdChapterChoice> choices)
     {
-        var result = new List<CDBurner10.Core.Burning.DvdChapterChoice>(choices.Count);
+        var result = new List<CDBurner10.Core.Ripping.DvdChapterChoice>(choices.Count);
         foreach (var ch in choices)
         {
             string localized;
-            if (ch.Mode == CDBurner10.Core.Burning.DvdChapterMode.EachChapterSeparately)
+            if (ch.Mode == CDBurner10.Core.Ripping.DvdChapterMode.EachChapterSeparately)
             {
                 int paren = ch.DisplayName.IndexOf('(');
                 string countStr = paren >= 0

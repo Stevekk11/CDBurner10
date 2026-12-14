@@ -1,7 +1,8 @@
+using CDBurner10.Core.Burning;
 using System.Diagnostics;
 using CDBurner10.Core.Native;
 
-namespace CDBurner10.Core.Burning;
+namespace CDBurner10.Core.Ripping;
 
 /// <summary>
 /// Reads a CSS-protected DVD through libdvdcss and writes a decrypted,
