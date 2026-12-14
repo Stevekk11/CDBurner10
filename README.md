@@ -4,6 +4,10 @@
 
 Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces aging 32-bit disc utilities with a fast, modern native app — with zero adware, zero closed-source DLLs, and drop-in compatibility for classic CDBurnerXP projects and scripts.
 
+**Report issues** if you encounter any problems or have suggestions for improvement. Please do not report issues on unofficial sites or forums.
+
+## Caution: The only official site is cdburner10.com. Do not fall for scams.
+
 [Website](https://cdburner10.com/) · [Download Releases](https://github.com/Stevekk11/CDBurner10/releases) · [CLI Reference](CLI.md) · [License (GPLv3)](LICENSE)
 
 ![CDBurner10 Home Screen](docs/assets/screenshot-home.jpg)
