@@ -209,6 +209,55 @@ h1 {
   margin-bottom: 1.1rem;
 }
 
+.star-callout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.15rem auto 1.15rem;
+}
+
+.star-callout-label {
+  font-family: "Segoe Script", "Bradley Hand", "Comic Sans MS", cursive, sans-serif;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--accent);
+  transform: rotate(-4deg) translateY(-4px);
+  letter-spacing: 0.01em;
+  user-select: none;
+}
+
+.star-callout-arrow {
+  display: block;
+  inline-size: 98px;
+  block-size: auto;
+  aspect-ratio: 2 / 1;
+  color: var(--accent);
+  flex: none;
+  pointer-events: none;
+  transform: translateY(-2px);
+}
+
+.github-star-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 6px;
+  transition: transform 0.16s ease;
+}
+
+.github-star-badge:hover {
+  transform: translateY(-1px);
+  text-decoration: none;
+}
+
+.github-star-badge img {
+  display: block;
+  block-size: 28px;
+  inline-size: auto;
+}
+
 .hero-meta {
   font-size: 0.88rem;
   color: var(--text-muted);
