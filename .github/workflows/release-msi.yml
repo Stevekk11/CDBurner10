@@ -137,8 +137,8 @@ jobs:
         if: steps.version.outputs.should_release == 'true'
         shell: pwsh
         run: |
-          # Discard in-memory version sync edits outside docs/ before rebasing onto remote branch
-          git checkout -- Directory.Build.props src/
+          # Discard in-memory version sync edits before rebasing onto remote branch
+          git checkout -- Directory.Build.props src/ docs/
           git pull --rebase origin "${{ github.ref_name }}"
           ./installer/sync-website-version.ps1 -Version "${{ steps.version.outputs.full_version }}" -SkipDeploy
           if (-not [string]::IsNullOrWhiteSpace((git status --porcelain docs/))) {
@@ -158,4 +158,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          ./installer/sync-website-version.ps1 -Version "${{ steps.version.outputs.full_version }}"
+          if ([string]::IsNullOrWhiteSpace($env:CLOUDFLARE_API_TOKEN)) {
+            Write-Host "::warning::CLOUDFLARE_API_TOKEN GitHub secret is not set; skipping automatic Cloudflare Pages deploy."
+            exit 0
+          }
+          ./installer/sync-website-version.ps1 -Version "${{ steps.version.outputs.full_version }}" -Deploy

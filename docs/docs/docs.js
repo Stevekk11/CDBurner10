@@ -41,7 +41,9 @@
     const drawerNavTarget = document.getElementById('drawer-nav-target');
 
     if (desktopNav && drawerNavTarget) {
-      drawerNavTarget.innerHTML = desktopNav.innerHTML;
+      drawerNavTarget.replaceChildren(
+        ...Array.from(desktopNav.childNodes, (node) => node.cloneNode(true))
+      );
     }
 
     async function openDrawer() {
@@ -180,7 +182,7 @@
       const q = searchInput.value.trim().toLowerCase();
       if (!q) {
         searchResults.hidden = true;
-        searchResults.innerHTML = '';
+        searchResults.replaceChildren();
         return;
       }
       const terms = q.split(/\s+/);
@@ -190,16 +192,28 @@
       }).slice(0, 8);
 
       if (matches.length === 0) {
-        searchResults.innerHTML = '<div class="search-empty">No matching documentation sections.</div>';
+        const empty = document.createElement('div');
+        empty.className = 'search-empty';
+        empty.textContent = 'No matching documentation sections.';
+        searchResults.replaceChildren(empty);
       } else {
-        searchResults.innerHTML = matches
-          .map(
-            (m) =>
-              `<a class="search-result-item" href="${docsBase}${m.path}">` +
-              `<span class="search-result-title">${m.title}</span>` +
-              `<span class="search-result-meta">${m.section}</span></a>`
-          )
-          .join('');
+        const nodes = matches.map((m) => {
+          const link = document.createElement('a');
+          link.className = 'search-result-item';
+          link.href = `${docsBase}${m.path}`;
+
+          const title = document.createElement('span');
+          title.className = 'search-result-title';
+          title.textContent = m.title;
+
+          const meta = document.createElement('span');
+          meta.className = 'search-result-meta';
+          meta.textContent = m.section;
+
+          link.append(title, meta);
+          return link;
+        });
+        searchResults.replaceChildren(...nodes);
       }
       searchResults.hidden = false;
     });

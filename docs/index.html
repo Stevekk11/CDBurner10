@@ -196,7 +196,7 @@
           </article>
         </div>
 
-        <div class="grid grid-2" style="margin-top:1.25rem">
+        <div class="grid grid-2 mt-md">
           <article class="card">
             <h3>LAN Multi-Machine Control (TLS 1.3)</h3>
             <p>Pair CDBurner10 PCs on your local network with a shared Cluster Passphrase, then run <strong>Burn ISO</strong>, <strong>Data Disc</strong>, <strong>Copy Disc</strong>, <strong>Erase Disc</strong>, and <strong>DVD to MP4</strong> jobs across machines with live progress monitoring.</p>
@@ -327,7 +327,7 @@ cdbxpcmd.exe --dvd-to-mp4 -device:0 -output:C:\Videos\movie.mp4</code></pre>
         <div class="cta-banner">
           <div>
             <h2>Ready to burn without bloat?</h2>
-            <p class="section-lead" style="margin-bottom:0">Download CDBurner10 v10.9.6 for Windows 10 &amp; Windows 11 (64-bit). Free forever under GPLv3.</p>
+            <p class="section-lead mb-0">Download CDBurner10 v10.9.6 for Windows 10 &amp; Windows 11 (64-bit). Free forever under GPLv3.</p>
           </div>
           <a class="btn btn-primary" href="https://github.com/Stevekk11/CDBurner10/releases/download/v10.9.6/CDBurner10-10.9.6-win-x64.msi">Download v10.9.6 MSI</a>
         </div>
@@ -353,37 +353,6 @@ cdbxpcmd.exe --dvd-to-mp4 -device:0 -output:C:\Videos\movie.mp4</code></pre>
       </div>
     </div>
   </footer>
-  <script>
-    (() => {
-      const starsEl = document.getElementById('gh-stars-count');
-      const issuesEl = document.getElementById('gh-issues-count');
-      if (!starsEl || !issuesEl) return;
-      const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
-      const apply = (data) => {
-        if (typeof data.stargazers_count === 'number') {
-          starsEl.textContent = fmt(data.stargazers_count);
-        }
-        if (typeof data.open_issues_count === 'number') {
-          issuesEl.textContent = fmt(data.open_issues_count) + ' issues';
-        }
-      };
-      const cacheKey = 'cdb10-gh-repo-stats';
-      try {
-        const cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
-        if (cached && (Date.now() - cached.ts) < 600000) {
-          apply(cached.data);
-          return;
-        }
-      } catch {}
-      fetch('https://api.github.com/repos/Stevekk11/CDBurner10', { headers: { Accept: 'application/vnd.github+json' } })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!data) return;
-          apply(data);
-          try { sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: { stargazers_count: data.stargazers_count, open_issues_count: data.open_issues_count } })); } catch {}
-        })
-        .catch(() => {});
-    })();
-  </script>
+  <script src="github-stats.js?v=10.9.6" defer></script>
 </body>
 </html>

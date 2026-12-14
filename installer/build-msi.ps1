@@ -1,6 +1,7 @@
 param(
     [string]$Version = "10.9.6.0",
-    [switch]$SkipPublish
+    [switch]$SkipPublish,
+    [switch]$DeployWebsite
 )
 
 $ErrorActionPreference = "Stop"
@@ -53,6 +54,15 @@ if (Test-Path $stringsDir) {
         $json = [System.IO.File]::ReadAllText($_.FullName, $utf8NoBom)
         $json = [regex]::Replace($json, '(Version|Verze|Versi\u00f3n|Wersja|Verzia)\s+[0-9]+\.[0-9]+(\.[0-9]+)?', "`$1 $shortVer")
         [System.IO.File]::WriteAllText($_.FullName, $json, $utf8NoBom)
+    }
+}
+
+$syncWebsiteScript = Join-Path $PSScriptRoot "sync-website-version.ps1"
+if (Test-Path $syncWebsiteScript) {
+    if ($DeployWebsite) {
+        & $syncWebsiteScript -Version $Version -Deploy
+    } else {
+        & $syncWebsiteScript -Version $Version -SkipDeploy
     }
 }
 
