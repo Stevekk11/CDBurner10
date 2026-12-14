@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Configuration, Architecture &amp; Building — CDBurner10 Docs</title>
+  <meta name="description" content="CDBurner10 settings.json reference, diagnostic logging, companion Upscaler (Anime4K v4 &amp; ArtCNN), solution architecture, native x64 DLLs, and building from source on .NET 10.">
+  <link rel="canonical" href="https://cdburner10.com/docs/configuration-and-building/">
+  <link rel="icon" href="../../assets/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="../docs.css">
+</head>
+<body data-docs-base="../">
+  <a href="#content" class="skip-link visually-hidden">Skip to content</a>
+
+  <header class="docs-topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="drawer-open" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-drawer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <a class="docs-brand" href="../">
+        <img src="../../assets/logo.webp" alt="" width="26" height="26">
+        <span>CDBurner10 Docs</span>
+      </a>
+      <span class="docs-badge">v10.9.4</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="topbar-links" aria-label="Site links">
+        <a href="../../">Main Site</a>
+        <a href="https://github.com/Stevekk11/CDBurner10">GitHub</a>
+        <a href="https://github.com/Stevekk11/CDBurner10/releases/download/v10.9.4/CDBurner10-10.9.4-win-x64.msi">Download MSI</a>
+      </nav>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false">Dark</button>
+    </div>
+  </header>
+
+  <dialog class="Drawer" id="docs-drawer" aria-label="Documentation navigation">
+    <div class="Drawer-scroller">
+      <div class="Drawer-sheet">
+        <div class="Drawer-header">
+          <span>CDBurner10 Docs</span>
+          <button type="button" class="drawer-close-btn" id="drawer-close" aria-label="Close navigation menu" autofocus>&times;</button>
+        </div>
+        <div id="drawer-nav-target"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="docs-sidebar" aria-label="Documentation sidebar">
+      <div class="sidebar-search">
+        <label for="docs-search-input" class="visually-hidden">Search documentation</label>
+        <svg class="sidebar-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="docs-search-input" type="search" placeholder="Search docs (press /)" autocomplete="off">
+        <div id="docs-search-results" class="search-results" hidden></div>
+      </div>
+
+      <nav id="desktop-sidebar-nav" aria-label="Documentation sections">
+        <div class="nav-group">
+          <div class="nav-group-title">Getting Started</div>
+          <ul class="nav-list">
+            <li><a href="../">Overview &amp; Setup</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Usage &amp; Reference</div>
+          <ul class="nav-list">
+            <li><a href="../cli/">CLI Reference (cdbxpcmd)</a></li>
+            <li><a href="../burning/">Optical Burning &amp; Authoring</a></li>
+            <li><a href="../dvd-ripping-recovery/">DVD Ripping &amp; Recovery</a></li>
+            <li><a href="../lan-control/">LAN Multi-Machine Control</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Internals &amp; Development</div>
+          <ul class="nav-list">
+            <li><a href="./" aria-current="page">Config, Architecture &amp; Build</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">External</div>
+          <ul class="nav-list">
+            <li><a href="../../">Back to cdburner10.com</a></li>
+            <li><a href="https://github.com/Stevekk11/CDBurner10">Source on GitHub</a></li>
+            <li><a href="https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.4">Release Notes (v10.9.4)</a></li>
+          </ul>
+        </div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href="../../">Home</a>
+        <span aria-hidden="true">/</span>
+        <a href="../">Docs</a>
+        <span aria-hidden="true">/</span>
+        <span>Config, Architecture &amp; Build</span>
+      </nav>
+
+      <h1 id="content" tabindex="-1">Configuration, Architecture &amp; Building</h1>
+      <p class="docs-lead">
+        Reference for <code>settings.json</code> keys, diagnostic logging, the companion <strong>CDBurner10 Upscaler</strong>, bundled native 64-bit libraries, and building/testing from source.
+      </p>
+
+      <h2 id="settings-json">Key <code>settings.json</code> Options</h2>
+      <p>
+        Loaded by both <code>CDBurner10.exe</code> and <code>cdbxpcmd.exe</code> from <code>%LOCALAPPDATA%\CDBurner10\settings.json</code> (or next to the executable in portable mode):
+      </p>
+
+      <div tabindex="0" role="region" aria-labelledby="settings-cap" class="table-wrapper">
+        <table>
+          <caption id="settings-cap">Notable AppSettings keys</caption>
+          <thead>
+            <tr>
+              <th scope="col">Key</th>
+              <th scope="col">Default</th>
+              <th scope="col">Effect</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><code>LoggingEnabled</code> / <code>LoggingLevel</code></th><td><code>false</code> / <code>-1</code></td><td>Enables diagnostic file logging (without discarding lines during heavy rip/recovery runs).</td></tr>
+            <tr><th scope="row"><code>UseCustomTempFolder</code> / <code>CustomTempFolder</code></th><td><code>false</code> / <code>""</code></td><td>Redirects temporary WAV decoding, ISO staging, and authoring scratch files.</td></tr>
+            <tr><th scope="row"><code>UnlockDvdRiplock</code></th><td><code>true</code></td><td>Issues Hitachi/LG riplock unlock and 12&times; single-layer read speed (excluded for unfinalized discs).</td></tr>
+            <tr><th scope="row"><code>DvdMenuProbeTitleDetection</code></th><td><code>false</code></td><td>Enables DVD Menu VM probing for heavily obfuscated 99-title discs.</td></tr>
+            <tr><th scope="row"><code>DvdUseReadBufferPipe</code></th><td><code>false</code></td><td>Enables <code>BufferedRipStream</code> read-ahead pipe between optical drive and FFmpeg.</td></tr>
+            <tr><th scope="row"><code>CopyReadRetries</code> / <code>CopyDisableHardwareEC</code></th><td><code>3</code> / <code>false</code></td><td>Controls sector retry count and hardware ECC behavior when imaging damaged discs.</td></tr>
+            <tr><th scope="row"><code>TessdataPath</code> / <code>SubtitleOcrLanguage</code></th><td><code>""</code> / <code>"eng"</code></td><td>Tesseract <code>.traineddata</code> directory and default VobSub OCR language code.</td></tr>
+            <tr><th scope="row"><code>LanEnabled</code> / <code>LanAllowRemoteOperations</code></th><td><code>false</code> / <code>false</code></td><td>Enables LAN discovery and allows authenticated peers to submit remote disc jobs.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="upscaler">Companion App: CDBurner10 Upscaler</h2>
+      <p>
+        <code>CDBurner10.Upscaler.exe</code> is a standalone 2&times;/4&times; GPU video upscaler built for DVD rips, animation, and home video archives:
+      </p>
+      <ul>
+        <li><strong>Anime4K v4 GLSL Shaders:</strong> Offscreen OpenGL rendering via <code>libmpv-2.dll</code> supporting Fast and HQ presets for modes <code>A</code>, <code>B</code>, <code>C</code>, <code>A+</code>, <code>B+</code>, and <code>C+</code>.</li>
+        <li><strong>ArtCNN Neural Upscaling:</strong> Tiled ONNX Runtime inference using DirectML (Windows GPU), CUDA (Linux/Windows CLI), or CPU.</li>
+        <li><strong>Output:</strong> H.264 or HEVC in <code>.mp4</code> / <code>.mkv</code> with GPU encoding (<code>nvenc</code>/<code>qsv</code>/<code>amf</code>), automatic deinterlacing, BT.709 color tagging, and preserved audio/subtitle streams.</li>
+      </ul>
+      <pre><code># CLI upscaling using Anime4K B+
+CDBurner10.Upscaler.exe --cli-upscale "D:\Movies\film.mp4" Anime4K_B_Plus "D:\Upscaled" mp4</code></pre>
+      <p>
+        For Linux or cloud GPUs (T4/L4/A100), use <code>src/CDBurner10.Upscaler.Cli</code> or the included <a href="https://github.com/Stevekk11/CDBurner10/blob/main/colab/CDBurner10_Upscaler_Colab.ipynb">Google Colab Notebook</a>.
+      </p>
+
+      <h2 id="architecture">Solution Architecture &amp; Native Libraries</h2>
+      <div tabindex="0" role="region" aria-labelledby="proj-cap" class="table-wrapper">
+        <table>
+          <caption id="proj-cap">Repository projects</caption>
+          <thead>
+            <tr>
+              <th scope="col">Project</th>
+              <th scope="col">Responsibility</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><code>src/CDBurner10.App</code></th><td>WinUI 3 + Mica desktop UI (<code>CDBurner10.exe</code>), 6 instant UI languages, Cover Designer, DropBox.</td></tr>
+            <tr><th scope="row"><code>src/CDBurner10.Core</code></th><td>IMAPI2/SPTI burning, Audio CD, DVD/Blu-ray authoring, DVD ripping/OCR, unfinalized recovery/finalization, LAN TLS protocol.</td></tr>
+            <tr><th scope="row"><code>src/CDBurner10.Cli</code></th><td><code>cdbxpcmd.exe</code> command-line interface.</td></tr>
+            <tr><th scope="row"><code>src/CDBurner10.WinUI</code></th><td>Shared WinUI 3 controls and UI helpers.</td></tr>
+            <tr><th scope="row"><code>src/CDBurner10.Upscaler</code></th><td>Desktop GPU video upscaler (<code>CDBurner10.Upscaler.exe</code>).</td></tr>
+            <tr><th scope="row"><code>src/CDBurner10.Upscaler.Cli</code></th><td>Cross-platform CUDA/CPU ArtCNN upscaler CLI.</td></tr>
+            <tr><th scope="row"><code>tests/CDBurner10.Tests</code></th><td>xUnit automated test suite.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><strong>Bundled 64-bit native binaries (<code>native/</code>):</strong></p>
+      <ul>
+        <li><code>libdvdnav-4.dll</code>, <code>libdvdread-8.dll</code>, <code>libdvdcss-2.dll</code> — DVD navigation, IFO/VOB reading, and CSS decryption.</li>
+        <li><code>libcdio-21.dll</code>, <code>libcdio_cdda-2.dll</code>, <code>libcdio_paranoia-2.dll</code>, <code>libiso9660-13.dll</code>, <code>libudf-0.dll</code> — Optical CD-DA ripping and disc filesystem inspection.</li>
+        <li><code>tsMuxeR.exe</code> — Blu-ray BDMV/ISO muxer.</li>
+      </ul>
+
+      <h2 id="building">Building &amp; Testing from Source</h2>
+      <p>
+        Requires the <strong>.NET 10 SDK</strong> on Windows (<code>win-x64</code>). Building the <code>.msi</code> installer additionally requires <strong>WiX Toolset</strong>.
+      </p>
+      <pre><code># Build full solution (Release x64)
+dotnet build CDBurner10.sln -c Release -p:Platform=x64
+
+# Run xUnit test suite
+dotnet test tests/CDBurner10.Tests/CDBurner10.Tests.csproj -c Release -p:Platform=x64
+
+# Publish self-contained binaries to ./deploy
+dotnet publish src/CDBurner10.App/CDBurner10.App.csproj -c Release -p:Platform=x64 -o deploy
+dotnet publish src/CDBurner10.Cli/CDBurner10.Cli.csproj -c Release -p:Platform=x64 -o deploy
+dotnet publish src/CDBurner10.Upscaler/CDBurner10.Upscaler.csproj -c Release -p:Platform=x64 -o deploy
+
+# Build 64-bit WiX MSI installer
+.\installer\build-msi.ps1 -Version 10.9.4.0</code></pre>
+
+      <nav class="doc-pager" aria-label="Pagination">
+        <a class="pager-link prev" href="../lan-control/">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">&larr; LAN Multi-Machine Control</span>
+        </a>
+        <a class="pager-link next" href="../">
+          <span class="pager-dir">Start</span>
+          <span class="pager-title">Overview &amp; Setup &rarr;</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>CDBurner10 v10.9.4 &middot; GNU GPL v3.0-or-later</span>
+        <span>License: <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0-or-later</a></span>
+      </footer>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <div class="docs-toc-title">On this page</div>
+      <ul>
+        <li><a href="#settings-json">settings.json Options</a></li>
+        <li><a href="#upscaler">CDBurner10 Upscaler</a></li>
+        <li><a href="#architecture">Architecture &amp; Native DLLs</a></li>
+        <li><a href="#building">Building from Source</a></li>
+      </ul>
+    </aside>
+  </div>
+
+  <script src="../docs.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>LAN Multi-Machine Control — CDBurner10 Docs</title>
+  <meta name="description" content="Technical documentation for CDBurner10 LAN Multi-Machine Control: UDP multicast discovery (239.255.10.10:49100), TLS 1.3/1.2 peer protocol (TCP 49101), Cluster Passphrase auth, and distributed burning/ripping.">
+  <link rel="canonical" href="https://cdburner10.com/docs/lan-control/">
+  <link rel="icon" href="../../assets/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="../docs.css">
+</head>
+<body data-docs-base="../">
+  <a href="#content" class="skip-link visually-hidden">Skip to content</a>
+
+  <header class="docs-topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="drawer-open" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-drawer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <a class="docs-brand" href="../">
+        <img src="../../assets/logo.webp" alt="" width="26" height="26">
+        <span>CDBurner10 Docs</span>
+      </a>
+      <span class="docs-badge">v10.9.4</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="topbar-links" aria-label="Site links">
+        <a href="../../">Main Site</a>
+        <a href="https://github.com/Stevekk11/CDBurner10">GitHub</a>
+        <a href="https://github.com/Stevekk11/CDBurner10/releases/download/v10.9.4/CDBurner10-10.9.4-win-x64.msi">Download MSI</a>
+      </nav>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false">Dark</button>
+    </div>
+  </header>
+
+  <dialog class="Drawer" id="docs-drawer" aria-label="Documentation navigation">
+    <div class="Drawer-scroller">
+      <div class="Drawer-sheet">
+        <div class="Drawer-header">
+          <span>CDBurner10 Docs</span>
+          <button type="button" class="drawer-close-btn" id="drawer-close" aria-label="Close navigation menu" autofocus>&times;</button>
+        </div>
+        <div id="drawer-nav-target"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="docs-sidebar" aria-label="Documentation sidebar">
+      <div class="sidebar-search">
+        <label for="docs-search-input" class="visually-hidden">Search documentation</label>
+        <svg class="sidebar-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="docs-search-input" type="search" placeholder="Search docs (press /)" autocomplete="off">
+        <div id="docs-search-results" class="search-results" hidden></div>
+      </div>
+
+      <nav id="desktop-sidebar-nav" aria-label="Documentation sections">
+        <div class="nav-group">
+          <div class="nav-group-title">Getting Started</div>
+          <ul class="nav-list">
+            <li><a href="../">Overview &amp; Setup</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Usage &amp; Reference</div>
+          <ul class="nav-list">
+            <li><a href="../cli/">CLI Reference (cdbxpcmd)</a></li>
+            <li><a href="../burning/">Optical Burning &amp; Authoring</a></li>
+            <li><a href="../dvd-ripping-recovery/">DVD Ripping &amp; Recovery</a></li>
+            <li><a href="./" aria-current="page">LAN Multi-Machine Control</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Internals &amp; Development</div>
+          <ul class="nav-list">
+            <li><a href="../configuration-and-building/">Config, Architecture &amp; Build</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">External</div>
+          <ul class="nav-list">
+            <li><a href="../../">Back to cdburner10.com</a></li>
+            <li><a href="https://github.com/Stevekk11/CDBurner10">Source on GitHub</a></li>
+            <li><a href="https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.4">Release Notes (v10.9.4)</a></li>
+          </ul>
+        </div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href="../../">Home</a>
+        <span aria-hidden="true">/</span>
+        <a href="../">Docs</a>
+        <span aria-hidden="true">/</span>
+        <span>LAN Multi-Machine Control</span>
+      </nav>
+
+      <h1 id="content" tabindex="-1">LAN Multi-Machine Control</h1>
+      <p class="docs-lead">
+        Pair multiple Windows PCs running CDBurner10 on your local network to orchestrate 1-to-many disc duplication, distributed ISO/data burning, remote disc erasing, and parallel DVD-to-MP4 ripping over an encrypted TLS 1.3/1.2 channel.
+      </p>
+
+      <h2 id="architecture">Network Architecture &amp; Defaults</h2>
+      <p>
+        Implemented in <code>CDBurner10.Core.Lan</code> (<code>LanDiscoveryService</code>, <code>LanPeerServer</code>, <code>LanPeerClient</code>, <code>LanCoordinatorService</code>, and <code>LanSecurity</code>):
+      </p>
+
+      <div tabindex="0" role="region" aria-labelledby="lan-const-cap" class="table-wrapper">
+        <table>
+          <caption id="lan-const-cap">LAN transport constants and defaults</caption>
+          <thead>
+            <tr>
+              <th scope="col">Parameter</th>
+              <th scope="col">Default Value</th>
+              <th scope="col">Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">UDP Discovery</th>
+              <td><code>239.255.10.10:49100</code></td>
+              <td>Multicast <code>ANNOUNCE</code> / <code>DISCOVER</code> beacons every 5 s; peers expire after 25 s.</td>
+            </tr>
+            <tr>
+              <th scope="row">TCP Control &amp; Data</th>
+              <td><code>49101</code> (TLS 1.3 / 1.2)</td>
+              <td>Encrypted control frames (max 256 KiB) and binary file chunks (256 KiB per frame).</td>
+            </tr>
+            <tr>
+              <th scope="row">Concurrency</th>
+              <td>16 connections</td>
+              <td>Up to 16 simultaneous peer connections per server; 10 s handshake timeout, 30 s control read timeout.</td>
+            </tr>
+            <tr>
+              <th scope="row">Max Upload Cap</th>
+              <td>50 GB (<code>LanMaxUploadSizeGb</code>)</td>
+              <td>Protects peer temp storage against oversized image transfers (enough for dual-layer BD-50).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="protocol-security">Security, Authentication &amp; Trust</h2>
+      <ol>
+        <li><strong>TLS Transport:</strong> Each node generates a local X.509 certificate and advertises its SHA-256 certificate fingerprint in discovery packets.</li>
+        <li><strong>Mutual Passphrase Proof:</strong> Both machines share a <strong>Cluster Passphrase</strong> (stored encrypted via Windows DPAPI in <code>LanClusterPassphraseProtected</code>). On connect, the server sends <code>AuthChallenge</code> with a random nonce; the client replies with <code>AuthResponse</code> containing a cryptographic proof; the server verifies and returns a mutual <code>ServerProof</code> in <code>AuthResult</code>.</li>
+        <li><strong>Peer Trust States:</strong> Peers are tracked as <code>Unknown</code>, <code>Trusted</code>, <code>FingerprintMismatch</code>, or <code>AuthFailed</code>. Enable <code>LanRequireTrustedPeer</code> to reject unpinned certificates even if the passphrase matches.</li>
+        <li><strong>Private Subnet Guard:</strong> <code>LanRestrictToPrivateSubnets</code> (enabled by default) drops connections originating outside RFC 1918 / link-local private ranges.</li>
+        <li><strong>Transfer Integrity:</strong> Binary <code>FileChunk</code> transfers conclude with a <code>FileComplete</code> payload containing total bytes sent and a full-stream <strong>SHA-256</strong> digest verified before burning begins.</li>
+      </ol>
+
+      <h2 id="operations">Supported Remote Operations</h2>
+      <p>
+        From the desktop UI, click <strong>Across LAN...</strong> inside any supported tool and monitor every peer's live state (<code>Connecting</code>, <code>Transferring</code>, <code>Preparing</code>, <code>Grabbing</code>, <code>Burning</code>, <code>Verifying</code>, <code>Converting</code>, <code>Completed</code>) in the <strong>LAN Progress</strong> window:
+      </p>
+      <ul>
+        <li><code>BurnIso</code> — Stream an <code>.iso</code> image to one or more remote writers and burn in parallel.</li>
+        <li><code>CopyDiscToImage</code> / <code>CopyDiscToDisc</code> — 1-to-many master duplication or remote disc imaging.</li>
+        <li><code>EraseDisc</code> — Quick-erase rewritable media on remote drives.</li>
+        <li><code>EjectTray</code> / <code>LoadTray</code> — Remote tray control for drive identification and loading.</li>
+        <li><code>DvdToMp4</code>, <code>CopyMovies</code>, <code>RipAudioCd</code> — Distributed ripping across multiple optical drives on the LAN.</li>
+      </ul>
+
+      <h2 id="firewall">Windows Firewall Configuration</h2>
+      <p>
+        If peers do not appear automatically on Private networks, allow the discovery UDP port and TLS TCP port in Windows Defender Firewall (run in an elevated PowerShell prompt):
+      </p>
+      <pre><code>New-NetFirewallRule -DisplayName "CDBurner10 LAN Discovery (UDP 49100)" -Direction Inbound -Protocol UDP -LocalPort 49100 -Profile Private -Action Allow
+New-NetFirewallRule -DisplayName "CDBurner10 LAN Control (TCP 49101)" -Direction Inbound -Protocol TCP -LocalPort 49101 -Profile Private -Action Allow</code></pre>
+
+      <nav class="doc-pager" aria-label="Pagination">
+        <a class="pager-link prev" href="../dvd-ripping-recovery/">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">&larr; DVD Ripping &amp; Recovery</span>
+        </a>
+        <a class="pager-link next" href="../configuration-and-building/">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">Config, Architecture &amp; Build &rarr;</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>CDBurner10 v10.9.4 &middot; GNU GPL v3.0-or-later</span>
+        <span>Official site: <a href="https://cdburner10.com/">cdburner10.com</a></span>
+      </footer>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <div class="docs-toc-title">On this page</div>
+      <ul>
+        <li><a href="#architecture">Network Architecture</a></li>
+        <li><a href="#protocol-security">Security &amp; Trust</a></li>
+        <li><a href="#operations">Remote Operations</a></li>
+        <li><a href="#firewall">Windows Firewall</a></li>
+      </ul>
+    </aside>
+  </div>
+
+  <script src="../docs.js" defer></script>
+</body>
+</html>

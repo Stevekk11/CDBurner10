@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>DVD Ripping, Protection &amp; Unfinalized Recovery — CDBurner10 Docs</title>
+  <meta name="description" content="Technical details on CDBurner10 DVD ripping: 64-bit libdvdnav/libdvdread/libdvdcss, CSS/ARccOS/RipGuard, Hitachi/LG riplock disable, Tesseract VobSub OCR, and unfinalized DVD recovery and Track 1 finalization.">
+  <link rel="canonical" href="https://cdburner10.com/docs/dvd-ripping-recovery/">
+  <link rel="icon" href="../../assets/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="../docs.css">
+</head>
+<body data-docs-base="../">
+  <a href="#content" class="skip-link visually-hidden">Skip to content</a>
+
+  <header class="docs-topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="drawer-open" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-drawer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <a class="docs-brand" href="../">
+        <img src="../../assets/logo.webp" alt="" width="26" height="26">
+        <span>CDBurner10 Docs</span>
+      </a>
+      <span class="docs-badge">v10.9.4</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="topbar-links" aria-label="Site links">
+        <a href="../../">Main Site</a>
+        <a href="https://github.com/Stevekk11/CDBurner10">GitHub</a>
+        <a href="https://github.com/Stevekk11/CDBurner10/releases/download/v10.9.4/CDBurner10-10.9.4-win-x64.msi">Download MSI</a>
+      </nav>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false">Dark</button>
+    </div>
+  </header>
+
+  <dialog class="Drawer" id="docs-drawer" aria-label="Documentation navigation">
+    <div class="Drawer-scroller">
+      <div class="Drawer-sheet">
+        <div class="Drawer-header">
+          <span>CDBurner10 Docs</span>
+          <button type="button" class="drawer-close-btn" id="drawer-close" aria-label="Close navigation menu" autofocus>&times;</button>
+        </div>
+        <div id="drawer-nav-target"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="docs-sidebar" aria-label="Documentation sidebar">
+      <div class="sidebar-search">
+        <label for="docs-search-input" class="visually-hidden">Search documentation</label>
+        <svg class="sidebar-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="docs-search-input" type="search" placeholder="Search docs (press /)" autocomplete="off">
+        <div id="docs-search-results" class="search-results" hidden></div>
+      </div>
+
+      <nav id="desktop-sidebar-nav" aria-label="Documentation sections">
+        <div class="nav-group">
+          <div class="nav-group-title">Getting Started</div>
+          <ul class="nav-list">
+            <li><a href="../">Overview &amp; Setup</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Usage &amp; Reference</div>
+          <ul class="nav-list">
+            <li><a href="../cli/">CLI Reference (cdbxpcmd)</a></li>
+            <li><a href="../burning/">Optical Burning &amp; Authoring</a></li>
+            <li><a href="./" aria-current="page">DVD Ripping &amp; Recovery</a></li>
+            <li><a href="../lan-control/">LAN Multi-Machine Control</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Internals &amp; Development</div>
+          <ul class="nav-list">
+            <li><a href="../configuration-and-building/">Config, Architecture &amp; Build</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">External</div>
+          <ul class="nav-list">
+            <li><a href="../../">Back to cdburner10.com</a></li>
+            <li><a href="https://github.com/Stevekk11/CDBurner10">Source on GitHub</a></li>
+            <li><a href="https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.4">Release Notes (v10.9.4)</a></li>
+          </ul>
+        </div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href="../../">Home</a>
+        <span aria-hidden="true">/</span>
+        <a href="../">Docs</a>
+        <span aria-hidden="true">/</span>
+        <span>DVD Ripping &amp; Recovery</span>
+      </nav>
+
+      <h1 id="content" tabindex="-1">DVD Ripping, Protection &amp; Unfinalized Recovery</h1>
+      <p class="docs-lead">
+        CDBurner10 uses native 64-bit <code>libdvdnav-4.dll</code>, <code>libdvdread-8.dll</code>, and <code>libdvdcss-2.dll</code> paired with FFmpeg for single-pass DVD-to-MP4 conversion, damaged-sector resilience, and unfinalized camcorder/recorder DVD recovery.
+      </p>
+
+      <h2 id="protection">Copy Protection &amp; Structure Handling</h2>
+      <p>
+        Implemented across <code>DvdNavigationWalker</code>, <code>DvdCssReader</code>, <code>DvdVideoConverter</code>, and <code>DvdNavInterop</code>:
+      </p>
+      <ul>
+        <li><strong>CSS Decryption:</strong> Handled transparently via <code>libdvdcss-2.dll</code> (title-key cracking &amp; disc-key caching).</li>
+        <li><strong>ARccOS &amp; RipGuard Bad Sectors:</strong> Navigation-level walking follows the real PGC/Cell playback graph instead of linearly reading raw VOB files, skipping intentionally unreadable decoy cells.</li>
+        <li><strong>99-Title / Fake-Title Discs:</strong> Automatically filters duplicate/bogus titles by duration and structure. For complex obfuscated discs, enable <strong>Menu VM Title Probe</strong> (<code>DvdMenuProbeTitleDetection</code> in Settings) to simulate DVD Virtual Machine navigation from the root menu to the true feature title.</li>
+        <li><strong>Language Mapping:</strong> Reads IFO audio/subtitle language codes directly from <code>libdvdread</code> so selected UI language tracks match the exact MPEG-2 PS stream IDs passed to FFmpeg.</li>
+      </ul>
+
+      <h2 id="riplock-speed">Drive Speed, Riplock Unlock &amp; Buffering</h2>
+      <ul>
+        <li><strong>Hitachi / LG Riplock Disable:</strong> Many HL-DT-ST (Hitachi-LG) drives throttle DVD-Video reads to ~2&times;–4&times;. When <code>UnlockDvdRiplock</code> is enabled (default: <code>true</code>), CDBurner10 issues the vendor SCSI unlock sequence and raises single-layer DVD read speed up to <strong>12&times;</strong>.</li>
+        <li><strong>Read Buffer Pipe:</strong> Optional <code>DvdUseReadBufferPipe</code> (<code>BufferedRipStream</code>) decouples optical drive I/O from FFmpeg encoding so the drive stays spinning smoothly without seek stalls.</li>
+        <li><strong>Scratch Resilience:</strong> Configurable read retries (<code>CopyReadRetries</code>) and optional hardware error-correction bypass (<code>CopyDisableHardwareEC</code>) for heavily scratched discs.</li>
+      </ul>
+
+      <h2 id="encoding-ocr">Encoding Pipeline &amp; VobSub OCR</h2>
+      <p>
+        Video and audio are streamed directly into FFmpeg with <code>+faststart</code> MP4 muxing:
+      </p>
+
+      <div tabindex="0" role="region" aria-labelledby="enc-table-cap" class="table-wrapper">
+        <table>
+          <caption id="enc-table-cap">GPU encoder probe order and quality mapping</caption>
+          <thead>
+            <tr>
+              <th scope="col">Priority</th>
+              <th scope="col">Encoder</th>
+              <th scope="col">Quality Flag (from CRF)</th>
+              <th scope="col">Hardware</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">1</th><td><code>h264_nvenc</code></td><td><code>-cq</code></td><td>NVIDIA GeForce / RTX</td></tr>
+            <tr><th scope="row">2</th><td><code>h264_qsv</code></td><td><code>-global_quality</code></td><td>Intel Quick Sync</td></tr>
+            <tr><th scope="row">3</th><td><code>h264_amf</code></td><td><code>-qp_i</code> / <code>-qp_p</code></td><td>AMD Radeon</td></tr>
+            <tr><th scope="row">4</th><td><code>h264_mf</code></td><td>Quality 85 / 75 / 65</td><td>Windows Media Foundation</td></tr>
+            <tr><th scope="row">5</th><td><code>libx264</code></td><td><code>-crf</code> + <code>-preset</code></td><td>CPU fallback (or forced via <code>-sw</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <ul>
+        <li><strong>Deinterlacing:</strong> Applies <code>bwdif=0:-1:1</code> automatically on interlaced frames (disable with <code>-no-deinterlace</code>).</li>
+        <li><strong>Chapter Splitting:</strong> Rip the full title or split individual DVD chapters into separate MP4 files.</li>
+        <li><strong>VobSub-to-SRT OCR:</strong> <code>DvdSubtitleOcr</code> extracts bitmap DVD subtitles (VobSub) and runs Tesseract OCR to produce clean text subtitles — either muxed as a selectable <code>mov_text</code> MP4 track or burned into the video. English (<code>eng</code>) is bundled; additional languages download on demand into <code>TessdataPath</code>.</li>
+      </ul>
+
+      <h2 id="unfinalized-dvd">Unfinalized DVD Recovery &amp; Finalization</h2>
+      <p>
+        Standalone DVD camcorders and living-room DVD recorders (e.g. LG, Sony, Panasonic) leave <code>DVD-R</code>, <code>DVD+R</code>, and <code>DVD-RW</code> discs without a closed ISO9660/UDF root filesystem until finalized. Windows Explorer typically reports these discs as blank or hangs.
+      </p>
+
+      <h3>1. Read-Only Recovery (<code>UnfinalizedDvdReader</code>)</h3>
+      <ul>
+        <li>Queries SCSI track/session geometry via SPTI (<code>ScsiOpticalDevice</code>) and scans raw disc sectors for MPEG-2 Program Stream pack headers (<code>0x000001BA</code>) and VTS boundaries.</li>
+        <li>Streams recovered MPEG-2 PS directly into FFmpeg for MP4 conversion, estimating total duration from a 20 MB probe window for accurate progress reporting even on scratched discs.</li>
+        <li>Excluded from Hitachi/LG riplock speed bumps to maximize read stability on damaged open media.</li>
+      </ul>
+
+      <h3>2. In-Place Finalization (<code>DvdFinalizerService</code>)</h3>
+      <p>
+        For unfinalized <code>DVD-R</code> / <code>DVD-RW</code> Sequential discs where Track 1 was reserved blank by the recorder:
+      </p>
+      <ol>
+        <li>Scans all recorded VTS tracks and parses recorder metadata (including LG disc titles when present).</li>
+        <li>Synthesizes a standard <strong>ISO9660 + UDF 1.02 bridge filesystem</strong> and <code>VIDEO_TS.IFO</code> / <code>VIDEO_TS.BUP</code> Video Manager pointing to the existing on-disc VTS sectors.</li>
+        <li>Optionally adds a combined <strong>Play All</strong> title (<code>VTS_{N+1}</code>, enabled via GUI checkbox or <code>-playall</code> in CLI) pointing to all titles in sequence so <strong>DVD to MP4</strong> can rip the entire disc in one pass.</li>
+        <li>Writes Track 1 (plus a trailing UDF Anchor Descriptor in the open last track when applicable) and closes the disc via SCSI MMC-5 so it plays in standard DVD players and mounts in Windows Explorer.</li>
+      </ol>
+
+      <div class="admonition admonition-warning">
+        <div class="admonition-title">Always Scan First</div>
+        <p>
+          Finalizing writes permanently to Track 1 and closes a write-once <code>DVD-R</code>. Run <code>cdbxpcmd --finalize -device:E -scanonly</code> (or use <strong>Scan Disc</strong> in the GUI) first to verify detected titles and eligibility, or extract a backup MP4 via read-only recovery before finalizing.
+        </p>
+      </div>
+
+      <nav class="doc-pager" aria-label="Pagination">
+        <a class="pager-link prev" href="../burning/">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">&larr; Optical Burning &amp; Authoring</span>
+        </a>
+        <a class="pager-link next" href="../lan-control/">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">LAN Multi-Machine Control &rarr;</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>CDBurner10 v10.9.4 &middot; GNU GPL v3.0-or-later</span>
+        <span>Official site: <a href="https://cdburner10.com/">cdburner10.com</a></span>
+      </footer>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <div class="docs-toc-title">On this page</div>
+      <ul>
+        <li><a href="#protection">Copy Protection &amp; Structure</a></li>
+        <li><a href="#riplock-speed">Riplock &amp; 12&times; Speed</a></li>
+        <li><a href="#encoding-ocr">Encoding &amp; VobSub OCR</a></li>
+        <li><a href="#unfinalized-dvd">Unfinalized DVD Recovery</a></li>
+      </ul>
+    </aside>
+  </div>
+
+  <script src="../docs.js" defer></script>
+</body>
+</html>

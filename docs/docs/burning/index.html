@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Optical Burning &amp; Authoring — CDBurner10 Docs</title>
+  <meta name="description" content="Technical guide to CDBurner10 burning pipelines: IMAPI2 and SCSI SPTI/MMC, ISO9660/Joliet and UDF 1.02–2.60, Audio CD DAO-96/TAO, DVD-Video authoring, and Blu-ray Video via tsMuxeR.">
+  <link rel="canonical" href="https://cdburner10.com/docs/burning/">
+  <link rel="icon" href="../../assets/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="../docs.css">
+</head>
+<body data-docs-base="../">
+  <a href="#content" class="skip-link visually-hidden">Skip to content</a>
+
+  <header class="docs-topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="drawer-open" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-drawer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <a class="docs-brand" href="../">
+        <img src="../../assets/logo.webp" alt="" width="26" height="26">
+        <span>CDBurner10 Docs</span>
+      </a>
+      <span class="docs-badge">v10.9.4</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="topbar-links" aria-label="Site links">
+        <a href="../../">Main Site</a>
+        <a href="https://github.com/Stevekk11/CDBurner10">GitHub</a>
+        <a href="https://github.com/Stevekk11/CDBurner10/releases/download/v10.9.4/CDBurner10-10.9.4-win-x64.msi">Download MSI</a>
+      </nav>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false">Dark</button>
+    </div>
+  </header>
+
+  <dialog class="Drawer" id="docs-drawer" aria-label="Documentation navigation">
+    <div class="Drawer-scroller">
+      <div class="Drawer-sheet">
+        <div class="Drawer-header">
+          <span>CDBurner10 Docs</span>
+          <button type="button" class="drawer-close-btn" id="drawer-close" aria-label="Close navigation menu" autofocus>&times;</button>
+        </div>
+        <div id="drawer-nav-target"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="docs-sidebar" aria-label="Documentation sidebar">
+      <div class="sidebar-search">
+        <label for="docs-search-input" class="visually-hidden">Search documentation</label>
+        <svg class="sidebar-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="docs-search-input" type="search" placeholder="Search docs (press /)" autocomplete="off">
+        <div id="docs-search-results" class="search-results" hidden></div>
+      </div>
+
+      <nav id="desktop-sidebar-nav" aria-label="Documentation sections">
+        <div class="nav-group">
+          <div class="nav-group-title">Getting Started</div>
+          <ul class="nav-list">
+            <li><a href="../">Overview &amp; Setup</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Usage &amp; Reference</div>
+          <ul class="nav-list">
+            <li><a href="../cli/">CLI Reference (cdbxpcmd)</a></li>
+            <li><a href="./" aria-current="page">Optical Burning &amp; Authoring</a></li>
+            <li><a href="../dvd-ripping-recovery/">DVD Ripping &amp; Recovery</a></li>
+            <li><a href="../lan-control/">LAN Multi-Machine Control</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Internals &amp; Development</div>
+          <ul class="nav-list">
+            <li><a href="../configuration-and-building/">Config, Architecture &amp; Build</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">External</div>
+          <ul class="nav-list">
+            <li><a href="../../">Back to cdburner10.com</a></li>
+            <li><a href="https://github.com/Stevekk11/CDBurner10">Source on GitHub</a></li>
+            <li><a href="https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.4">Release Notes (v10.9.4)</a></li>
+          </ul>
+        </div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href="../../">Home</a>
+        <span aria-hidden="true">/</span>
+        <a href="../">Docs</a>
+        <span aria-hidden="true">/</span>
+        <span>Optical Burning &amp; Authoring</span>
+      </nav>
+
+      <h1 id="content" tabindex="-1">Optical Burning &amp; Authoring</h1>
+      <p class="docs-lead">
+        CDBurner10 combines Windows <strong>IMAPI2 / IMAPI2FS</strong> for standard data, ISO, and multi-session mastering with direct <strong>SCSI SPTI / MMC-5</strong> commands for gapless Audio CD cue sheets, raw sector reading, drive speed control, and DVD-R finalization.
+      </p>
+
+      <h2 id="data-discs">Data Discs &amp; Filesystems</h2>
+      <p>
+        Implemented in <code>GenericDataBurner</code> and <code>DataCompilation</code>, supporting CD-R/RW, DVD&plusmn;R/RW, DVD-R DL, DVD-RAM, BD-R, BD-R DL, and BD-RE media.
+      </p>
+
+      <div tabindex="0" role="region" aria-labelledby="fs-table-cap" class="table-wrapper">
+        <table>
+          <caption id="fs-table-cap">Supported optical filesystems and constraints</caption>
+          <thead>
+            <tr>
+              <th scope="col">Filesystem</th>
+              <th scope="col">Max File Size</th>
+              <th scope="col">Max Filename</th>
+              <th scope="col">Volume Label</th>
+              <th scope="col">Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">ISO9660 + Joliet</th>
+              <td>4 GiB &minus; 1 byte</td>
+              <td>107 chars</td>
+              <td>32 chars</td>
+              <td>Broadest legacy OS and hardware compatibility.</td>
+            </tr>
+            <tr>
+              <th scope="row">UDF 1.02</th>
+              <td>&gt; 4 GiB</td>
+              <td>127 chars</td>
+              <td>16 chars</td>
+              <td>Required for DVD-Video bridge compatibility.</td>
+            </tr>
+            <tr>
+              <th scope="row">UDF 1.50 / 2.00 / 2.01</th>
+              <td>&gt; 4 GiB</td>
+              <td>127 chars</td>
+              <td>16 chars</td>
+              <td>Standard data archival on DVD and CD-R/RW.</td>
+            </tr>
+            <tr>
+              <th scope="row">UDF 2.50 / 2.60</th>
+              <td>&gt; 4 GiB</td>
+              <td>127 chars</td>
+              <td>16 chars</td>
+              <td>Standard for Blu-ray data &amp; BDMV. IMAPI2FS maps <code>2.60</code> &rarr; <code>2.50</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <ul>
+        <li><strong>El Torito Bootable Discs:</strong> Attach a boot image (no-emulation or floppy emulation, load segment &amp; sector count) via Data Compilation settings or imported <code>.dxp</code> layouts.</li>
+        <li><strong>Multi-Session Import:</strong> Imports the previous session tree from appendable media before adding new files/folders (<code>-import</code> in CLI).</li>
+        <li><strong>Disc Spanning:</strong> <code>DiscSplitter</code> partitions compilations larger than a single disc across multiple volumes automatically.</li>
+        <li><strong>Verification &amp; Sleep Prevention:</strong> Sector-by-sector readback compares written LBA ranges against the source stream. <code>SystemPowerHelper</code> holds an execution wake-lock during active burns and erases.</li>
+      </ul>
+
+      <h2 id="iso-images">ISO Images, Conversion &amp; Erasing</h2>
+      <ul>
+        <li><strong>Burn &amp; Grab ISO:</strong> <code>ImageBurner</code> writes raw <code>.iso</code> streams directly with automatic <code>ForceOverwrite</code> for <code>DVD+RW</code>, <code>BD-RE</code>, and <code>DVD-RAM</code>. <code>DiscGrabber</code> images discs to <code>.iso</code> with configurable hardware error correction and retry counts (<code>CopyReadRetries</code>).</li>
+        <li><strong>Legacy Image Conversion:</strong> <code>IsoTools</code> converts <code>BIN/CUE</code>, Nero <code>.nrg</code>, and BlindWrite <code>.b5i</code> images into standard 2048-byte/sector <code>.iso</code> files.</li>
+        <li><strong>Quick &amp; Full Erase:</strong> <code>DiscEraserService</code> supports quick and full formatting on <code>CD-RW</code>, <code>DVD-RW</code>, <code>DVD+RW</code>, <code>DVD-RAM</code>, and <code>BD-RE</code>.</li>
+      </ul>
+
+      <h2 id="audio-cd">Audio CD Burning &amp; Ripping</h2>
+      <p>
+        Implemented in <code>AudioBurner</code>, <code>CrossfadingAudioConverter</code>, and <code>CdAudioDevice</code> (backed by <code>libcdio</code> + <code>libcdio_cdda</code> + <code>libcdio_paranoia</code> and NAudio/FFmpeg):
+      </p>
+      <ul>
+        <li><strong>Red Book Format:</strong> All inputs (FLAC, MP3, WAV, AAC/M4A, OGG, Opus, WMA, APE, WavPack, AIFF, etc.) are decoded and resampled to 44.1 kHz, 16-bit, stereo PCM.</li>
+        <li><strong>Gapless DAO-96 / SAO:</strong> Sends a full SCSI MMC cue sheet with <strong>CD-Text</strong> (title, artist, album) read via TagLibSharp. Automatically falls back to IMAPI2 Track-At-Once if a drive rejects SAO cue sheets.</li>
+        <li><strong>Track-At-Once (TAO):</strong> Default 2-second pre-gap (configurable via <code>AudioPauseLength</code>) with SCSI TAO fallback for open multi-session CD-R/CD-RW discs.</li>
+        <li><strong>Signal Processing:</strong> Track/Album <strong>ReplayGain</strong> normalization and linear crossfading between consecutive tracks.</li>
+        <li><strong>Playlists &amp; CUE Splitting:</strong> Imports <code>.cue</code> (including single-file album + CUE splitting), <code>.m3u</code>, <code>.wpl</code>, and <code>.nra</code> compilations, plus legacy CDBurnerXP <code>.axp</code> files.</li>
+      </ul>
+
+      <h2 id="dvd-video">DVD-Video Authoring</h2>
+      <p>
+        <code>DvdVideoBurner</code>, <code>DvdFromFileAuthorer</code>, <code>DvdMpeg2Encoder</code>, and <code>VideoTsAuthorer</code> produce standalone-player-compliant DVD-Video discs:
+      </p>
+      <ul>
+        <li><strong>Filesystem Bridge:</strong> Writes an ISO9660 + UDF 1.02 bridge with an empty <code>AUDIO_TS</code> folder, spec-ordered <code>VIDEO_TS</code> files (<code>VIDEO_TS.IFO</code> &rarr; <code>VOB</code> &rarr; <code>BUP</code>), and compatibility padding (<code>PadDvdSize</code>).</li>
+        <li><strong>MP4 / MKV Transcoding:</strong> Encodes to PAL (720&times;576 @ 25 fps) or NTSC (720&times;480 @ 29.97 fps) MPEG-2 with automatic bitrate calculation (BestFit) and correct 16:9 / 4:3 DAR handling.</li>
+        <li><strong>Subtitles:</strong> Preserves aspect ratio without stretching for embedded SRT, ASS, VobSub, PGS, and external <code>.srt</code> subtitle tracks.</li>
+      </ul>
+
+      <h2 id="bluray-video">Blu-ray Video Authoring (<code>tsMuxeR</code>)</h2>
+      <p>
+        <code>BluRayVideoBurner</code>, <code>BluRayFromFileAuthorer</code>, <code>BluRayEncoder</code>, and <code>TsMuxerService</code> author compliant <strong>BDMV</strong> Blu-ray Video discs and <code>.iso</code> images using bundled 64-bit <code>tsMuxeR.exe</code>.
+      </p>
+
+      <div tabindex="0" role="region" aria-labelledby="bd-table-cap" class="table-wrapper">
+        <table>
+          <caption id="bd-table-cap">Blu-ray Video authoring targets</caption>
+          <thead>
+            <tr>
+              <th scope="col">Setting</th>
+              <th scope="col">Options</th>
+              <th scope="col">Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Target Media</th>
+              <td><code>Bd25</code>, <code>Bd50</code>, <code>BdRe25</code></td>
+              <td>25 GB (~23,000 MiB usable) or 50 GB DL (~46,000 MiB usable).</td>
+            </tr>
+            <tr>
+              <th scope="row">Video Standard</th>
+              <td><code>Progressive1080p</code>, <code>Interlaced1080i</code>, <code>Progressive720p</code></td>
+              <td>1920&times;1080p (23.976/24/25/30 fps), 1920&times;1080i, or 1280&times;720p. Non-compliant streams are re-encoded via FFmpeg; compliant H.264/HEVC streams can be remuxed cleanly.</td>
+            </tr>
+            <tr>
+              <th scope="row">Output</th>
+              <td>Direct Disc Burn or <code>.iso</code></td>
+              <td>Generates UDF 2.50 BDMV structure (<code>BDMV/</code> + <code>CERTIFICATE/</code>) via <code>tsMuxeR</code> <code>.meta</code> jobs; verify ISO output directly in <code>mpv</code> or VLC before burning.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="admonition admonition-tip">
+        <div class="admonition-title">Testing Without a Blank BD-R</div>
+        <p>
+          Select <strong>Save as ISO</strong> in the Video Blu-ray workflow to generate a complete UDF 2.50 Blu-ray <code>.iso</code> image. You can test playback, chapters, audio tracks, and subtitles directly with <code>mpv bd:// --bluray-device=output.iso</code> before committing to physical media.
+        </p>
+      </div>
+
+      <nav class="doc-pager" aria-label="Pagination">
+        <a class="pager-link prev" href="../cli/">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">&larr; CLI Reference (cdbxpcmd.exe)</span>
+        </a>
+        <a class="pager-link next" href="../dvd-ripping-recovery/">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">DVD Ripping &amp; Recovery &rarr;</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>CDBurner10 v10.9.4 &middot; GNU GPL v3.0-or-later</span>
+        <span>Official site: <a href="https://cdburner10.com/">cdburner10.com</a></span>
+      </footer>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <div class="docs-toc-title">On this page</div>
+      <ul>
+        <li><a href="#data-discs">Data Discs &amp; Filesystems</a></li>
+        <li><a href="#iso-images">ISO Images &amp; Erasing</a></li>
+        <li><a href="#audio-cd">Audio CD Burning &amp; Ripping</a></li>
+        <li><a href="#dvd-video">DVD-Video Authoring</a></li>
+        <li><a href="#bluray-video">Blu-ray Video (tsMuxeR)</a></li>
+      </ul>
+    </aside>
+  </div>
+
+  <script src="../docs.js" defer></script>
+</body>
+</html>

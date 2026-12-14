@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Documentation — CDBurner10 Technical Reference</title>
+  <meta name="description" content="Technical documentation for CDBurner10 v10.9.4: cdbxpcmd.exe CLI reference, optical burning engines, DVD/Blu-ray authoring, libdvdnav/libdvdcss ripping, unfinalized DVD recovery, LAN TLS control, and building from source.">
+  <link rel="canonical" href="https://cdburner10.com/docs/">
+  <link rel="icon" href="../assets/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="docs.css">
+</head>
+<body data-docs-base="./">
+  <a href="#content" class="skip-link visually-hidden">Skip to content</a>
+
+  <header class="docs-topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="drawer-open" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-drawer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <a class="docs-brand" href="./">
+        <img src="../assets/logo.webp" alt="" width="26" height="26">
+        <span>CDBurner10 Docs</span>
+      </a>
+      <span class="docs-badge">v10.9.4</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="topbar-links" aria-label="Site links">
+        <a href="../">Main Site</a>
+        <a href="https://github.com/Stevekk11/CDBurner10">GitHub</a>
+        <a href="https://github.com/Stevekk11/CDBurner10/releases/download/v10.9.4/CDBurner10-10.9.4-win-x64.msi">Download MSI</a>
+      </nav>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false">Dark</button>
+    </div>
+  </header>
+
+  <dialog class="Drawer" id="docs-drawer" aria-label="Documentation navigation">
+    <div class="Drawer-scroller">
+      <div class="Drawer-sheet">
+        <div class="Drawer-header">
+          <span>CDBurner10 Docs</span>
+          <button type="button" class="drawer-close-btn" id="drawer-close" aria-label="Close navigation menu" autofocus>&times;</button>
+        </div>
+        <div id="drawer-nav-target"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="docs-sidebar" aria-label="Documentation sidebar">
+      <div class="sidebar-search">
+        <label for="docs-search-input" class="visually-hidden">Search documentation</label>
+        <svg class="sidebar-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="docs-search-input" type="search" placeholder="Search docs (press /)" autocomplete="off">
+        <div id="docs-search-results" class="search-results" hidden></div>
+      </div>
+
+      <nav id="desktop-sidebar-nav" aria-label="Documentation sections">
+        <div class="nav-group">
+          <div class="nav-group-title">Getting Started</div>
+          <ul class="nav-list">
+            <li><a href="./" aria-current="page">Overview &amp; Setup</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Usage &amp; Reference</div>
+          <ul class="nav-list">
+            <li><a href="cli/">CLI Reference (cdbxpcmd)</a></li>
+            <li><a href="burning/">Optical Burning &amp; Authoring</a></li>
+            <li><a href="dvd-ripping-recovery/">DVD Ripping &amp; Recovery</a></li>
+            <li><a href="lan-control/">LAN Multi-Machine Control</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Internals &amp; Development</div>
+          <ul class="nav-list">
+            <li><a href="configuration-and-building/">Config, Architecture &amp; Build</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">External</div>
+          <ul class="nav-list">
+            <li><a href="../">Back to cdburner10.com</a></li>
+            <li><a href="https://github.com/Stevekk11/CDBurner10">Source on GitHub</a></li>
+            <li><a href="https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.4">Release Notes (v10.9.4)</a></li>
+          </ul>
+        </div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href="../">Home</a>
+        <span aria-hidden="true">/</span>
+        <span>Docs</span>
+      </nav>
+
+      <h1 id="content" tabindex="-1">CDBurner10 Technical Documentation</h1>
+      <p class="docs-lead">
+        Detailed technical manual for <strong>CDBurner10 v10.9.4</strong> — an open-source (<code>GPL-3.0-or-later</code>), native 64-bit <code>.NET 10</code> + <code>WinUI 3</code> optical disc burning, authoring, DVD ripping, unfinalized DVD recovery, and LAN disc-control suite for Windows 10 and Windows 11.
+      </p>
+
+      <div class="doc-cards">
+        <a class="doc-card" href="cli/">
+          <h3>CLI Reference (cdbxpcmd.exe)</h3>
+          <p>Complete command syntax, device/speed selectors, flags, label variables, exit codes, and PowerShell/Batch automation examples.</p>
+        </a>
+        <a class="doc-card" href="burning/">
+          <h3>Optical Burning &amp; Authoring</h3>
+          <p>IMAPI2 vs. SCSI SPTI/MMC pipelines, ISO9660/UDF limits, Audio CD DAO-96/TAO, DVD-Video, and Blu-ray BDMV via tsMuxeR.</p>
+        </a>
+        <a class="doc-card" href="dvd-ripping-recovery/">
+          <h3>DVD Ripping &amp; Recovery</h3>
+          <p>64-bit libdvdnav/libdvdread/libdvdcss, CSS/ARccOS/RipGuard handling, Hitachi/LG riplock unlock, OCR, and unfinalized DVD finalization.</p>
+        </a>
+        <a class="doc-card" href="lan-control/">
+          <h3>LAN Multi-Machine Control</h3>
+          <p>UDP multicast discovery (239.255.10.10:49100), TLS 1.3/1.2 peer protocol (TCP 49101), passphrase challenge-response, and chunked transfers.</p>
+        </a>
+        <a class="doc-card" href="configuration-and-building/">
+          <h3>Config, Architecture &amp; Build</h3>
+          <p>settings.json schema, portable mode, bundled native x64 DLLs, companion Upscaler (Anime4K &amp; ArtCNN), and building from source.</p>
+        </a>
+      </div>
+
+      <h2 id="requirements">System Requirements &amp; Installation</h2>
+      <ul>
+        <li><strong>Operating System:</strong> Windows 10 (1809+) or Windows 11, 64-bit (<code>win-x64</code>).</li>
+        <li><strong>Optical Hardware:</strong> Internal SATA or external USB CD, DVD, or Blu-ray drives exposed to Windows IMAPI2 / SPTI.</li>
+        <li><strong>Installer:</strong> 64-bit WiX MSI (<code>CDBurner10-10.9.4-win-x64.msi</code>) installs into <code>C:\Program Files\CDBurner10\</code> by default. Enable <strong>Add CLI (cdbxpcmd) to System PATH</strong> during setup to invoke <code>cdbxpcmd</code> globally.</li>
+        <li><strong>Auto-Updates:</strong> Built-in updater checks GitHub Releases and installs signed/verified MSI updates in place.</li>
+      </ul>
+
+      <h2 id="external-tools">External Tools Discovery</h2>
+      <p>
+        Core disc burning, ISO creation, Audio CD burning/ripping, CSS/ARccOS DVD reading, and Blu-ray muxing work out of the box using bundled native libraries. Video transcoding features (<code>DVD → MP4</code>, <code>MP4/MKV → DVD</code>, <code>MP4/MKV → Blu-ray</code>, and extra audio codecs) require <code>ffmpeg.exe</code> and <code>ffprobe.exe</code>.
+      </p>
+
+      <pre><code>winget install Gyan.FFmpeg</code></pre>
+
+      <p>CDBurner10 resolves <code>ffmpeg.exe</code> and <code>ffprobe.exe</code> automatically in the following search order:</p>
+      <ol>
+        <li>The application directory (next to <code>CDBurner10.exe</code> / <code>cdbxpcmd.exe</code>), or its <code>ffmpeg\</code> and <code>tools\</code> subdirectories.</li>
+        <li>Any directory on the system/user <code>PATH</code>.</li>
+        <li>WinGet package directories (<code>%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg*</code>).</li>
+        <li>Standard install paths: <code>C:\Program Files\ffmpeg\bin</code> and <code>C:\ProgramData\chocolatey\bin</code>.</li>
+      </ol>
+
+      <h2 id="portable-mode">Portable Mode &amp; Legacy Migration</h2>
+      <p>
+        Settings are stored as JSON in <code>settings.json</code>. By default, CDBurner10 uses per-user storage:
+      </p>
+
+      <div tabindex="0" role="region" aria-labelledby="storage-modes-cap" class="table-wrapper">
+        <table>
+          <caption id="storage-modes-cap">Configuration storage modes</caption>
+          <thead>
+            <tr>
+              <th scope="col">Mode</th>
+              <th scope="col">Trigger</th>
+              <th scope="col">Settings Location</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Standard (MSI)</th>
+              <td>Default installation</td>
+              <td><code>%LOCALAPPDATA%\CDBurner10\settings.json</code></td>
+            </tr>
+            <tr>
+              <th scope="row">Portable (flag)</th>
+              <td>Empty <code>portable.flag</code> next to executable</td>
+              <td><code>&lt;ExeDirectory&gt;\settings.json</code></td>
+            </tr>
+            <tr>
+              <th scope="row">Portable (INI)</th>
+              <td><code>Config.ini</code> with <code>[CDBurnerXP]</code> and <code>Portable=1</code> or <code>Portable=true</code></td>
+              <td><code>&lt;ExeDirectory&gt;\settings.json</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="admonition">
+        <div class="admonition-title">CDBurnerXP Migration</div>
+        <p>
+          If <code>settings.json</code> does not exist on first launch, CDBurner10 automatically performs a one-time import from legacy <code>UserSettings.ini</code> (<code>%APPDATA%\Canneverbe Limited\CDBurnerXP\UserSettings.ini</code>, or next to the executable in portable mode). Existing <code>.dxp</code> (data) and <code>.axp</code> (audio) compilations open directly in both the GUI and CLI.
+        </p>
+      </div>
+
+      <h2 id="capability-matrix">Capability Matrix</h2>
+      <div tabindex="0" role="region" aria-labelledby="cap-matrix-cap" class="table-wrapper">
+        <table>
+          <caption id="cap-matrix-cap">Supported optical and media operations</caption>
+          <thead>
+            <tr>
+              <th scope="col">Domain</th>
+              <th scope="col">Engine / Backend</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Data Discs (CD/DVD/BD)</th>
+              <td>Windows IMAPI2 / IMAPI2FS + SCSI SPTI</td>
+              <td>ISO9660/Joliet, UDF 1.02–2.60, El Torito, multi-session, spanning, verify</td>
+            </tr>
+            <tr>
+              <th scope="row">Audio CD (CD-DA)</th>
+              <td>SCSI MMC SAO/DAO-96 + IMAPI2 TAO + libcdio / NAudio</td>
+              <td>Gapless DAO-96 with CD-Text, ReplayGain, crossfade, track ripping</td>
+            </tr>
+            <tr>
+              <th scope="row">Video DVD Authoring</th>
+              <td>FFmpeg MPEG-2 + UDF 1.02 bridge + IMAPI2</td>
+              <td>PAL/NTSC, embedded &amp; external <code>.srt</code> subtitles, <code>VIDEO_TS</code></td>
+            </tr>
+            <tr>
+              <th scope="row">Blu-ray Video Authoring</th>
+              <td><code>tsMuxeR.exe</code> + FFmpeg + UDF 2.50 / ISO</td>
+              <td>BD-25, BD-50, BD-RE; 1080p/1080i/720p BDMV &amp; ISO output</td>
+            </tr>
+            <tr>
+              <th scope="row">DVD Ripping &amp; Protection</th>
+              <td>64-bit <code>libdvdnav</code> + <code>libdvdread</code> + <code>libdvdcss</code> + FFmpeg</td>
+              <td>CSS, ARccOS, RipGuard, 99-title discs, Hitachi/LG riplock disable, OCR</td>
+            </tr>
+            <tr>
+              <th scope="row">Unfinalized DVD</th>
+              <td>Raw SPTI sector scanner + <code>DvdFinalizerService</code></td>
+              <td>MPEG-2 PS extraction &amp; in-place DVD-R/DVD-RW Track 1 finalization</td>
+            </tr>
+            <tr>
+              <th scope="row">Blu-ray Ripping</th>
+              <td>Not included</td>
+              <td>Out of scope (use MakeMKV for encrypted Blu-ray ripping)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <nav class="doc-pager" aria-label="Pagination">
+        <div></div>
+        <a class="pager-link next" href="cli/">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">CLI Reference (cdbxpcmd.exe) &rarr;</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>CDBurner10 v10.9.4 &middot; GNU GPL v3.0-or-later</span>
+        <span>Official site: <a href="https://cdburner10.com/">cdburner10.com</a></span>
+      </footer>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <div class="docs-toc-title">On this page</div>
+      <ul>
+        <li><a href="#requirements">System Requirements</a></li>
+        <li><a href="#external-tools">External Tools Discovery</a></li>
+        <li><a href="#portable-mode">Portable Mode &amp; Migration</a></li>
+        <li><a href="#capability-matrix">Capability Matrix</a></li>
+      </ul>
+    </aside>
+  </div>
+
+  <script src="docs.js" defer></script>
+</body>
+</html>
