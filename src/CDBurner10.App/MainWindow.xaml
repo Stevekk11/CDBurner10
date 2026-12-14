@@ -108,7 +108,7 @@
                         <FontIcon Glyph="&#xE8B2;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="Copy Movies" Tag="movies">
+                <NavigationViewItem Content="Copy Movies &amp; Pictures" Tag="movies">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE714;" />
                     </NavigationViewItem.Icon>

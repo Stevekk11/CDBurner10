@@ -592,15 +592,22 @@ public sealed class LocalOpticalOperationExecutor : ILanOperationExecutor
             throw new InvalidOperationException($"No disc inserted in {driveName}.");
 
         string root = $"{sourceDrive.Letter}:\\";
+        var mediaFilter = request.CopyMoviesMediaFilter;
+        string mediaLabel = mediaFilter switch
+        {
+            DiscMediaFilter.PicturesOnly => "picture",
+            DiscMediaFilter.MoviesAndPictures => "movie and picture",
+            _ => "movie"
+        };
         progress.Report(new LanExecutionUpdate(
             LanPeerOpState.Preparing,
             0,
-            Message: $"Scanning {driveName} for movie files...",
+            Message: $"Scanning {driveName} for {mediaLabel} files...",
             DriveDisplayName: driveName));
 
-        var movies = await Task.Run(() => DiscMovieCopier.ScanDirectory(root), ct).ConfigureAwait(false);
+        var movies = await Task.Run(() => DiscMovieCopier.ScanDirectory(root, ct, mediaFilter), ct).ConfigureAwait(false);
         if (movies.Count == 0)
-            throw new InvalidOperationException($"No movie files found on {driveName}.");
+            throw new InvalidOperationException($"No {mediaLabel} files found on {driveName}.");
 
         string baseOut = GetSafeLanCopyOutputDirectory();
         string folderName = LanSecurity.SanitizeFileToken(

@@ -6,12 +6,12 @@
     xmlns:views="using:CDBurner10.App.Views">
     <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
         <Grid Padding="32,24">
-            <StackPanel MaxWidth="920" HorizontalAlignment="Stretch" Spacing="20">
+            <StackPanel MaxWidth="980" HorizontalAlignment="Stretch" Spacing="20">
                 <!-- Header -->
                 <StackPanel Spacing="4">
-                    <TextBlock Text="Copy Movies from Disc" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock Text="Copy Movies &amp; Pictures from Disc" Style="{StaticResource TitleTextBlockStyle}" />
                     <TextBlock
-                        Text="Scan a data disc (including all subfolders) for movie files, review what was found, and copy them to your computer."
+                        Text="Scan a data disc (including all subfolders) for movies and pictures, preview photos, choose what to include, and copy them to your computer."
                         Style="{StaticResource BodyTextBlockStyle}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         TextWrapping="Wrap" />
@@ -20,14 +20,14 @@
                 <!-- Status InfoBar -->
                 <InfoBar x:Name="StatusInfoBar" IsOpen="False" IsClosable="True" />
 
-                <!-- Source Drive Card -->
+                <!-- Source Drive & Media Filter Card -->
                 <Border
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="20">
-                    <StackPanel Spacing="12">
+                    <StackPanel Spacing="14">
                         <TextBlock Text="1. Source Data Disc" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
@@ -51,33 +51,45 @@
                                 </StackPanel>
                             </Button>
                         </Grid>
+
+                        <RadioButtons
+                            x:Name="MediaFilterRadioButtons"
+                            Header="Media to Copy"
+                            MaxColumns="3"
+                            SelectedIndex="0"
+                            SelectionChanged="MediaFilterRadioButtons_SelectionChanged">
+                            <RadioButton x:Name="FilterBothRadio" Content="Movies &amp; Pictures" Tag="both" />
+                            <RadioButton x:Name="FilterMoviesRadio" Content="Movies Only" Tag="movies" />
+                            <RadioButton x:Name="FilterPicturesRadio" Content="Pictures Only" Tag="pictures" />
+                        </RadioButtons>
+
                         <TextBlock
                             x:Name="ScanStatusText"
-                            Text="Select an optical drive with a data disc to scan for movies."
+                            Text="Select an optical drive with a data disc to scan for movies and pictures."
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
 
-                <!-- Found Movies Preview Card -->
+                <!-- Found Media Preview Card -->
                 <Border
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="20">
-                    <StackPanel Spacing="12">
+                    <StackPanel Spacing="14">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Spacing="2">
-                                <TextBlock Text="2. Found Movies" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Name="FoundMediaHeaderText" Text="2. Found Media" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 <TextBlock
                                     x:Name="SelectionSummaryText"
-                                    Text="No movies found yet."
+                                    Text="No media found yet."
                                     Style="{StaticResource CaptionTextBlockStyle}"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
@@ -87,46 +99,190 @@
                             </StackPanel>
                         </Grid>
 
-                        <ListView
-                            x:Name="MoviesListView"
-                            MaxHeight="300"
-                            SelectionMode="None"
-                            BorderThickness="1"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                            CornerRadius="6">
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="views:MovieListRow">
-                                    <Grid ColumnSpacing="12" Padding="4,6">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <CheckBox
-                                            Grid.Column="0"
-                                            MinWidth="0"
-                                            IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <!-- Movies Section -->
+                        <StackPanel x:Name="MoviesSectionPanel" Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE714;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="MoviesSectionTitle" Text="Movies" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            </StackPanel>
+
+                            <ListView
+                                x:Name="MoviesListView"
+                                MaxHeight="260"
+                                SelectionMode="None"
+                                BorderThickness="1"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                CornerRadius="6">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="views:MovieListRow">
+                                        <Grid ColumnSpacing="12" Padding="4,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox
+                                                Grid.Column="0"
+                                                MinWidth="0"
+                                                IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
+                                            <FontIcon
+                                                Grid.Column="1"
+                                                Glyph="&#xE714;"
+                                                FontSize="16"
+                                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock
+                                                    Text="{x:Bind FileName}"
+                                                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                    TextTrimming="CharacterEllipsis" />
+                                                <TextBlock
+                                                    Text="{x:Bind LocationSummary}"
+                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
                                             <TextBlock
-                                                Text="{x:Bind FileName}"
-                                                Style="{StaticResource BodyStrongTextBlockStyle}"
-                                                TextTrimming="CharacterEllipsis" />
-                                            <TextBlock
-                                                Text="{x:Bind LocationSummary}"
+                                                Grid.Column="3"
+                                                Text="{x:Bind SizeText}"
                                                 Style="{StaticResource CaptionTextBlockStyle}"
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-                                        <TextBlock
-                                            Grid.Column="2"
-                                            Text="{x:Bind SizeText}"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                            VerticalAlignment="Center" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
+                                                VerticalAlignment="Center" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </StackPanel>
+
+                        <!-- Pictures Gallery Section -->
+                        <StackPanel x:Name="PicturesSectionPanel" Spacing="8" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xEB9F;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock x:Name="PicturesSectionTitle" Text="Pictures" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                </StackPanel>
+                                <TextBlock
+                                    Grid.Column="1"
+                                    Text="Click a photo to preview full size"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Border
+                                BorderThickness="1"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                CornerRadius="6"
+                                Padding="8"
+                                Background="{ThemeResource LayerFillColorDefaultBrush}">
+                                <GridView
+                                    x:Name="PicturesGridView"
+                                    MaxHeight="360"
+                                    SelectionMode="None"
+                                    IsItemClickEnabled="True"
+                                    ItemClick="PicturesGridView_ItemClick">
+                                    <GridView.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <ItemsWrapGrid Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </GridView.ItemsPanel>
+                                    <GridView.ItemContainerStyle>
+                                        <Style TargetType="GridViewItem">
+                                            <Setter Property="Margin" Value="5" />
+                                            <Setter Property="Padding" Value="0" />
+                                        </Style>
+                                    </GridView.ItemContainerStyle>
+                                    <GridView.ItemTemplate>
+                                        <DataTemplate x:DataType="views:MovieListRow">
+                                            <Border
+                                                Width="156"
+                                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                ToolTipService.ToolTip="{x:Bind LocationSummary}">
+                                                <Grid>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="118" />
+                                                        <RowDefinition Height="Auto" />
+                                                    </Grid.RowDefinitions>
+
+                                                    <!-- Thumbnail Surface -->
+                                                    <Grid
+                                                        Grid.Row="0"
+                                                        Background="{ThemeResource ControlAltFillColorSecondaryBrush}"
+                                                        CornerRadius="7,7,0,0">
+                                                        <FontIcon
+                                                            Glyph="&#xEB9F;"
+                                                            FontSize="28"
+                                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center" />
+                                                        <Image
+                                                            Source="{x:Bind Thumbnail, Mode=OneWay}"
+                                                            Stretch="UniformToFill"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center" />
+
+                                                        <!-- Selection Checkbox Overlay -->
+                                                        <Border
+                                                            HorizontalAlignment="Left"
+                                                            VerticalAlignment="Top"
+                                                            Margin="6"
+                                                            Padding="4,1,2,1"
+                                                            CornerRadius="6"
+                                                            Background="#A8000000">
+                                                            <CheckBox
+                                                                MinWidth="0"
+                                                                Padding="0"
+                                                                RequestedTheme="Dark"
+                                                                IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
+                                                        </Border>
+
+                                                        <!-- Quick Full-Size Preview Button -->
+                                                        <Button
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Top"
+                                                            Margin="6"
+                                                            Padding="5"
+                                                            MinWidth="0"
+                                                            MinHeight="0"
+                                                            CornerRadius="6"
+                                                            Background="#A8000000"
+                                                            BorderThickness="0"
+                                                            RequestedTheme="Dark"
+                                                            ToolTipService.ToolTip="Preview full size"
+                                                            Click="PreviewPictureButton_Click"
+                                                            Tag="{x:Bind}">
+                                                            <FontIcon Glyph="&#xE740;" FontSize="12" />
+                                                        </Button>
+                                                    </Grid>
+
+                                                    <!-- Caption -->
+                                                    <StackPanel Grid.Row="1" Padding="8,6" Spacing="1">
+                                                        <TextBlock
+                                                            Text="{x:Bind FileName}"
+                                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                                            FontWeight="SemiBold"
+                                                            TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock
+                                                            Text="{x:Bind SizeText}"
+                                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                            TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </GridView.ItemTemplate>
+                                </GridView>
+                            </Border>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
@@ -147,7 +303,7 @@
                             <TextBox
                                 x:Name="DestinationFolderBox"
                                 Grid.Column="0"
-                                Header="Save Movies To"
+                                Header="Save Files To"
                                 PlaceholderText="Choose destination folder..."
                                 TextChanged="DestinationFolderBox_TextChanged" />
                             <Button
@@ -164,7 +320,7 @@
                             <CheckBox x:Name="OverwriteExistingCheckBox" Content="Overwrite existing files" IsChecked="False" />
                             <CheckBox
                                 x:Name="ConvertLegacyToMp4CheckBox"
-                                Content="Convert legacy formats (.avi, .wmv, .mpg, .vob, ...) to MP4 in parallel while copying"
+                                Content="Convert legacy movie formats (.avi, .wmv, .mpg, .vob, ...) to MP4 in parallel while copying"
                                 IsChecked="False" />
                         </StackPanel>
                     </StackPanel>

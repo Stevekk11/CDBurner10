@@ -780,6 +780,7 @@ public sealed class LanCoordinatorService : IDisposable
             CopyMoviesPreserveSubfolders = spec.CopyMoviesPreserveSubfolders,
             CopyMoviesIncludeSubtitles = spec.CopyMoviesIncludeSubtitles,
             CopyMoviesConvertLegacyToMp4 = spec.CopyMoviesConvertLegacyToMp4,
+            CopyMoviesMediaFilter = spec.CopyMoviesMediaFilter,
             RipAudioFormat = spec.RipAudioFormat
         };
 

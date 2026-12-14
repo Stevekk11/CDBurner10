@@ -99,10 +99,67 @@ public sealed class DiscMovieCopierTests : IDisposable
         Assert.False(DiscMovieCopier.IsLegacyFormat("movie.mp4"));
         Assert.False(DiscMovieCopier.IsLegacyFormat("movie.M4V"));
         Assert.False(DiscMovieCopier.IsLegacyFormat("readme.txt"));
+        Assert.False(DiscMovieCopier.IsLegacyFormat("photo.jpg"));
         Assert.True(DiscMovieCopier.IsLegacyFormat("old.avi"));
         Assert.True(DiscMovieCopier.IsLegacyFormat("clip.WMV"));
         Assert.True(DiscMovieCopier.IsLegacyFormat("dvd.vob"));
         Assert.True(DiscMovieCopier.IsLegacyFormat("rip.mkv"));
+    }
+
+    [Fact]
+    public void ScanDirectory_SupportsMoviesOnlyPicturesOnlyAndBothFilters()
+    {
+        var discDir = Path.Combine(_rootDir, "disc_media_filter");
+        var photosDir = Path.Combine(discDir, "DCIM", "100CANON");
+        var videosDir = Path.Combine(discDir, "Videos");
+        Directory.CreateDirectory(photosDir);
+        Directory.CreateDirectory(videosDir);
+
+        File.WriteAllBytes(Path.Combine(photosDir, "IMG_0001.JPG"), new byte[256]);
+        File.WriteAllBytes(Path.Combine(photosDir, "IMG_0002.png"), new byte[512]);
+        File.WriteAllBytes(Path.Combine(photosDir, "IMG_0003.HEIC"), new byte[1024]);
+        File.WriteAllBytes(Path.Combine(videosDir, "holiday.mp4"), new byte[2048]);
+        File.WriteAllText(Path.Combine(videosDir, "holiday.srt"), "sub");
+        File.WriteAllText(Path.Combine(discDir, "notes.txt"), "ignore");
+
+        var moviesOnly = DiscMovieCopier.ScanDirectory(discDir, filter: DiscMediaFilter.MoviesOnly);
+        var picturesOnly = DiscMovieCopier.ScanDirectory(discDir, filter: DiscMediaFilter.PicturesOnly);
+        var both = DiscMovieCopier.ScanDirectory(discDir, filter: DiscMediaFilter.MoviesAndPictures);
+
+        Assert.Single(moviesOnly);
+        Assert.Equal(DiscMediaKind.Movie, moviesOnly[0].Kind);
+
+        Assert.Equal(3, picturesOnly.Count);
+        Assert.All(picturesOnly, p => Assert.Equal(DiscMediaKind.Picture, p.Kind));
+        Assert.All(picturesOnly, p => Assert.Empty(p.SidecarSubtitles));
+
+        Assert.Equal(4, both.Count);
+        Assert.Equal(1, both.Count(x => x.Kind == DiscMediaKind.Movie));
+        Assert.Equal(3, both.Count(x => x.Kind == DiscMediaKind.Picture));
+    }
+
+    [Fact]
+    public async Task CopyMoviesAsync_CopiesPicturesAndPreservesSubfolders()
+    {
+        var discDir = Path.Combine(_rootDir, "disc_pics_copy");
+        var album = Path.Combine(discDir, "Trip", "Day1");
+        var destDir = Path.Combine(_rootDir, "dest_pics");
+        Directory.CreateDirectory(album);
+
+        File.WriteAllBytes(Path.Combine(album, "sunset.jpg"), [0xFF, 0xD8, 0xFF, 0xE0]);
+        File.WriteAllBytes(Path.Combine(album, "clip.mp4"), [1, 2, 3, 4, 5]);
+
+        var items = DiscMovieCopier.ScanDirectory(discDir, filter: DiscMediaFilter.MoviesAndPictures);
+        var result = await DiscMovieCopier.CopyMoviesAsync(
+            items,
+            destDir,
+            preserveSubfolders: true,
+            includeSubtitles: true);
+
+        Assert.Equal(2, result.FilesCopied);
+        Assert.Empty(result.FailedFiles);
+        Assert.True(File.Exists(Path.Combine(destDir, "Trip", "Day1", "sunset.jpg")));
+        Assert.True(File.Exists(Path.Combine(destDir, "Trip", "Day1", "clip.mp4")));
     }
 
     public void Dispose()

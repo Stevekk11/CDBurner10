@@ -201,6 +201,7 @@ public sealed record LanOperationRequest
     public bool CopyMoviesPreserveSubfolders { get; init; } = true;
     public bool CopyMoviesIncludeSubtitles { get; init; } = true;
     public bool CopyMoviesConvertLegacyToMp4 { get; init; }
+    public DiscMediaFilter CopyMoviesMediaFilter { get; init; } = DiscMediaFilter.MoviesOnly;
     public string RipAudioFormat { get; init; } = "wav";
 }
 
@@ -294,6 +295,7 @@ public sealed record LanBatchOperationSpec
     public bool CopyMoviesPreserveSubfolders { get; init; } = true;
     public bool CopyMoviesIncludeSubtitles { get; init; } = true;
     public bool CopyMoviesConvertLegacyToMp4 { get; init; }
+    public DiscMediaFilter CopyMoviesMediaFilter { get; init; } = DiscMediaFilter.MoviesOnly;
     public string RipAudioFormat { get; init; } = "wav";
 }
 

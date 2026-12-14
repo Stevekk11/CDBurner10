@@ -6,6 +6,19 @@ using CDBurner10.Core.Dvd;
 
 namespace CDBurner10.Core.Burning;
 
+public enum DiscMediaKind
+{
+    Movie = 0,
+    Picture = 1
+}
+
+public enum DiscMediaFilter
+{
+    MoviesOnly = 0,
+    MoviesAndPictures = 1,
+    PicturesOnly = 2
+}
+
 public sealed record DiscMovieItem(
     string FullPath,
     string RelativePath,
@@ -13,7 +26,8 @@ public sealed record DiscMovieItem(
     string Subfolder,
     long SizeBytes,
     string Extension,
-    IReadOnlyList<string> SidecarSubtitles);
+    IReadOnlyList<string> SidecarSubtitles,
+    DiscMediaKind Kind = DiscMediaKind.Movie);
 
 public sealed record MovieCopyProgress(
     int CurrentFileIndex,
@@ -48,6 +62,13 @@ public sealed class DiscMovieCopier
         ".asf", ".rm", ".rmvb", ".f4v"
     };
 
+    public static readonly HashSet<string> PictureExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp",
+        ".tif", ".tiff", ".heic", ".heif", ".avif", ".ico",
+        ".raw", ".cr2", ".nef", ".arw", ".dng"
+    };
+
     public static readonly HashSet<string> NativeMp4Extensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".mp4", ".m4v"
@@ -61,6 +82,9 @@ public sealed class DiscMovieCopier
     public static bool IsMovieFile(string path) =>
         MovieExtensions.Contains(Path.GetExtension(path));
 
+    public static bool IsPictureFile(string path) =>
+        PictureExtensions.Contains(Path.GetExtension(path));
+
     public static bool IsLegacyFormat(string path)
     {
         string ext = Path.GetExtension(path);
@@ -68,13 +92,19 @@ public sealed class DiscMovieCopier
     }
 
     /// <summary>
-    /// Recursively scans <paramref name="rootPath"/> (including all subfolders) for movie files,
+    /// Recursively scans <paramref name="rootPath"/> (including all subfolders) for movie and/or picture files,
     /// skipping inaccessible directories gracefully.
     /// </summary>
-    public static List<DiscMovieItem> ScanDirectory(string rootPath, CancellationToken ct = default)
+    public static List<DiscMovieItem> ScanDirectory(
+        string rootPath,
+        CancellationToken ct = default,
+        DiscMediaFilter filter = DiscMediaFilter.MoviesOnly)
     {
         if (string.IsNullOrWhiteSpace(rootPath) || !Directory.Exists(rootPath))
             return [];
+
+        bool includeMovies = filter is DiscMediaFilter.MoviesOnly or DiscMediaFilter.MoviesAndPictures;
+        bool includePictures = filter is DiscMediaFilter.PicturesOnly or DiscMediaFilter.MoviesAndPictures;
 
         string normalizedRoot = Path.GetFullPath(rootPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var results = new List<DiscMovieItem>();
@@ -96,28 +126,37 @@ public sealed class DiscMovieCopier
                 continue;
             }
 
-            // Index subtitle files in this folder by base filename for fast sidecar matching
+            // Index subtitle files in this folder by base filename for fast sidecar matching (movies only)
             Dictionary<string, List<string>>? subtitlesByStem = null;
-            foreach (var file in files)
+            if (includeMovies)
             {
-                if (!SubtitleExtensions.Contains(Path.GetExtension(file)))
-                    continue;
-
-                string stem = Path.GetFileNameWithoutExtension(file);
-                subtitlesByStem ??= new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-                if (!subtitlesByStem.TryGetValue(stem, out var list))
+                foreach (var file in files)
                 {
-                    list = [];
-                    subtitlesByStem[stem] = list;
+                    if (!SubtitleExtensions.Contains(Path.GetExtension(file)))
+                        continue;
+
+                    string stem = Path.GetFileNameWithoutExtension(file);
+                    subtitlesByStem ??= new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                    if (!subtitlesByStem.TryGetValue(stem, out var list))
+                    {
+                        list = [];
+                        subtitlesByStem[stem] = list;
+                    }
+                    list.Add(file);
                 }
-                list.Add(file);
             }
 
             foreach (var file in files)
             {
                 ct.ThrowIfCancellationRequested();
                 string ext = Path.GetExtension(file);
-                if (!MovieExtensions.Contains(ext))
+
+                DiscMediaKind kind;
+                if (includeMovies && MovieExtensions.Contains(ext))
+                    kind = DiscMediaKind.Movie;
+                else if (includePictures && PictureExtensions.Contains(ext))
+                    kind = DiscMediaKind.Picture;
+                else
                     continue;
 
                 long length;
@@ -136,7 +175,7 @@ public sealed class DiscMovieCopier
                 string stem = Path.GetFileNameWithoutExtension(file);
 
                 IReadOnlyList<string> sidecars = Array.Empty<string>();
-                if (subtitlesByStem is not null)
+                if (kind == DiscMediaKind.Movie && subtitlesByStem is not null)
                 {
                     var matched = new List<string>();
                     foreach (var kvp in subtitlesByStem)
@@ -159,7 +198,8 @@ public sealed class DiscMovieCopier
                     Subfolder: subfolder,
                     SizeBytes: length,
                     Extension: ext.ToLowerInvariant(),
-                    SidecarSubtitles: sidecars));
+                    SidecarSubtitles: sidecars,
+                    Kind: kind));
             }
 
             string[] subdirs;
@@ -427,10 +467,12 @@ public sealed class DiscMovieCopier
                     ? Math.Clamp((doneConv * 100 + (conv is not null ? curConvPct : 0)) / totalToConvert, 0, 100)
                     : 0;
 
+                bool hasPictures = items.Any(x => x.Kind == DiscMediaKind.Picture);
+                string unit = hasPictures ? "file(s)" : "movie(s)";
                 string msg = string.IsNullOrEmpty(fileName)
                     ? (conv is not null
-                        ? $"Copied all {filesCopied} movie(s). Finishing MP4 conversion..."
-                        : $"Completed copying {filesCopied} movie(s).")
+                        ? $"Copied all {filesCopied} {unit}. Finishing MP4 conversion..."
+                        : $"Completed copying {filesCopied} {unit}.")
                     : $"Copying {fileIdx}/{totalFiles}: {fileName} ({pct}%)";
 
                 double readSpeedKBps = sw.Elapsed.TotalSeconds >= 0.5 && copied > 0 && !string.IsNullOrEmpty(fileName)
