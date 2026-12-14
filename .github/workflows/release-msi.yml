@@ -140,7 +140,7 @@ jobs:
           # Discard in-memory version sync edits outside docs/ before rebasing onto remote branch
           git checkout -- Directory.Build.props src/
           git pull --rebase origin "${{ github.ref_name }}"
-          ./installer/sync-website-version.ps1 -Version "${{ steps.version.outputs.full_version }}"
+          ./installer/sync-website-version.ps1 -Version "${{ steps.version.outputs.full_version }}" -SkipDeploy
           if (-not [string]::IsNullOrWhiteSpace((git status --porcelain docs/))) {
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -150,3 +150,12 @@ jobs:
           } else {
             Write-Host "Website docs/ already match v${{ steps.version.outputs.short_version }}."
           }
+
+      - name: Deploy website to Cloudflare Pages
+        if: steps.version.outputs.should_release == 'true'
+        shell: pwsh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          ./installer/sync-website-version.ps1 -Version "${{ steps.version.outputs.full_version }}"

@@ -1,11 +1,18 @@
 param(
-    [string]$Version = ""
+    [string]$Version = "",
+    [switch]$Deploy,
+    [switch]$SkipDeploy,
+    [string]$ProjectName = "cdburner10",
+    [string]$Branch = "main",
+    [string]$AccountId = $env:CLOUDFLARE_ACCOUNT_ID,
+    [string]$SiteUrl = "https://cdburner10.com"
 )
 
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $docsDir = Join-Path $repoRoot "docs"
+$normalizedSiteUrl = $SiteUrl.TrimEnd('/')
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
     $buildScript = Get-Content -Raw (Join-Path $PSScriptRoot "build-msi.ps1")
@@ -27,6 +34,7 @@ Get-ChildItem -Path $docsDir -Recurse -Filter "*.html" | ForEach-Object {
     $orig = [System.IO.File]::ReadAllText($_.FullName, $utf8NoBom)
     $updated = $orig
 
+    $updated = [regex]::Replace($updated, 'https://stevekk11\.github\.io/CDBurner10', $normalizedSiteUrl)
     $updated = [regex]::Replace($updated, 'https://github\.com/Stevekk11/CDBurner10/releases/download/v\d+\.\d+\.\d+/CDBurner10-\d+\.\d+\.\d+-win-x64\.msi', "https://github.com/Stevekk11/CDBurner10/releases/download/v$shortVersion/CDBurner10-$shortVersion-win-x64.msi")
     $updated = [regex]::Replace($updated, 'https://github\.com/Stevekk11/CDBurner10/releases/tag/v\d+\.\d+\.\d+', "https://github.com/Stevekk11/CDBurner10/releases/tag/v$shortVersion")
     $updated = [regex]::Replace($updated, '"softwareVersion"\s*:\s*"\d+\.\d+\.\d+"', "`"softwareVersion`": `"$shortVersion`"")
@@ -40,17 +48,60 @@ Get-ChildItem -Path $docsDir -Recurse -Filter "*.html" | ForEach-Object {
     }
 }
 
-if ($changedFiles -gt 0) {
-    $sitemapPath = Join-Path $docsDir "sitemap.xml"
-    if (Test-Path $sitemapPath) {
-        $today = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
-        $sitemap = [System.IO.File]::ReadAllText($sitemapPath, $utf8NoBom)
-        $updatedSitemap = [regex]::Replace($sitemap, '<lastmod>\d{4}-\d{2}-\d{2}</lastmod>', "<lastmod>$today</lastmod>")
-        if ($updatedSitemap -ne $sitemap) {
-            [System.IO.File]::WriteAllText($sitemapPath, $updatedSitemap, $utf8NoBom)
-            Write-Host "Updated sitemap lastmod -> $today"
-        }
+$robotsPath = Join-Path $docsDir "robots.txt"
+if (Test-Path $robotsPath) {
+    $origRobots = [System.IO.File]::ReadAllText($robotsPath, $utf8NoBom)
+    $updatedRobots = [regex]::Replace($origRobots, 'https://stevekk11\.github\.io/CDBurner10', $normalizedSiteUrl)
+    if ($updatedRobots -ne $origRobots) {
+        [System.IO.File]::WriteAllText($robotsPath, $updatedRobots, $utf8NoBom)
+        $changedFiles++
+        Write-Host "Updated $robotsPath -> $normalizedSiteUrl"
     }
 }
 
-Write-Host "Website sync complete for v$shortVersion ($changedFiles HTML file(s) updated)."
+$shouldDeploy = (-not $SkipDeploy) -and ($Deploy -or -not [string]::IsNullOrWhiteSpace($env:CLOUDFLARE_API_TOKEN))
+
+$sitemapPath = Join-Path $docsDir "sitemap.xml"
+if (Test-Path $sitemapPath) {
+    $sitemap = [System.IO.File]::ReadAllText($sitemapPath, $utf8NoBom)
+    $updatedSitemap = [regex]::Replace($sitemap, 'https://stevekk11\.github\.io/CDBurner10', $normalizedSiteUrl)
+    if ($changedFiles -gt 0 -or $shouldDeploy) {
+        $today = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
+        $updatedSitemap = [regex]::Replace($updatedSitemap, '<lastmod>\d{4}-\d{2}-\d{2}</lastmod>', "<lastmod>$today</lastmod>")
+    }
+    if ($updatedSitemap -ne $sitemap) {
+        [System.IO.File]::WriteAllText($sitemapPath, $updatedSitemap, $utf8NoBom)
+        Write-Host "Updated sitemap -> $normalizedSiteUrl (lastmod refreshed)"
+    }
+}
+
+Write-Host "Website sync complete for v$shortVersion ($changedFiles file(s) updated)."
+
+if ($shouldDeploy) {
+    Write-Host "Deploying '$docsDir' to Cloudflare Pages project '$ProjectName' (branch '$Branch')..." -ForegroundColor Cyan
+
+    $prevAccountId = $env:CLOUDFLARE_ACCOUNT_ID
+    try {
+        if (-not [string]::IsNullOrWhiteSpace($AccountId)) {
+            $env:CLOUDFLARE_ACCOUNT_ID = $AccountId
+        }
+
+        $wranglerCmd = Get-Command "wrangler" -ErrorAction SilentlyContinue
+        if ($wranglerCmd) {
+            & $wranglerCmd.Source pages deploy $docsDir "--project-name=$ProjectName" "--branch=$Branch" --commit-dirty=true
+        } else {
+            $npxCmd = Get-Command "npx.cmd" -ErrorAction SilentlyContinue
+            if (-not $npxCmd) { $npxCmd = Get-Command "npx" -ErrorAction Stop }
+            & $npxCmd.Source --yes wrangler pages deploy $docsDir "--project-name=$ProjectName" "--branch=$Branch" --commit-dirty=true
+        }
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "Cloudflare Pages deploy failed with exit code $LASTEXITCODE."
+        }
+    }
+    finally {
+        $env:CLOUDFLARE_ACCOUNT_ID = $prevAccountId
+    }
+} elseif (-not $SkipDeploy) {
+    Write-Host "Skipping Cloudflare Pages deploy (pass -Deploy or set CLOUDFLARE_API_TOKEN to upload '$docsDir' to '$ProjectName')."
+}
