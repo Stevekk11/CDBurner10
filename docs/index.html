@@ -91,12 +91,16 @@
             <path d="M 184 82 Q 180 72 174 64 C 188 73, 204 79, 220 82 C 204 86, 189 92, 176 102 Q 182 91 184 82" stroke-width="3.2" />
             <path d="M 178 69 L 185 78 L 191 73 L 184 86 L 199 77 L 182 94 L 207 80 L 189 94 L 214 82" stroke-width="2.1" />
           </svg>
-          <a class="github-star-badge" href="https://github.com/Stevekk11/CDBurner10" target="_blank" rel="noopener">
-            <img src="https://img.shields.io/github/stars/Stevekk11/CDBurner10?style=social" alt="Star CDBurner10 on GitHub" height="28" loading="eager">
-          </a>
-          <a class="github-star-badge" href="https://github.com/Stevekk11/CDBurner10/issues" target="_blank" rel="noopener">
-            <img src="https://img.shields.io/github/issues/Stevekk11/CDBurner10?style=social" alt="CDBurner10 open issues on GitHub" height="28" loading="eager">
-          </a>
+          <div class="github-badges">
+            <a class="github-pill-badge" href="https://github.com/Stevekk11/CDBurner10" target="_blank" rel="noopener" aria-label="Star CDBurner10 on GitHub">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
+              <span class="github-pill-count" id="gh-stars-count">Star</span>
+            </a>
+            <a class="github-pill-badge" href="https://github.com/Stevekk11/CDBurner10/issues" target="_blank" rel="noopener" aria-label="View CDBurner10 open issues on GitHub">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>
+              <span class="github-pill-count" id="gh-issues-count">Issues</span>
+            </a>
+          </div>
         </div>
         <p class="hero-meta">
           64-bit MSI Installer • Windows 10 &amp; 11 • Portable Mode &amp; Auto-Updates • GNU GPL v3 • <a href="https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.4">Release Notes</a>
@@ -349,5 +353,37 @@ cdbxpcmd.exe --dvd-to-mp4 -device:0 -output:C:\Videos\movie.mp4</code></pre>
       </div>
     </div>
   </footer>
+  <script>
+    (() => {
+      const starsEl = document.getElementById('gh-stars-count');
+      const issuesEl = document.getElementById('gh-issues-count');
+      if (!starsEl || !issuesEl) return;
+      const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
+      const apply = (data) => {
+        if (typeof data.stargazers_count === 'number') {
+          starsEl.textContent = fmt(data.stargazers_count);
+        }
+        if (typeof data.open_issues_count === 'number') {
+          issuesEl.textContent = fmt(data.open_issues_count) + ' issues';
+        }
+      };
+      const cacheKey = 'cdb10-gh-repo-stats';
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
+        if (cached && (Date.now() - cached.ts) < 600000) {
+          apply(cached.data);
+          return;
+        }
+      } catch {}
+      fetch('https://api.github.com/repos/Stevekk11/CDBurner10', { headers: { Accept: 'application/vnd.github+json' } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data) return;
+          apply(data);
+          try { sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: { stargazers_count: data.stargazers_count, open_issues_count: data.open_issues_count } })); } catch {}
+        })
+        .catch(() => {});
+    })();
+  </script>
 </body>
 </html>

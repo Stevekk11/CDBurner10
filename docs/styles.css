@@ -239,23 +239,48 @@ h1 {
   transform: translateY(-2px);
 }
 
-.github-star-badge {
+.github-badges {
   display: inline-flex;
   align-items: center;
-  padding: 2px;
-  border-radius: 6px;
-  transition: transform 0.16s ease;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.55rem;
 }
 
-.github-star-badge:hover {
+.github-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.34rem 0.85rem 0.34rem 0.55rem;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1.75px solid color-mix(in srgb, var(--text) 78%, transparent);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.github-pill-badge:hover {
   transform: translateY(-1px);
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
   text-decoration: none;
+  color: var(--text);
 }
 
-.github-star-badge img {
+.github-pill-badge svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
   display: block;
-  block-size: 28px;
-  inline-size: auto;
+}
+
+.github-pill-count {
+  font-variant-numeric: tabular-nums;
 }
 
 .hero-meta {
