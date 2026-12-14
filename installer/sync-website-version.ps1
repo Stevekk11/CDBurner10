@@ -81,11 +81,13 @@ if ($shouldDeploy) {
     Write-Host "Deploying '$docsDir' to Cloudflare Pages project '$ProjectName' (branch '$Branch')..." -ForegroundColor Cyan
 
     $prevAccountId = $env:CLOUDFLARE_ACCOUNT_ID
+    $prevErrorAction = $ErrorActionPreference
     try {
         if (-not [string]::IsNullOrWhiteSpace($AccountId)) {
             $env:CLOUDFLARE_ACCOUNT_ID = $AccountId
         }
 
+        $ErrorActionPreference = "Continue"
         $wranglerCmd = Get-Command "wrangler" -ErrorAction SilentlyContinue
         if ($wranglerCmd) {
             & $wranglerCmd.Source pages deploy $docsDir "--project-name=$ProjectName" "--branch=$Branch" --commit-dirty=true
@@ -95,11 +97,14 @@ if ($shouldDeploy) {
             & $npxCmd.Source --yes wrangler pages deploy $docsDir "--project-name=$ProjectName" "--branch=$Branch" --commit-dirty=true
         }
 
-        if ($LASTEXITCODE -ne 0) {
-            throw "Cloudflare Pages deploy failed with exit code $LASTEXITCODE."
+        $deployExitCode = $LASTEXITCODE
+        $ErrorActionPreference = $prevErrorAction
+        if ($deployExitCode -ne 0) {
+            throw "Cloudflare Pages deploy failed with exit code $deployExitCode."
         }
     }
     finally {
+        $ErrorActionPreference = $prevErrorAction
         $env:CLOUDFLARE_ACCOUNT_ID = $prevAccountId
     }
 } elseif (-not $SkipDeploy) {

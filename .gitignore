@@ -25,3 +25,4 @@ native/upscaler/libmpv-2.dll
 *.tmp
 Thumbs.db
 .DS_Store
+.wrangler/
