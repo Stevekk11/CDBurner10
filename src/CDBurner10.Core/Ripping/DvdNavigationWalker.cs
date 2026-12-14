@@ -371,6 +371,9 @@ public static class DvdNavigationWalker
                     skippedPrograms);
             }
 
+            int highestPartSeen = 0;
+            uint highestPosSeen = 0;
+
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
@@ -505,6 +508,25 @@ public static class DvdNavigationWalker
 
                         if ((blocksWritten & 0x7F) == 0) // Every 128 blocks (~256 KB) for smooth buffer telemetry
                         {
+                            // Detect backward sector wrap (e.g. looping PGC post-command or aliased VOB DSI nv_pck_lbn=0).
+                            if (blocksWrittenInSegment > 256
+                                && DvdNavInterop.dvdnav_get_position(dvd, out uint blockPos, out uint blockLen) == DvdNavInterop.DVDNAV_STATUS_OK
+                                && blockLen > 0)
+                            {
+                                if (highestPosSeen > 256 && blockPos + 256 < highestPosSeen)
+                                {
+                                    if (TryAdvanceNextMultiPgcChapter())
+                                    {
+                                        highestPartSeen = 0;
+                                        highestPosSeen = 0;
+                                        break;
+                                    }
+                                    return BuildResult();
+                                }
+                                if (blockPos > highestPosSeen)
+                                    highestPosSeen = blockPos;
+                            }
+
                             ReportPosition(dvd, selected.TitleNumber, playableDuration, stopwatch.Elapsed, tracker.BadSectorCount, bufferedOutput.BufferPercent, ref lastPercent, ref lastReportedErrors, ref lastReportedBufferPercent, ref lastBufferReportMs, progress, blocksWritten, expectedTotalSectors);
                         }
                         break;
@@ -572,6 +594,36 @@ public static class DvdNavigationWalker
 
                                 if (targetChapter > 0 && currentPart > targetChapter)
                                     return BuildResult();
+
+                                if (currentPart > 0 && highestPartSeen > 0 && currentPart < highestPartSeen)
+                                {
+                                    if (TryAdvanceNextMultiPgcChapter())
+                                    {
+                                        highestPartSeen = 0;
+                                        highestPosSeen = 0;
+                                        break;
+                                    }
+                                    return BuildResult();
+                                }
+                                if (currentPart > highestPartSeen)
+                                    highestPartSeen = currentPart;
+                            }
+
+                            if (DvdNavInterop.dvdnav_get_position(dvd, out uint cellPos, out uint cellLen) == DvdNavInterop.DVDNAV_STATUS_OK
+                                && cellLen > 0)
+                            {
+                                if (highestPosSeen > 32 && cellPos + 32 < highestPosSeen)
+                                {
+                                    if (TryAdvanceNextMultiPgcChapter())
+                                    {
+                                        highestPartSeen = 0;
+                                        highestPosSeen = 0;
+                                        break;
+                                    }
+                                    return BuildResult();
+                                }
+                                if (cellPos > highestPosSeen)
+                                    highestPosSeen = cellPos;
                             }
                         }
                         break;

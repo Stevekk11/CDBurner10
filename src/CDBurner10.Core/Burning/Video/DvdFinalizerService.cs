@@ -1345,8 +1345,10 @@ public sealed class DvdFinalizerService
             BinaryPrimitives.WriteUInt16BigEndian(pttSec.AsSpan(12 + p * 4 + 2, 2), (ushort)(p + 1)); // pgn
         }
 
-        // Build PGC inside VTS_PGCIT
-        int progMapOff = 0xEC;
+        // Build PGC inside VTS_PGCIT (include an explicit Exit post-command so the PGC stops cleanly)
+        int cmdTblOff = 0xEC;
+        int cmdTblLen = 16; // 8-byte header (0 pre, 1 post, 0 cell) + 8-byte Exit (30 01 00 00 00 00 00 00)
+        int progMapOff = cmdTblOff + cmdTblLen;
         int cellPlayOff = progMapOff + ((programMap.Count + 1) & ~1); // align to 2 bytes
         int cellPosOff = cellPlayOff + cells.Count * 24;
         int pgcLen = cellPosOff + cells.Count * 4;
@@ -1363,9 +1365,16 @@ public sealed class DvdFinalizerService
         pgc[0x02] = (byte)programMap.Count;
         pgc[0x03] = (byte)cells.Count;
         WriteDvdBcdDuration(pgc.AsSpan(0x04, 4), totalDuration, frameRateFlags);
+        BinaryPrimitives.WriteUInt16BigEndian(pgc.AsSpan(0xE4, 2), (ushort)cmdTblOff);
         BinaryPrimitives.WriteUInt16BigEndian(pgc.AsSpan(0xE6, 2), (ushort)progMapOff);
         BinaryPrimitives.WriteUInt16BigEndian(pgc.AsSpan(0xE8, 2), (ushort)cellPlayOff);
         BinaryPrimitives.WriteUInt16BigEndian(pgc.AsSpan(0xEA, 2), (ushort)cellPosOff);
+
+        // PGC Command Table: 0 pre-commands, 1 post-command (Exit), 0 cell-commands
+        BinaryPrimitives.WriteUInt16BigEndian(pgc.AsSpan(cmdTblOff + 2, 2), 1); // nr_of_post
+        BinaryPrimitives.WriteUInt16BigEndian(pgc.AsSpan(cmdTblOff + 6, 2), (ushort)(cmdTblLen - 1)); // last_byte
+        pgc[cmdTblOff + 8] = 0x30;
+        pgc[cmdTblOff + 9] = 0x01; // Exit
 
         for (int p = 0; p < programMap.Count; p++)
             pgc[progMapOff + p] = programMap[p];

@@ -139,8 +139,8 @@
 
                         <CheckBox
                             x:Name="IncludePlayAllCheckBox"
-                            Content="Include a 'Play All' title pointing to all titles (for ripping all titles at once)"
-                            IsChecked="True" />
+                            Content="Include an experimental 'Play All' title (optional — individual titles are recommended for ripping)"
+                            IsChecked="False" />
 
                         <CheckBox
                             x:Name="EjectAfterFinalizeCheckBox"
