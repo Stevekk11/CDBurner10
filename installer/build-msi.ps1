@@ -14,6 +14,7 @@ $iconPath = Join-Path $repoRoot "src\CDBurner10.App\Assets\app.ico"
 $licensePath = Join-Path $PSScriptRoot "License.rtf"
 $shortVer = ($Version -split '\.')[0..2] -join '.'
 $msiPath = Join-Path $outDir "CDBurner10-$shortVer-win-x64.msi"
+$portableZipPath = Join-Path $outDir "CDBurner10-$shortVer-win-x64-portable.zip"
 
 # Sync version across Directory.Build.props, manifests, About dialog, SettingsPage, and localized strings (UTF-8 safe)
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
@@ -95,3 +96,26 @@ if ($LASTEXITCODE -ne 0) { throw "WiX build failed." }
 
 $fi = Get-Item $msiPath
 Write-Host ("Built MSI: {0} ({1:N2} MB)" -f $fi.FullName, ($fi.Length / 1MB)) -ForegroundColor Green
+
+if (Test-Path $portableZipPath) { Remove-Item $portableZipPath -Force }
+Write-Host "Creating portable ZIP archive..." -ForegroundColor Cyan
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $deployDir,
+    $portableZipPath,
+    [System.IO.Compression.CompressionLevel]::Optimal,
+    $false
+)
+$zipArchive = [System.IO.Compression.ZipFile]::Open($portableZipPath, [System.IO.Compression.ZipArchiveMode]::Update)
+try {
+    $flagEntry = $zipArchive.CreateEntry("portable.flag")
+    $flagStream = $flagEntry.Open()
+    $flagStream.Dispose()
+}
+finally {
+    $zipArchive.Dispose()
+}
+
+$pfi = Get-Item $portableZipPath
+Write-Host ("Built Portable ZIP: {0} ({1:N2} MB)" -f $pfi.FullName, ($pfi.Length / 1MB)) -ForegroundColor Green

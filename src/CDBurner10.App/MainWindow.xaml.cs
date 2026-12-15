@@ -116,6 +116,15 @@ public sealed partial class MainWindow : Window
         if (result is not { IsUpdateAvailable: true })
             return;
 
+        if (AppServices.Current.Settings.IsPortableMode)
+        {
+            result = result with
+            {
+                InstallerDownloadUrl = null,
+                ReleaseUrl = $"https://github.com/Stevekk11/CDBurner10/releases/tag/v{result.LatestVersion}-portable"
+            };
+        }
+
         DispatcherQueue.TryEnqueue(() =>
         {
             _pendingUpdate = result;

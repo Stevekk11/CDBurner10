@@ -34,31 +34,46 @@ jobs:
           $fullVersion = $Matches[1]
           $shortVersion = ($fullVersion -split '\.')[0..2] -join '.'
           $tag = "v$shortVersion"
+          $portableTag = "$tag-portable"
 
-          Write-Host "Detected version: $fullVersion (tag: $tag)"
+          Write-Host "Detected version: $fullVersion (tag: $tag, portable: $portableTag)"
 
-          $existingTag = git tag -l $tag
-          if ($existingTag) {
-            Write-Host "Tag $tag already exists. Skipping MSI build and release."
-            "should_release=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          $existingMsiTag = git tag -l $tag
+          $shouldReleaseMsi = [string]::IsNullOrWhiteSpace($existingMsiTag)
+          if ($shouldReleaseMsi) {
+            Write-Host "Tag $tag does not exist yet. Will publish MSI release."
           } else {
-            Write-Host "Tag $tag does not exist yet. Proceeding with MSI build and release."
-            "should_release=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "Tag $tag already exists. Skipping MSI release."
           }
 
+          $existingPortableTag = git tag -l $portableTag
+          $shouldReleasePortable = [string]::IsNullOrWhiteSpace($existingPortableTag)
+          if ($shouldReleasePortable) {
+            Write-Host "Tag $portableTag does not exist yet. Will publish Portable release."
+          } else {
+            Write-Host "Tag $portableTag already exists. Skipping Portable release."
+          }
+
+          $shouldBuild = $shouldReleaseMsi -or $shouldReleasePortable
+
+          "should_release=$($shouldReleaseMsi.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "should_release_portable=$($shouldReleasePortable.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "should_build=$($shouldBuild.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "full_version=$fullVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "short_version=$shortVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "portable_tag=$portableTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "msi_path=installer/out/CDBurner10-$shortVersion-win-x64.msi" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "portable_zip_path=installer/out/CDBurner10-$shortVersion-win-x64-portable.zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Setup .NET 10
-        if: steps.version.outputs.should_release == 'true'
+        if: steps.version.outputs.should_build == 'true'
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
 
       - name: Install WiX Toolset
-        if: steps.version.outputs.should_release == 'true'
+        if: steps.version.outputs.should_build == 'true'
         shell: pwsh
         run: |
           dotnet tool install --global wix
@@ -66,7 +81,7 @@ jobs:
           wix extension add -g WixToolset.UI.wixext
 
       - name: Sync version in About dialog, manifests, and build props
-        if: steps.version.outputs.should_release == 'true'
+        if: steps.version.outputs.should_build == 'true'
         shell: pwsh
         run: |
           $fullVersion = "${{ steps.version.outputs.full_version }}"
@@ -111,11 +126,30 @@ jobs:
 
           Write-Host "Synced app version to $fullVersion (About: $shortVersion)"
 
-      - name: Build MSI
-        if: steps.version.outputs.should_release == 'true'
+      - name: Build MSI and Portable ZIP
+        if: steps.version.outputs.should_build == 'true'
         shell: pwsh
         run: |
           ./installer/build-msi.ps1 -Version "${{ steps.version.outputs.full_version }}"
+
+      - name: Publish Portable GitHub Release
+        if: steps.version.outputs.should_release_portable == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $portableTag = "${{ steps.version.outputs.portable_tag }}"
+          $shortVersion = "${{ steps.version.outputs.short_version }}"
+          $portableZipPath = "${{ steps.version.outputs.portable_zip_path }}"
+          if (-not (Test-Path $portableZipPath)) {
+            throw "Expected portable ZIP not found at $portableZipPath"
+          }
+          $notes = "Portable 64-bit ZIP build of CDBurner10 v$shortVersion (no installer or admin rights required). Extract anywhere and run ``CDBurner10.exe``; ``portable.flag`` is included so settings stay in ``settings.json`` next to the executable."
+          gh release create $portableTag $portableZipPath `
+            --target "${{ github.sha }}" `
+            --title "CDBurner10 $portableTag" `
+            --latest=false `
+            --notes $notes
 
       - name: Publish GitHub Release
         if: steps.version.outputs.should_release == 'true'
