@@ -175,3 +175,11 @@ dotnet publish src/CDBurner10.Upscaler/CDBurner10.Upscaler.csproj -c Release -p:
 ## License
 
 **CDBurner10** is free software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**. See [LICENSE](LICENSE) for full details.
+
+---
+
+## Code Signing Policy & Privacy
+
+- **Code Signing:** Free code signing for official Windows release binaries and MSI installers is provided by [**SignPath.io**](https://signpath.io/), using a certificate issued by the [**SignPath Foundation**](https://signpath.org/).
+- **Team & Approvers:** Release builds are produced from source via GitHub Actions and reviewed/approved by the project maintainer ([`@Stevekk11`](https://github.com/Stevekk11)).
+- **Privacy:** CDBurner10 collects no telemetry, analytics, or personal data. Update checks (when enabled) perform a read-only HTTPS request to the public GitHub Releases API, and optional LAN pairing communicates strictly over your local network.
