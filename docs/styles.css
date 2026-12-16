@@ -663,6 +663,19 @@ p code, li code {
   transform: translateY(-4px);
 }
 
+.release-history-list {
+  display: grid;
+  gap: 1.75rem;
+}
+
+.release-history-list .release-card-frame {
+  max-width: 780px;
+}
+
+.release-badge--static .release-balloon {
+  animation: none;
+}
+
 .release-card {
   position: relative;
   text-align: left;

@@ -35,23 +35,25 @@ function Format-CommitHtml([string]$text) {
     return [regex]::Replace($encoded, '`([^`]+)`', '<code>$1</code>')
 }
 
-function Get-ReleaseNotesBlock([string]$targetShortVersion, [string]$repositoryRoot) {
-    $releaseTags = @(& git -C $repositoryRoot tag -l "v*" | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | Sort-Object { [version]($_ -replace '^v', '') } -Descending)
-    $desiredTag = "v$targetShortVersion"
-
-    $targetRef = "HEAD"
-    $prevTag = $null
-    if ($releaseTags -contains $desiredTag) {
-        $targetRef = $desiredTag
-        $idx = [array]::IndexOf($releaseTags, $desiredTag)
-        if ($idx -ge 0 -and ($idx + 1) -lt $releaseTags.Count) {
-            $prevTag = $releaseTags[$idx + 1]
+function Get-ReleaseTagsWithDates([string]$repositoryRoot) {
+    $rawRefs = @(& git -C $repositoryRoot for-each-ref --sort=-v:refname --format="%(refname:short)|%(creatordate:short)" "refs/tags/v*" 2>$null)
+    $list = [System.Collections.Generic.List[pscustomobject]]::new()
+    foreach ($line in $rawRefs) {
+        if ($line -match '^(v10\.\d+\.\d+)\|(\d{4}-\d{2}-\d{2})$') {
+            $list.Add([pscustomobject]@{
+                Tag     = $Matches[1]
+                Version = $Matches[1].TrimStart('v')
+                IsoDate = $Matches[2]
+            })
         }
-    } elseif ($releaseTags.Count -gt 0) {
-        $prevTag = $releaseTags[0]
     }
+    return @($list | Sort-Object { [version]$_.Version } -Descending)
+}
 
-    $isoDate = (& git -C $repositoryRoot log -1 --format="%cs" $targetRef 2>$null).Trim()
+function Get-ReleaseCardData([string]$targetRef, [string]$displayVer, [string]$prevTag, [string]$isoDate, [string]$repositoryRoot) {
+    if ([string]::IsNullOrWhiteSpace($isoDate)) {
+        $isoDate = (& git -C $repositoryRoot log -1 --format="%cs" $targetRef 2>$null).Trim()
+    }
     if ([string]::IsNullOrWhiteSpace($isoDate)) {
         $isoDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
     }
@@ -95,78 +97,173 @@ function Get-ReleaseNotesBlock([string]$targetShortVersion, [string]$repositoryR
         }
 
         switch ($category) {
-            'New'      { $newItems.Add($clean) }
-            'Fixed'    { $fixedItems.Add($clean) }
-            default    { $improvedItems.Add($clean) }
+            'New'   { $newItems.Add($clean) }
+            'Fixed' { $fixedItems.Add($clean) }
+            default { $improvedItems.Add($clean) }
         }
     }
 
     if ($newItems.Count -eq 0 -and $improvedItems.Count -eq 0 -and $fixedItems.Count -eq 0) {
-        $improvedItems.Add("Maintenance and stability release for v$targetShortVersion.")
+        $improvedItems.Add("Maintenance and stability release for v$displayVer.")
     }
 
     $summaryParts = [System.Collections.Generic.List[string]]::new()
-    if ($newItems.Count -gt 0) {
-        $summaryParts.Add("$($newItems.Count) new")
-    }
-    if ($improvedItems.Count -gt 0) {
-        $summaryParts.Add("$($improvedItems.Count) improved")
-    }
-    if ($fixedItems.Count -gt 0) {
-        $summaryParts.Add("$($fixedItems.Count) fixed")
-    }
+    if ($newItems.Count -gt 0) { $summaryParts.Add("$($newItems.Count) new") }
+    if ($improvedItems.Count -gt 0) { $summaryParts.Add("$($improvedItems.Count) improved") }
+    if ($fixedItems.Count -gt 0) { $summaryParts.Add("$($fixedItems.Count) fixed") }
     $sinceLabel = if ($prevTag) { " since $prevTag" } else { "" }
-    $summaryText = "Changes shipped in CDBurner10 v$targetShortVersion$sinceLabel ($($summaryParts -join ', '))."
+    $summaryText = "Changes shipped in CDBurner10 v$displayVer$sinceLabel ($($summaryParts -join ', '))."
 
+    return [pscustomobject]@{
+        Version     = $displayVer
+        IsoDate     = $isoDate
+        DisplayDate = $displayDate
+        SummaryText = $summaryText
+        NewItems    = $newItems
+        Improved    = $improvedItems
+        FixedItems  = $fixedItems
+    }
+}
+
+function Format-ReleaseCardInnerHtml($cardData, [string]$headingId, [string]$headingTitle, [bool]$animateBadge, [string]$indent = "              ") {
+    $badgeClass = if ($animateBadge) { "release-badge" } else { "release-badge release-badge--static" }
     $listLines = [System.Collections.Generic.List[string]]::new()
-    foreach ($item in $newItems) {
-        $listLines.Add("                <li class=`"release-change-item`">")
-        $listLines.Add("                  <span class=`"release-tag new`">New</span>")
-        $listLines.Add("                  <span>$(Format-CommitHtml $item)</span>")
-        $listLines.Add("                </li>")
+    foreach ($item in $cardData.NewItems) {
+        $listLines.Add("$indent  <li class=`"release-change-item`">")
+        $listLines.Add("$indent    <span class=`"release-tag new`">New</span>")
+        $listLines.Add("$indent    <span>$(Format-CommitHtml $item)</span>")
+        $listLines.Add("$indent  </li>")
     }
-    foreach ($item in $improvedItems) {
-        $listLines.Add("                <li class=`"release-change-item`">")
-        $listLines.Add("                  <span class=`"release-tag improved`">Improved</span>")
-        $listLines.Add("                  <span>$(Format-CommitHtml $item)</span>")
-        $listLines.Add("                </li>")
+    foreach ($item in $cardData.Improved) {
+        $listLines.Add("$indent  <li class=`"release-change-item`">")
+        $listLines.Add("$indent    <span class=`"release-tag improved`">Improved</span>")
+        $listLines.Add("$indent    <span>$(Format-CommitHtml $item)</span>")
+        $listLines.Add("$indent  </li>")
     }
-    foreach ($item in $fixedItems) {
-        $listLines.Add("                <li class=`"release-change-item`">")
-        $listLines.Add("                  <span class=`"release-tag fixed`">Fixed</span>")
-        $listLines.Add("                  <span>$(Format-CommitHtml $item)</span>")
-        $listLines.Add("                </li>")
+    foreach ($item in $cardData.FixedItems) {
+        $listLines.Add("$indent  <li class=`"release-change-item`">")
+        $listLines.Add("$indent    <span class=`"release-tag fixed`">Fixed</span>")
+        $listLines.Add("$indent    <span>$(Format-CommitHtml $item)</span>")
+        $listLines.Add("$indent  </li>")
     }
 
     $lines = @(
-        "<!-- RELEASE_NOTES_START -->"
-        "              <header class=`"release-card-header`">"
-        "                <div>"
-        "                  <div class=`"release-meta-row`">"
-        "                    <span class=`"release-version-pill`">v$targetShortVersion</span>"
-        "                    <time class=`"release-date`" datetime=`"$isoDate`">$displayDate</time>"
-        "                  </div>"
-        "                  <h2 class=`"release-card-title`" id=`"release-heading`">Latest Release Notes</h2>"
-        "                </div>"
-        "                <div class=`"release-badge`" aria-hidden=`"true`">"
-        "                  <span class=`"release-balloon`">🎈</span>"
-        "                </div>"
-        "              </header>"
+        "$indent<header class=`"release-card-header`">"
+        "$indent  <div>"
+        "$indent    <div class=`"release-meta-row`">"
+        "$indent      <span class=`"release-version-pill`">v$($cardData.Version)</span>"
+        "$indent      <time class=`"release-date`" datetime=`"$($cardData.IsoDate)`">$($cardData.DisplayDate)</time>"
+        "$indent    </div>"
+        "$indent    <h2 class=`"release-card-title`" id=`"$headingId`">$headingTitle</h2>"
+        "$indent  </div>"
+        "$indent  <div class=`"$badgeClass`" aria-hidden=`"true`">"
+        "$indent    <span class=`"release-balloon`">🎈</span>"
+        "$indent  </div>"
+        "$indent</header>"
         ""
-        "              <p class=`"release-summary`">"
-        "                $(Format-CommitHtml $summaryText)"
-        "              </p>"
+        "$indent<p class=`"release-summary`">"
+        "$indent  $(Format-CommitHtml $cardData.SummaryText)"
+        "$indent</p>"
         ""
-        "              <ul class=`"release-changes`">"
+        "$indent<ul class=`"release-changes`">"
     ) + $listLines + @(
-        "              </ul>"
-        "              <!-- RELEASE_NOTES_END -->"
+        "$indent</ul>"
     )
-
     return ($lines -join "`r`n")
 }
 
-$releaseNotesBlock = Get-ReleaseNotesBlock -targetShortVersion $shortVersion -repositoryRoot $repoRoot
+function Get-ReleaseNotesBlock([string]$targetShortVersion, [string]$repositoryRoot, $releaseTags) {
+    $desiredTag = "v$targetShortVersion"
+    $targetRef = "HEAD"
+    $prevTag = $null
+    $isoDate = $null
+
+    for ($i = 0; $i -lt $releaseTags.Count; $i++) {
+        if ($releaseTags[$i].Tag -eq $desiredTag) {
+            $targetRef = $desiredTag
+            $isoDate = $releaseTags[$i].IsoDate
+            if (($i + 1) -lt $releaseTags.Count) {
+                $prevTag = $releaseTags[$i + 1].Tag
+            }
+            break
+        }
+    }
+    if ($targetRef -eq "HEAD" -and $releaseTags.Count -gt 0) {
+        $prevTag = $releaseTags[0].Tag
+    }
+
+    $cardData = Get-ReleaseCardData -targetRef $targetRef -displayVer $targetShortVersion -prevTag $prevTag -isoDate $isoDate -repositoryRoot $repositoryRoot
+    $innerHtml = Format-ReleaseCardInnerHtml -cardData $cardData -headingId "release-heading" -headingTitle "Latest Release Notes" -animateBadge $true -indent "              "
+    return "<!-- RELEASE_NOTES_START -->`r`n$innerHtml`r`n              <!-- RELEASE_NOTES_END -->"
+}
+
+function Get-ReleaseHistoryBlock([string]$targetShortVersion, [string]$repositoryRoot, $releaseTags) {
+    $entries = [System.Collections.Generic.List[pscustomobject]]::new()
+    $desiredTag = "v$targetShortVersion"
+    $hasDesiredTag = @($releaseTags | Where-Object { $_.Tag -eq $desiredTag }).Count -gt 0
+
+    if (-not $hasDesiredTag) {
+        $prevForHead = if ($releaseTags.Count -gt 0) { $releaseTags[0].Tag } else { $null }
+        $entries.Add([pscustomobject]@{
+            Ref     = "HEAD"
+            Version = $targetShortVersion
+            PrevTag = $prevForHead
+            IsoDate = $null
+        })
+    }
+
+    for ($i = 0; $i -lt $releaseTags.Count; $i++) {
+        $prev = if (($i + 1) -lt $releaseTags.Count) { $releaseTags[$i + 1].Tag } else { $null }
+        $entries.Add([pscustomobject]@{
+            Ref     = $releaseTags[$i].Tag
+            Version = $releaseTags[$i].Version
+            PrevTag = $prev
+            IsoDate = $releaseTags[$i].IsoDate
+        })
+    }
+
+    $cardBlocks = [System.Collections.Generic.List[string]]::new()
+    for ($idx = 0; $idx -lt $entries.Count; $idx++) {
+        $entry = $entries[$idx]
+        $isLatest = ($idx -eq 0)
+        $cardData = Get-ReleaseCardData -targetRef $entry.Ref -displayVer $entry.Version -prevTag $entry.PrevTag -isoDate $entry.IsoDate -repositoryRoot $repositoryRoot
+        $slug = $entry.Version -replace '\.', '-'
+        $headingId = "release-v$slug"
+        $title = "CDBurner10 v$($entry.Version)"
+        $innerHtml = Format-ReleaseCardInnerHtml -cardData $cardData -headingId $headingId -headingTitle $title -animateBadge $isLatest -indent "              "
+
+        $ctaHtml = if ($isLatest) {
+            "<a href=`"https://github.com/Stevekk11/CDBurner10/releases/download/v$($entry.Version)/CDBurner10-$($entry.Version)-win-x64.msi`" class=`"release-cta-btn`">Download v$($entry.Version) 🎈</a>"
+        } else {
+            "<a href=`"#v$($entry.Version)`" class=`"release-changelog-link`">#v$($entry.Version)</a>"
+        }
+
+        $cardHtml = @(
+            "          <div class=`"release-card-frame`" id=`"v$($entry.Version)`">"
+            "            <article class=`"release-card`" aria-labelledby=`"$headingId`">"
+            "              <div class=`"release-accent-banner`" aria-hidden=`"true`"></div>"
+            "              <div class=`"release-card-body`">"
+            $innerHtml
+            "                <footer class=`"release-card-footer`">"
+            "                  <div class=`"release-footer-links`">"
+            "                    <a href=`"https://github.com/Stevekk11/CDBurner10/releases/tag/v$($entry.Version)`" class=`"release-changelog-link`">View on GitHub &rarr;</a>"
+            "                  </div>"
+            "                  $ctaHtml"
+            "                </footer>"
+            "              </div>"
+            "            </article>"
+            "          </div>"
+        ) -join "`r`n"
+
+        $cardBlocks.Add($cardHtml)
+    }
+
+    return "<!-- RELEASE_HISTORY_START -->`r`n$($cardBlocks -join "`r`n")`r`n          <!-- RELEASE_HISTORY_END -->"
+}
+
+$releaseTags = Get-ReleaseTagsWithDates -repositoryRoot $repoRoot
+$releaseNotesBlock = Get-ReleaseNotesBlock -targetShortVersion $shortVersion -repositoryRoot $repoRoot -releaseTags $releaseTags
+$releaseHistoryBlock = Get-ReleaseHistoryBlock -targetShortVersion $shortVersion -repositoryRoot $repoRoot -releaseTags $releaseTags
 
 Get-ChildItem -Path $docsDir -Recurse -Filter "*.html" | ForEach-Object {
     $orig = [System.IO.File]::ReadAllText($_.FullName, $utf8NoBom)
@@ -182,6 +279,9 @@ Get-ChildItem -Path $docsDir -Recurse -Filter "*.html" | ForEach-Object {
 
     if ($_.FullName -eq (Join-Path $docsDir "index.html") -and $updated -match '(?s)<!-- RELEASE_NOTES_START -->.*?<!-- RELEASE_NOTES_END -->') {
         $updated = [regex]::Replace($updated, '(?s)<!-- RELEASE_NOTES_START -->.*?<!-- RELEASE_NOTES_END -->', [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $releaseNotesBlock })
+    }
+    if ($_.FullName -eq (Join-Path $docsDir "releases\index.html") -and $updated -match '(?s)<!-- RELEASE_HISTORY_START -->.*?<!-- RELEASE_HISTORY_END -->') {
+        $updated = [regex]::Replace($updated, '(?s)<!-- RELEASE_HISTORY_START -->.*?<!-- RELEASE_HISTORY_END -->', [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $releaseHistoryBlock })
     }
 
     if ($updated -ne $orig) {
