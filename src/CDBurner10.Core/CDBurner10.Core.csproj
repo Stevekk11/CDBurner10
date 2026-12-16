@@ -16,10 +16,11 @@
 
   <ItemGroup>
     <PackageReference Include="libse" Version="5.4.0" />
-    <PackageReference Include="NAudio" Version="2.2.1" />
-    <PackageReference Include="SkiaSharp" Version="4.148.0" />
+    <PackageReference Include="NAudio" Version="3.4.0-preview.2" />
+    <PackageReference Include="PostHog" Version="2.33.1" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
-    <PackageReference Include="TesseractOCR" Version="5.5.4" />
+    <PackageReference Include="TesseractOCR" Version="5.5.8" />
   </ItemGroup>
 
   <ItemGroup>
