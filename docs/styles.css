@@ -647,14 +647,11 @@ p code, li code {
 /* ==========================================================================
    Gradient Release Notes Card
    ========================================================================== */
-.release-section {
-  padding: 1.5rem 0 3.25rem;
-}
-
 .release-card-frame {
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
+  scroll-margin-top: 5.5rem;
   padding: 1.5px;
   border-radius: 26px;
   background: var(--release-border-grad);
@@ -668,6 +665,7 @@ p code, li code {
 
 .release-card {
   position: relative;
+  text-align: left;
   container-type: inline-size;
   border-radius: 24.5px;
   background: var(--release-surface);
