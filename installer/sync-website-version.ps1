@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Version = "",
     [switch]$Deploy,
     [switch]$SkipDeploy,
@@ -30,6 +30,144 @@ $shortVersion = ($parts[0..2]) -join '.'
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $changedFiles = 0
 
+function Format-CommitHtml([string]$text) {
+    $encoded = [System.Net.WebUtility]::HtmlEncode($text)
+    return [regex]::Replace($encoded, '`([^`]+)`', '<code>$1</code>')
+}
+
+function Get-ReleaseNotesBlock([string]$targetShortVersion, [string]$repositoryRoot) {
+    $releaseTags = @(& git -C $repositoryRoot tag -l "v*" | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | Sort-Object { [version]($_ -replace '^v', '') } -Descending)
+    $desiredTag = "v$targetShortVersion"
+
+    $targetRef = "HEAD"
+    $prevTag = $null
+    if ($releaseTags -contains $desiredTag) {
+        $targetRef = $desiredTag
+        $idx = [array]::IndexOf($releaseTags, $desiredTag)
+        if ($idx -ge 0 -and ($idx + 1) -lt $releaseTags.Count) {
+            $prevTag = $releaseTags[$idx + 1]
+        }
+    } elseif ($releaseTags.Count -gt 0) {
+        $prevTag = $releaseTags[0]
+    }
+
+    $isoDate = (& git -C $repositoryRoot log -1 --format="%cs" $targetRef 2>$null).Trim()
+    if ([string]::IsNullOrWhiteSpace($isoDate)) {
+        $isoDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
+    }
+    $parsedDate = [datetime]::ParseExact($isoDate, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
+    $displayDate = $parsedDate.ToString("MMM d, yyyy", [System.Globalization.CultureInfo]::InvariantCulture)
+
+    $range = if ($prevTag) { "$prevTag..$targetRef" } else { $targetRef }
+    $subjects = @(& git -C $repositoryRoot log $range --no-merges --format="%s" 2>$null)
+
+    $skipRegex = '^(?:Merge\b|Bump\b.*\bversion(?:\s+to)?\s+v?\d+\.\d+\.\d+(?:\.\d+)?$|Update website (?:links|release notes)\b|Sync website\b|Release v?\d+\.\d+\.\d+\b)'
+    $fixedRegex = '^(?:fix(?:e[ds])?|resolve[ds]?|repair(?:ed)?|prevent(?:s|ed)?|correct(?:s|ed)?|patch(?:ed)?|avoid(?:s|ed)?|handle(?:s|d)?|recover(?:s|ed)?|hotfix)(?:\([^)]*\))?:?\b|\bfix(?:es|ed)?\b|\bfreeze[sd]?\b|\bcrash(?:es|ed)?\b|\bpersist(?:s|ed|ing)?\b'
+    $newRegex = '^(?:feat(?:\([^)]*\))?:|add(?:s|ed|ing)?\b|implement(?:s|ed)?\b|introduce(?:s|d)?\b|create(?:s|d)?\b|support(?:s|ed)?\b|enable(?:s|d)?\b|new\b)'
+
+    $newItems = [System.Collections.Generic.List[string]]::new()
+    $improvedItems = [System.Collections.Generic.List[string]]::new()
+    $fixedItems = [System.Collections.Generic.List[string]]::new()
+
+    foreach ($subject in $subjects) {
+        $trimmed = $subject.Trim()
+        if ([string]::IsNullOrWhiteSpace($trimmed) -or $trimmed -match $skipRegex) {
+            continue
+        }
+
+        $clean = $trimmed -replace ',\s*(?:bump|release)\s+(?:to\s+)?v?\d+\.\d+\.\d+.*$', '' -replace '\s+and\s+release\s+v?\d+\.\d+\.\d+.*$', ''
+        $clean = $clean.Trim()
+        if ([string]::IsNullOrWhiteSpace($clean)) {
+            continue
+        }
+
+        $category = if ($clean -match $fixedRegex) {
+            'Fixed'
+        } elseif ($clean -match $newRegex) {
+            'New'
+        } else {
+            'Improved'
+        }
+
+        $clean = $clean -replace '^(?:feat|fix|perf|refactor|docs|style|chore|improve)(?:\([^)]*\))?:\s*', ''
+        if ($clean.Length -gt 1) {
+            $clean = $clean.Substring(0, 1).ToUpperInvariant() + $clean.Substring(1)
+        }
+
+        switch ($category) {
+            'New'      { $newItems.Add($clean) }
+            'Fixed'    { $fixedItems.Add($clean) }
+            default    { $improvedItems.Add($clean) }
+        }
+    }
+
+    if ($newItems.Count -eq 0 -and $improvedItems.Count -eq 0 -and $fixedItems.Count -eq 0) {
+        $improvedItems.Add("Maintenance and stability release for v$targetShortVersion.")
+    }
+
+    $summaryParts = [System.Collections.Generic.List[string]]::new()
+    if ($newItems.Count -gt 0) {
+        $summaryParts.Add("$($newItems.Count) new")
+    }
+    if ($improvedItems.Count -gt 0) {
+        $summaryParts.Add("$($improvedItems.Count) improved")
+    }
+    if ($fixedItems.Count -gt 0) {
+        $summaryParts.Add("$($fixedItems.Count) fixed")
+    }
+    $sinceLabel = if ($prevTag) { " since $prevTag" } else { "" }
+    $summaryText = "Changes shipped in CDBurner10 v$targetShortVersion$sinceLabel ($($summaryParts -join ', '))."
+
+    $listLines = [System.Collections.Generic.List[string]]::new()
+    foreach ($item in $newItems) {
+        $listLines.Add("                <li class=`"release-change-item`">")
+        $listLines.Add("                  <span class=`"release-tag new`">New</span>")
+        $listLines.Add("                  <span>$(Format-CommitHtml $item)</span>")
+        $listLines.Add("                </li>")
+    }
+    foreach ($item in $improvedItems) {
+        $listLines.Add("                <li class=`"release-change-item`">")
+        $listLines.Add("                  <span class=`"release-tag improved`">Improved</span>")
+        $listLines.Add("                  <span>$(Format-CommitHtml $item)</span>")
+        $listLines.Add("                </li>")
+    }
+    foreach ($item in $fixedItems) {
+        $listLines.Add("                <li class=`"release-change-item`">")
+        $listLines.Add("                  <span class=`"release-tag fixed`">Fixed</span>")
+        $listLines.Add("                  <span>$(Format-CommitHtml $item)</span>")
+        $listLines.Add("                </li>")
+    }
+
+    $lines = @(
+        "<!-- RELEASE_NOTES_START -->"
+        "              <header class=`"release-card-header`">"
+        "                <div>"
+        "                  <div class=`"release-meta-row`">"
+        "                    <span class=`"release-version-pill`">v$targetShortVersion</span>"
+        "                    <time class=`"release-date`" datetime=`"$isoDate`">$displayDate</time>"
+        "                  </div>"
+        "                  <h2 class=`"release-card-title`" id=`"release-heading`">Latest Release Notes</h2>"
+        "                </div>"
+        "                <div class=`"release-badge`" aria-hidden=`"true`">"
+        "                  <span class=`"release-balloon`">🎈</span>"
+        "                </div>"
+        "              </header>"
+        ""
+        "              <p class=`"release-summary`">"
+        "                $(Format-CommitHtml $summaryText)"
+        "              </p>"
+        ""
+        "              <ul class=`"release-changes`">"
+    ) + $listLines + @(
+        "              </ul>"
+        "              <!-- RELEASE_NOTES_END -->"
+    )
+
+    return ($lines -join "`r`n")
+}
+
+$releaseNotesBlock = Get-ReleaseNotesBlock -targetShortVersion $shortVersion -repositoryRoot $repoRoot
+
 Get-ChildItem -Path $docsDir -Recurse -Filter "*.html" | ForEach-Object {
     $orig = [System.IO.File]::ReadAllText($_.FullName, $utf8NoBom)
     $updated = $orig
@@ -41,6 +179,10 @@ Get-ChildItem -Path $docsDir -Recurse -Filter "*.html" | ForEach-Object {
     $updated = [regex]::Replace($updated, 'CDBurner10-\d+\.\d+\.\d+-win-x64\.msi', "CDBurner10-$shortVersion-win-x64.msi")
     $updated = [regex]::Replace($updated, '(\.(?:css|js))\?v=\d+\.\d+\.\d+', "`$1?v=$shortVersion")
     $updated = [regex]::Replace($updated, '\bv\d+\.\d+\.\d+\b', "v$shortVersion")
+
+    if ($_.FullName -eq (Join-Path $docsDir "index.html") -and $updated -match '(?s)<!-- RELEASE_NOTES_START -->.*?<!-- RELEASE_NOTES_END -->') {
+        $updated = [regex]::Replace($updated, '(?s)<!-- RELEASE_NOTES_START -->.*?<!-- RELEASE_NOTES_END -->', [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $releaseNotesBlock })
+    }
 
     if ($updated -ne $orig) {
         [System.IO.File]::WriteAllText($_.FullName, $updated, $utf8NoBom)

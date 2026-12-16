@@ -1,0 +1,100 @@
+name: Update Website on Push
+
+on:
+  push:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "update-website"
+  cancel-in-progress: false
+
+jobs:
+  update-website:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch release tags
+        shell: pwsh
+        run: git fetch --tags --force
+
+      - name: Check if release workflow owns this push
+        id: gate
+        shell: pwsh
+        run: |
+          $skipForRelease = $false
+          $before = "${{ github.event.before }}"
+          if ($before -and $before -ne "0000000000000000000000000000000000000000") {
+            git cat-file -e $before 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              $changedFiles = @(git diff --name-only $before "${{ github.sha }}")
+              if ($changedFiles -contains "installer/build-msi.ps1") {
+                $script = Get-Content -Raw "installer/build-msi.ps1"
+                if ($script -match '\[string\]\$Version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)"') {
+                  $shortVer = ($Matches[1] -split '\.')[0..2] -join '.'
+                  $tagExists = git tag -l "v$shortVer"
+                  if ([string]::IsNullOrWhiteSpace($tagExists)) {
+                    Write-Host "installer/build-msi.ps1 was bumped to unreleased v$shortVer; release-msi.yml will sync and deploy after tagging."
+                    $skipForRelease = $true
+                  }
+                }
+              }
+            }
+          }
+          "skip=$($skipForRelease.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Sync website version and release notes
+        id: sync
+        if: steps.gate.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          ./installer/sync-website-version.ps1 -SkipDeploy
+          $docsDirty = -not [string]::IsNullOrWhiteSpace((git status --porcelain docs/))
+          $docsChangedInPush = $false
+          $before = "${{ github.event.before }}"
+          if ($before -and $before -ne "0000000000000000000000000000000000000000") {
+            git cat-file -e $before 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              $changedDocs = @(git diff --name-only $before "${{ github.sha }}" -- docs/)
+              $docsChangedInPush = $changedDocs.Count -gt 0
+            }
+          }
+          $shouldDeploy = $docsDirty -or $docsChangedInPush -or ("${{ github.event_name }}" -eq "workflow_dispatch")
+          "docs_dirty=$($docsDirty.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "should_deploy=$($shouldDeploy.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Commit updated docs
+        if: steps.gate.outputs.skip != 'true' && steps.sync.outputs.docs_dirty == 'true'
+        shell: pwsh
+        run: |
+          $script = Get-Content -Raw "installer/build-msi.ps1"
+          $shortVer = "latest"
+          if ($script -match '\[string\]\$Version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)"') {
+            $shortVer = ($Matches[1] -split '\.')[0..2] -join '.'
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/
+          git commit -m "Update website release notes for v$shortVer"
+          git push origin HEAD:"${{ github.ref_name }}"
+
+      - name: Deploy website to Cloudflare Pages
+        if: steps.gate.outputs.skip != 'true' && steps.sync.outputs.should_deploy == 'true'
+        shell: pwsh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CLOUDFLARE_API_TOKEN)) {
+            Write-Host "::warning::CLOUDFLARE_API_TOKEN GitHub secret is not set; skipping automatic Cloudflare Pages deploy."
+            exit 0
+          }
+          ./installer/sync-website-version.ps1 -Deploy
