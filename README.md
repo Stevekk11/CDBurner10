@@ -26,7 +26,7 @@ Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces agi
 
 ---
 
- - Supported as of now:
+## Supported as of now:
  - ✅ Data, ISO & Bootable Discs
  - ✅ Audio CDs & Ripping
  - ✅ Video DVDs & MP4 Conversion
