@@ -37,15 +37,9 @@ public sealed partial class SettingsPage : Page
             : Loc.F("Settings stored at: {0}", svc.SettingsFilePath);
 
         // Current window theme
-        if (App.MainWindow?.Content is FrameworkElement root)
-        {
-            ThemeComboBox.SelectedIndex = root.RequestedTheme switch
-            {
-                ElementTheme.Light => 1,
-                ElementTheme.Dark => 2,
-                _ => 0
-            };
-        }
+        string savedTheme = string.IsNullOrWhiteSpace(s.Theme) ? "Default" : s.Theme;
+        SelectComboByTag(ThemeComboBox, savedTheme);
+        App.MainWindow?.ApplyTheme(savedTheme);
 
         // Notifications
         ShowNotificationsToggle.IsOn = s.ShowNotifications;
@@ -91,6 +85,9 @@ public sealed partial class SettingsPage : Page
     {
         if (_loading) return;
         var s = AppServices.Current.Settings.Current;
+
+        var selectedTheme = GetSelectedTag(ThemeComboBox);
+        s.Theme = string.IsNullOrWhiteSpace(selectedTheme) ? "Default" : selectedTheme;
 
         s.ShowNotifications = ShowNotificationsToggle.IsOn;
         s.ShowProgressNotifications = ShowProgressNotificationsToggle.IsOn;
@@ -152,17 +149,10 @@ public sealed partial class SettingsPage : Page
     {
         if (_loading) return;
         var tag = GetSelectedTag(ThemeComboBox);
-        var theme = tag switch
-        {
-            "Light" => ElementTheme.Light,
-            "Dark" => ElementTheme.Dark,
-            _ => ElementTheme.Default
-        };
+        if (string.IsNullOrWhiteSpace(tag)) tag = "Default";
 
-        if (App.MainWindow?.Content is FrameworkElement root)
-        {
-            root.RequestedTheme = theme;
-        }
+        App.MainWindow?.ApplyTheme(tag);
+        SaveUiToSettings();
     }
 
     private void SettingControl_Changed(object sender, RoutedEventArgs e) => SaveUiToSettings();

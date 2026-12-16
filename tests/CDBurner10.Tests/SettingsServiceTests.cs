@@ -15,6 +15,7 @@ public sealed class SettingsServiceTests
 
         // Verify key defaults on a fresh AppSettings instance (independent of any legacy UserSettings.ini on host)
         var defaults = new AppSettings();
+        Assert.Equal("Default", defaults.Theme);
         Assert.Equal("Disc", defaults.DataLabel);
         Assert.True(defaults.DataBurnEject);
         Assert.True(defaults.AudioAutoCDText);
@@ -27,6 +28,7 @@ public sealed class SettingsServiceTests
         svc.ResetToDefaults();
 
         // Mutate & Save
+        svc.Current.Theme = "Dark";
         svc.Current.AppLanguage = "en-US";
         svc.Current.DataLabel = "Archive_$year";
         svc.Current.DataBurnVerify = true;
@@ -42,6 +44,7 @@ public sealed class SettingsServiceTests
         // Reload in a fresh instance
         var svc2 = new SettingsService(tmp.Path);
         var loaded = svc2.Load();
+        Assert.Equal("Dark", loaded.Theme);
         Assert.Equal("en-US", loaded.AppLanguage);
         Assert.Equal("Archive_$year", loaded.DataLabel);
         Assert.True(loaded.DataBurnVerify);
@@ -53,6 +56,7 @@ public sealed class SettingsServiceTests
 
         // ResetToDefaults
         svc2.ResetToDefaults();
+        Assert.Equal("Default", svc2.Current.Theme);
         Assert.Equal("Disc", svc2.Current.DataLabel);
         Assert.False(svc2.Current.DataBurnVerify);
         Assert.True(svc2.Current.ShowNotifications);
@@ -70,6 +74,7 @@ public sealed class SettingsServiceTests
         var loaded = svc.Load();
 
         Assert.Equal("LegacyDisc", loaded.DataLabel);
+        Assert.Equal("Default", loaded.Theme);
         Assert.True(loaded.ShowNotifications);
         Assert.True(loaded.ShowProgressNotifications);
     }

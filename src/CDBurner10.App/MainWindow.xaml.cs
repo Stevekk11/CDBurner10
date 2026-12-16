@@ -52,6 +52,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         ConfigureWindowChrome();
+        ApplyTheme(AppServices.Current.Settings.Current.Theme);
 
         // Initialize localization from saved AppLanguage (or Windows UI culture)
         LocalizationService.Current.SetLanguage(AppServices.Current.Settings.Current.AppLanguage);
@@ -105,6 +106,41 @@ public sealed partial class MainWindow : Window
         });
 
         AppServices.Current.Operations.AttachWindow(hwnd, DispatcherQueue, _trayService);
+    }
+
+    public void ApplyTheme(string? themeTag)
+    {
+        var theme = themeTag?.Trim().ToLowerInvariant() switch
+        {
+            "light" => ElementTheme.Light,
+            "dark" => ElementTheme.Dark,
+            _ => ElementTheme.Default
+        };
+
+        if (Content is FrameworkElement root)
+        {
+            root.RequestedTheme = theme;
+        }
+
+        if (_appWindow is not null && AppWindowTitleBar.IsCustomizationSupported())
+        {
+            _appWindow.TitleBar.PreferredTheme = theme switch
+            {
+                ElementTheme.Light => TitleBarTheme.Light,
+                ElementTheme.Dark => TitleBarTheme.Dark,
+                _ => TitleBarTheme.UseDefaultAppMode
+            };
+        }
+
+        if (_dropBoxWindow?.Content is FrameworkElement dropBoxRoot)
+        {
+            dropBoxRoot.RequestedTheme = theme;
+        }
+
+        if (_lanOperationsWindow?.Content is FrameworkElement lanOpsRoot)
+        {
+            lanOpsRoot.RequestedTheme = theme;
+        }
     }
 
     private async Task CheckForUpdatesOnStartupAsync()

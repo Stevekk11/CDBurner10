@@ -10,6 +10,7 @@ public enum ReplayGainMode
 public class AppSettings
 {
     // [General]
+    public string Theme { get; set; } = "Default";
     public string AppLanguage { get; set; } = string.Empty;
     public bool ExitToNotify { get; set; } = false;
     public bool CheckForUpdates { get; set; } = true;
