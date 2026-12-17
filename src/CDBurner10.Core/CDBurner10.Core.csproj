@@ -17,7 +17,7 @@
   <ItemGroup>
     <PackageReference Include="libse" Version="5.4.0" />
     <PackageReference Include="NAudio" Version="3.4.0-preview.2" />
-    <PackageReference Include="PostHog" Version="2.33.1" />
+    <PackageReference Include="PostHog" Version="2.33.1" Condition="'$(EnableTelemetry)' == 'true'" />
     <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
     <PackageReference Include="TesseractOCR" Version="5.5.8" />
@@ -26,6 +26,9 @@
   <ItemGroup>
     <Content Include="..\..\native\*.dll;..\..\native\tsMuxeR.exe">
       <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="telemetry.config.json" Condition="'$(EnableTelemetry)' == 'true'">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

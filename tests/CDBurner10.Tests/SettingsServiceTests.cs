@@ -23,6 +23,9 @@ public sealed class SettingsServiceTests
         Assert.True(defaults.ShowProgressNotifications);
         Assert.Equal(2, defaults.AudioPauseLength);
         Assert.Equal(ReplayGainMode.None, defaults.AudioReplayGain);
+        Assert.False(defaults.TelemetryEnabled);
+        Assert.False(defaults.TelemetryPromptShown);
+        Assert.Equal(string.Empty, defaults.TelemetryAnonymousId);
 
         // ResetToDefaults initializes a clean settings.json in the isolated directory
         svc.ResetToDefaults();
@@ -37,6 +40,9 @@ public sealed class SettingsServiceTests
         svc.Current.AudioReplayGain = ReplayGainMode.Album;
         svc.Current.AudioCrossfadingDuration = 3.5;
         svc.Current.CopyReadRetries = 7;
+        svc.Current.TelemetryEnabled = true;
+        svc.Current.TelemetryPromptShown = true;
+        svc.Current.TelemetryAnonymousId = "11111111-2222-3333-4444-555555555555";
         svc.Save();
 
         Assert.True(File.Exists(svc.SettingsFilePath));
@@ -53,6 +59,9 @@ public sealed class SettingsServiceTests
         Assert.Equal(ReplayGainMode.Album, loaded.AudioReplayGain);
         Assert.Equal(3.5, loaded.AudioCrossfadingDuration);
         Assert.Equal(7, loaded.CopyReadRetries);
+        Assert.True(loaded.TelemetryEnabled);
+        Assert.True(loaded.TelemetryPromptShown);
+        Assert.Equal("11111111-2222-3333-4444-555555555555", loaded.TelemetryAnonymousId);
 
         // ResetToDefaults
         svc2.ResetToDefaults();
@@ -62,6 +71,9 @@ public sealed class SettingsServiceTests
         Assert.True(svc2.Current.ShowNotifications);
         Assert.True(svc2.Current.ShowProgressNotifications);
         Assert.Equal(ReplayGainMode.None, svc2.Current.AudioReplayGain);
+        Assert.False(svc2.Current.TelemetryEnabled);
+        Assert.False(svc2.Current.TelemetryPromptShown);
+        Assert.Equal(string.Empty, svc2.Current.TelemetryAnonymousId);
     }
 
     [Fact]
@@ -77,6 +89,9 @@ public sealed class SettingsServiceTests
         Assert.Equal("Default", loaded.Theme);
         Assert.True(loaded.ShowNotifications);
         Assert.True(loaded.ShowProgressNotifications);
+        Assert.False(loaded.TelemetryEnabled);
+        Assert.False(loaded.TelemetryPromptShown);
+        Assert.Equal(string.Empty, loaded.TelemetryAnonymousId);
     }
 
     [Fact]
@@ -165,5 +180,8 @@ public sealed class SettingsServiceTests
         Assert.True(imported.AudioBurnGapless);
         Assert.Equal(2.5, imported.AudioCrossfadingDuration);
         Assert.True(imported.CDTextEnabled);
+        Assert.False(imported.TelemetryEnabled);
+        Assert.False(imported.TelemetryPromptShown);
+        Assert.Equal(string.Empty, imported.TelemetryAnonymousId);
     }
 }

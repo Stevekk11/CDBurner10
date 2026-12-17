@@ -354,7 +354,7 @@ public sealed class CrossfadingAudioConverter : IDisposable
         var outSamples = new List<short>();
         var floatBuf = new float[targetSampleRate * Channels];
         int read;
-        while ((read = provider.Read(floatBuf, 0, floatBuf.Length)) > 0)
+        while ((read = provider.Read(floatBuf)) > 0)
         {
             ct.ThrowIfCancellationRequested();
             for (int i = 0; i < read; i++)

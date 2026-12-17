@@ -1,0 +1,6 @@
+{
+  "PostHog": {
+    "ProjectToken": "",
+    "HostUrl": "https://us.i.posthog.com"
+  }
+}

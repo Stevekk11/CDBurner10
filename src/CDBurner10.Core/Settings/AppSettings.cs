@@ -122,4 +122,9 @@ public class AppSettings
     public string LanCopyOutputDirectory { get; set; } = string.Empty;
     public List<CDBurner10.Core.Lan.LanTrustedPeerRecord> LanTrustedPeers { get; set; } = [];
     public List<CDBurner10.Core.Lan.LanManualPeerRecord> LanManualPeers { get; set; } = [];
+
+    // [Telemetry]
+    public bool TelemetryEnabled { get; set; } = false;
+    public bool TelemetryPromptShown { get; set; } = false;
+    public string TelemetryAnonymousId { get; set; } = string.Empty;
 }

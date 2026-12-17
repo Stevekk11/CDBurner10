@@ -1,5 +1,7 @@
 <Project>
   <PropertyGroup>
+    <EnableTelemetry Condition="'$(EnableTelemetry)' == ''">true</EnableTelemetry>
+    <DefineConstants Condition="'$(EnableTelemetry)' == 'true'">$(DefineConstants);ENABLE_TELEMETRY</DefineConstants>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

@@ -20,8 +20,4 @@
     <InternalsVisibleTo Include="CDBurner10.Tests" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="PostHog" Version="2.33.1" />
-  </ItemGroup>
-
 </Project>
