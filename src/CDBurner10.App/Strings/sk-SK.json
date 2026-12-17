@@ -1487,5 +1487,11 @@
   "MPEG stream for subtitle OCR was not found.": "Prúd MPEG pre OCR titulkov nebol nájdený.",
   "Unlock HL-DT-ST / LG DVD-Video Riplock speed limit on startup and disc read": "Odomknúť obmedzenie rýchlosti Riplock pri DVD-Video na mechanikách HL-DT-ST / LG pri spustení a čítaní disku",
   "Riplock: On": "Riplock: Zapnuté",
-  "Riplock: Off": "Riplock: Vypnuté"
+  "Riplock: Off": "Riplock: Vypnuté",
+  "Help me improve my app 🥺": "Pomôžte mi vylepšiť aplikáciu 🥺",
+  "Will you allow the App to send anonymous reports to PostHog?": "Povolíte aplikácii odosielať anonymné hlásenia do služby PostHog?",
+  "What is sent: App version, OS version, selected UI language, a random anonymous ID, and high-level operation outcomes (operation type, disc category, duration, and success/cancelled/failed status).": "Čo sa odosiela: verzia aplikácie, verzia OS, zvolený jazyk rozhrania, náhodné anonymné ID a všeobecné výsledky operácií (typ operácie, kategória disku, dĺžka trvania a stav úspech/zrušené/chyba).",
+  "What is never sent: CSS keys, DVD names, file paths, serial numbers, user-generated content, your IP etc...": "Čo sa nikdy neodosiela: kľúče CSS, názvy DVD, cesty k súborom, sériové čísla, používateľský obsah, vaša IP adresa atď.",
+  "Send anonymous data.": "Odosielať anonymné dáta.",
+  "Don't send.": "Neodosielať."
 }

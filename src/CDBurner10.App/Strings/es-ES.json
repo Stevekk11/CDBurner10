@@ -1487,5 +1487,11 @@
   "MPEG stream for subtitle OCR was not found.": "No se encontró el flujo MPEG para el OCR de subtítulos.",
   "Unlock HL-DT-ST / LG DVD-Video Riplock speed limit on startup and disc read": "Desbloquear el límite de velocidad Riplock de DVD-Video en unidades HL-DT-ST / LG al iniciar y al leer discos",
   "Riplock: On": "Riplock: Activado",
-  "Riplock: Off": "Riplock: Desactivado"
+  "Riplock: Off": "Riplock: Desactivado",
+  "Help me improve my app 🥺": "Ayúdame a mejorar mi aplicación 🥺",
+  "Will you allow the App to send anonymous reports to PostHog?": "¿Permites que la aplicación envíe informes anónimos a PostHog?",
+  "What is sent: App version, OS version, selected UI language, a random anonymous ID, and high-level operation outcomes (operation type, disc category, duration, and success/cancelled/failed status).": "Qué se envía: versión de la aplicación, versión del SO, idioma seleccionado, un ID anónimo aleatorio y resultados generales de operaciones (tipo de operación, categoría de disco, duración y estado de éxito/cancelado/fallido).",
+  "What is never sent: CSS keys, DVD names, file paths, serial numbers, user-generated content, your IP etc...": "Qué nunca se envía: claves CSS, nombres de DVD, rutas de archivos, números de serie, contenido del usuario, tu IP, etc.",
+  "Send anonymous data.": "Enviar datos anónimos.",
+  "Don't send.": "No enviar."
 }
