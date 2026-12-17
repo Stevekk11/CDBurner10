@@ -126,6 +126,8 @@
             <tr><th scope="row"><code>CopyReadRetries</code> / <code>CopyDisableHardwareEC</code></th><td><code>3</code> / <code>false</code></td><td>Controls sector retry count and hardware ECC behavior when imaging damaged discs.</td></tr>
             <tr><th scope="row"><code>TessdataPath</code> / <code>SubtitleOcrLanguage</code></th><td><code>""</code> / <code>"eng"</code></td><td>Tesseract <code>.traineddata</code> directory and default VobSub OCR language code.</td></tr>
             <tr><th scope="row"><code>LanEnabled</code> / <code>LanAllowRemoteOperations</code></th><td><code>false</code> / <code>false</code></td><td>Enables LAN discovery and allows authenticated peers to submit remote disc jobs.</td></tr>
+            <tr><th scope="row"><code>TelemetryEnabled</code> / <code>TelemetryPromptShown</code></th><td><code>false</code> / <code>false</code></td><td>Controls strictly opt-in PostHog telemetry and whether the first-run consent dialog was shown.</td></tr>
+            <tr><th scope="row"><code>TelemetryAnonymousId</code></th><td><code>""</code></td><td>Random app-scoped UUID generated only upon opt-in; cleared immediately on opt-out.</td></tr>
           </tbody>
         </table>
       </div>
@@ -174,12 +176,26 @@ CDBurner10.Upscaler.exe --cli-upscale "D:\Movies\film.mp4" Anime4K_B_Plus "D:\Up
         <li><code>tsMuxeR.exe</code> — Blu-ray BDMV/ISO muxer.</li>
       </ul>
 
+      <h2 id="telemetry-privacy">Telemetry &amp; Privacy</h2>
+      <p>
+        CDBurner10 includes optional, privacy-first <strong>PostHog</strong> product telemetry that is <strong>strictly opt-in and disabled by default</strong>. No telemetry is collected unless you explicitly choose <strong>Allow</strong> on the neutral first-run consent prompt or enable the toggle in <strong>Settings &rarr; Telemetry &amp; Privacy</strong>.
+      </p>
+      <ul>
+        <li><strong>Opt-In &amp; Identity Controls:</strong> A random, app-scoped UUID (<code>TelemetryAnonymousId</code>) is generated only after opt-in—never derived from hardware, OS accounts, or machine names. Opting out in Settings immediately stops capture and clears the stored ID; clicking <strong>Reset Anonymous ID</strong> generates a new UUID without linking it to the previous ID.</li>
+        <li><strong>Sent When Opted In:</strong> App-scoped anonymous UUID, app version, OS version, selected UI language, portable mode flag, and high-level allowlisted outcomes (<code>app_launched</code>, <code>operation_completed</code>, <code>feature_action</code>). Every event sets <code>$ip: null</code> and <code>$geoip_disable: true</code>, with unhandled-exception capture and autocapture disabled.</li>
+        <li><strong>Explicitly Excluded:</strong> Personal information, IP addresses, CSS keys, DVD titles/names, local file paths, hardware or disc serial numbers, user-generated content, raw CLI arguments, and exception stack traces.</li>
+        <li><strong>Compile-Time Exclusion:</strong> Controlled by <code>&lt;EnableTelemetry&gt;</code> and <code>ENABLE_TELEMETRY</code> in <code>Directory.Build.props</code>. Building with <code>-p:EnableTelemetry=false</code> omits the PostHog SDK, <code>telemetry.config.json</code>, consent prompt, and Settings telemetry UI entirely.</li>
+      </ul>
+
       <h2 id="building">Building &amp; Testing from Source</h2>
       <p>
         Requires the <strong>.NET 10 SDK</strong> on Windows (<code>win-x64</code>). Building the <code>.msi</code> installer additionally requires <strong>WiX Toolset</strong>.
       </p>
       <pre><code># Build full solution (Release x64)
 dotnet build CDBurner10.sln -c Release -p:Platform=x64
+
+# Build from source with telemetry completely excluded at compile time
+dotnet build CDBurner10.sln -c Release -p:Platform=x64 -p:EnableTelemetry=false
 
 # Run xUnit test suite
 dotnet test tests/CDBurner10.Tests/CDBurner10.Tests.csproj -c Release -p:Platform=x64
@@ -215,6 +231,7 @@ dotnet publish src/CDBurner10.Upscaler/CDBurner10.Upscaler.csproj -c Release -p:
         <li><a href="#settings-json">settings.json Options</a></li>
         <li><a href="#upscaler">CDBurner10 Upscaler</a></li>
         <li><a href="#architecture">Architecture &amp; Native DLLs</a></li>
+        <li><a href="#telemetry-privacy">Telemetry &amp; Privacy</a></li>
         <li><a href="#building">Building from Source</a></li>
       </ul>
     </aside>

@@ -119,7 +119,7 @@
           </span>
           <span class="trust-item">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-            Zero Adware or Trackers
+            Zero Adware &amp; Opt-In Privacy
           </span>
           <span class="trust-item">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
@@ -361,6 +361,36 @@ cdbxpcmd.exe --dvd-to-mp4 -device:0 -output:C:\Videos\movie.mp4</code></pre>
       </div>
     </section>
 
+    <section id="telemetry-privacy">
+      <div class="container">
+        <h2>Telemetry &amp; Privacy</h2>
+        <p class="section-lead">
+          CDBurner10 uses optional, privacy-first PostHog telemetry that is <strong>strictly opt-in and OFF by default</strong>. Nothing is sent unless you explicitly click <strong>Allow</strong> in the neutral first-run prompt or enable it in <strong>Settings &rarr; Telemetry &amp; Privacy</strong>.
+        </p>
+        <div class="grid grid-2">
+          <article class="card">
+            <h3>What Is Sent (Only When Opted In)</h3>
+            <p>
+              A randomly generated app-scoped UUID (never derived from hardware, OS accounts, or machine names), app version, OS version, selected UI language, portable mode flag, and high-level allowlisted operation or feature outcomes (<code>app_launched</code>, <code>operation_completed</code>, <code>feature_action</code>). Every event enforces <code>$ip: null</code> with GeoIP disabled (<code>$geoip_disable: true</code>), and automatic exception capture and autocapture are disabled.
+            </p>
+          </article>
+          <article class="card">
+            <h3>What Is Never Sent</h3>
+            <p>
+              Personal information, IP addresses, CSS keys, DVD titles or names, local file paths, hardware or disc serial numbers, user-generated content, raw CLI arguments, or exception stack traces. Opting out in Settings immediately stops capture and clears the stored anonymous ID, and <strong>Reset Anonymous ID</strong> generates a new ID without linking it to the old one.
+            </p>
+          </article>
+        </div>
+        <div class="card mt-md">
+          <h3>Build with Zero Telemetry at Compile Time</h3>
+          <p>
+            You can exclude the PostHog SDK, <code>telemetry.config.json</code>, consent prompt, and Settings telemetry UI completely at build time via <code>&lt;EnableTelemetry&gt;</code> / <code>ENABLE_TELEMETRY</code> in <code>Directory.Build.props</code>:
+          </p>
+          <pre class="mt-sm"><code>dotnet build CDBurner10.sln -c Release -p:Platform=x64 -p:EnableTelemetry=false</code></pre>
+        </div>
+      </div>
+    </section>
+
     <section id="faq">
       <div class="container">
         <h2>Frequently Asked Questions</h2>
@@ -368,7 +398,7 @@ cdbxpcmd.exe --dvd-to-mp4 -device:0 -output:C:\Videos\movie.mp4</code></pre>
         <div class="faq-list">
           <details class="faq-item">
             <summary>Is CDBurner10 completely free and safe to install?</summary>
-            <p>Yes. CDBurner10 is 100% free and open-source under the GNU GPL v3.0-or-later license. There are no ads, no bundled installers, no trial limits, and no telemetry—you can inspect the entire source code on GitHub.</p>
+            <p>Yes. CDBurner10 is 100% free and open-source under the GNU GPL v3.0-or-later license. There are no ads, no bundled installers, and no trial limits. Telemetry is strictly opt-in (off by default) and can be excluded at compile time—you can inspect the entire source code on GitHub.</p>
           </details>
           <details class="faq-item">
             <summary>Which versions of Windows are supported?</summary>
@@ -384,7 +414,7 @@ cdbxpcmd.exe --dvd-to-mp4 -device:0 -output:C:\Videos\movie.mp4</code></pre>
           </details>
           <details class="faq-item" id="code-signing-policy">
             <summary>Code Signing Policy &amp; Privacy</summary>
-            <p>Free code signing for official Windows releases is provided by <a href="https://signpath.io/">SignPath.io</a> using a certificate from the <a href="https://signpath.org/">SignPath Foundation</a>. Release artifacts are built from public source in GitHub Actions and reviewed/approved by the project maintainer (<a href="https://github.com/Stevekk11">@Stevekk11</a>). CDBurner10 collects no telemetry, analytics, or personal data; optional update checks query the public GitHub Releases API read-only.</p>
+            <p>Free code signing for official Windows releases is provided by <a href="https://signpath.io/">SignPath.io</a> using a certificate from the <a href="https://signpath.org/">SignPath Foundation</a>. Release artifacts are built from public source in GitHub Actions and reviewed/approved by the project maintainer (<a href="https://github.com/Stevekk11">@Stevekk11</a>). Telemetry is strictly opt-in and off by default (see <a href="#telemetry-privacy">Telemetry &amp; Privacy</a>); optional update checks query the public GitHub Releases API read-only.</p>
           </details>
         </div>
       </div>
@@ -417,6 +447,7 @@ cdbxpcmd.exe --dvd-to-mp4 -device:0 -output:C:\Videos\movie.mp4</code></pre>
         <a href="audio-cd-burner/">Audio CD</a>
         <a href="cdburnerxp-alternative/">CDBurnerXP Alternative</a>
         <a href="releases/">Release history</a>
+        <a href="#telemetry-privacy">Telemetry &amp; Privacy</a>
         <a href="#code-signing-policy">Code Signing &amp; Privacy</a>
         <a href="https://github.com/Stevekk11/CDBurner10">GitHub</a>
         <a href="https://github.com/Stevekk11/CDBurner10/releases">Releases</a>

@@ -146,6 +146,9 @@ Requires the **.NET 10 SDK** on Windows (`win-x64`). Building the `.msi` install
 # Build the solution
 dotnet build CDBurner10.sln -c Release -p:Platform=x64
 
+# Build from source with telemetry completely excluded at compile time
+dotnet build CDBurner10.sln -c Release -p:Platform=x64 -p:EnableTelemetry=false
+
 # Run the automated test suite
 dotnet test tests/CDBurner10.Tests/CDBurner10.Tests.csproj -c Release -p:Platform=x64
 
@@ -180,8 +183,22 @@ dotnet publish src/CDBurner10.Upscaler/CDBurner10.Upscaler.csproj -c Release -p:
 
 ---
 
+## Telemetry & Privacy
+
+CDBurner10 includes optional, privacy-first **PostHog** product telemetry that is **strictly opt-in and disabled by default** (`TelemetryEnabled: false` in `settings.json`):
+
+- **Consent & Control:** On first launch, a neutral prompt asks whether you want to **Allow** or **Decline** anonymous reports. You can toggle telemetry on or off anytime in **Settings → Telemetry & Privacy**, or click **Reset Anonymous ID** to rotate your random ID without linking old and new IDs. Opting out stops capture immediately and clears the stored ID.
+- **What Is Sent (Only When Opted In):** A randomly generated app-scoped UUID (never derived from hardware, OS accounts, or machine names), app version, OS version, selected UI language, portable mode flag, and high-level allowlisted operation/feature outcomes (`app_launched`, `operation_completed`, `feature_action`). Every event sets `$ip: null` and `$geoip_disable: true`, with automatic exception capture and autocapture disabled so stack traces and inputs cannot leak.
+- **What Is Never Sent:** Personal information, IP addresses, CSS keys, DVD titles/names, local file paths, hardware or disc serial numbers, user-generated content, or raw CLI arguments.
+- **Compile-Time Exclusion:** You can exclude the PostHog SDK, `telemetry.config.json`, consent prompt, and telemetry UI completely at compile time via `<EnableTelemetry>` / `ENABLE_TELEMETRY` in [`Directory.Build.props`](Directory.Build.props):
+  ```powershell
+  dotnet build CDBurner10.sln -c Release -p:Platform=x64 -p:EnableTelemetry=false
+  ```
+
+---
+
 ## Code Signing Policy & Privacy
 
 - **Code Signing:** Free code signing for official Windows release binaries and MSI installers is provided by [**SignPath.io**](https://signpath.io/), using a certificate issued by the [**SignPath Foundation**](https://signpath.org/).
 - **Team & Approvers:** Release builds are produced from source via GitHub Actions and reviewed/approved by the project maintainer ([`@Stevekk11`](https://github.com/Stevekk11)).
-- **Privacy:** CDBurner10 collects no telemetry, analytics, or personal data. Update checks (when enabled) perform a read-only HTTPS request to the public GitHub Releases API, and optional LAN pairing communicates strictly over your local network.
+- **Privacy & Network Access:** Telemetry is strictly opt-in and off by default (see [Telemetry & Privacy](#telemetry--privacy)). Update checks (when enabled) perform a read-only HTTPS request to the public GitHub Releases API, and optional LAN pairing communicates strictly over your local network.

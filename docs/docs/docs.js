@@ -170,6 +170,7 @@
     { title: 'LAN Multi-Machine Control', path: 'lan-control/', section: 'LAN', keywords: 'lan tls 1.3 multicast 239.255.10.10 49100 49101 passphrase peer pairing' },
     { title: 'LAN Protocol, Security & Firewall', path: 'lan-control/#protocol-security', section: 'LAN', keywords: 'sha-256 fingerprint challenge response 256 kib chunk firewall subnet' },
     { title: 'Configuration, Architecture & Building', path: 'configuration-and-building/', section: 'Internals', keywords: 'settings.json architecture native dll build dotnet wix msi upscaler' },
+    { title: 'Telemetry & Privacy (Opt-In & Zero-Telemetry Build)', path: 'configuration-and-building/#telemetry-privacy', section: 'Internals', keywords: 'telemetry privacy posthog opt-in enabletelemetry anonymous id settings.json ip null' },
     { title: 'Companion Upscaler (Anime4K & ArtCNN)', path: 'configuration-and-building/#upscaler', section: 'Internals', keywords: 'upscaler anime4k artcnn libmpv directml onnx cuda colab cli-upscale' },
     { title: 'Building from Source & Native DLLs', path: 'configuration-and-building/#building', section: 'Internals', keywords: 'dotnet build test publish build-msi.ps1 libdvdread-8.dll libdvdnav-4.dll' }
   ];
