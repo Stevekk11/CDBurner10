@@ -7,6 +7,7 @@ using CDBurner10.Core.Burning;
 using CDBurner10.Core.Ripping;
 using CDBurner10.Core.Dvd;
 using CDBurner10.Core.Lan;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -922,6 +923,9 @@ public sealed partial class DvdToMp4Page : Page
             }
         });
 
+        var telemetryMedia = IsOpticalMode ? TelemetryMediaCategory.Dvd : TelemetryMediaCategory.ImageFile;
+        var telemetryEncoder = TelemetryMappers.MapEncoder(encoderPref, resolvedEncoder);
+
         try
         {
             var outputs = await DvdVideoConverter.ConvertChaptersAsync(source, destination, info, options, progress, _cts.Token);
@@ -950,10 +954,25 @@ public sealed partial class DvdToMp4Page : Page
             }
             OpenMp4Button.Visibility = Visibility.Visible;
             ShowInFolderButton.Visibility = Visibility.Visible;
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.DvdToMp4,
+                TelemetryOutcome.Succeeded,
+                telemetryMedia,
+                TelemetryFileSystem.Mp4,
+                telemetryEncoder,
+                durationSeconds: (int)convertWatch.Elapsed.TotalSeconds);
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.DvdToMp4,
+                TelemetryOutcome.Cancelled,
+                telemetryMedia,
+                TelemetryFileSystem.Mp4,
+                telemetryEncoder,
+                durationSeconds: (int)convertWatch.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             ProgressStatusText.Text = Loc.T("Conversion cancelled.");
             AppendLog($"Conversion cancelled by user after {FormatHelper.FormatDuration(convertWatch.Elapsed)}.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "DVD to MP4 conversion was cancelled.");
@@ -961,6 +980,14 @@ public sealed partial class DvdToMp4Page : Page
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.DvdToMp4,
+                TelemetryOutcome.Failed,
+                telemetryMedia,
+                TelemetryFileSystem.Mp4,
+                telemetryEncoder,
+                durationSeconds: (int)convertWatch.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             ProgressStatusText.Text = Loc.T("Conversion failed.");
             AppendLog($"ERROR after {FormatHelper.FormatDuration(convertWatch.Elapsed)}: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Conversion Failed", ex.Message);

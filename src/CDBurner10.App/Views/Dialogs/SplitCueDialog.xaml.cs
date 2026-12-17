@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using CDBurner10.App.Services;
 using CDBurner10.Core.Audio;
 using CDBurner10.Core.Audio.Cue;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Telemetry;
 using CDBurner10.Core.Utilities;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -83,6 +85,7 @@ public sealed partial class SplitCueDialog : ContentDialog
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Split CUE Sheet"),
             Loc.F("Splitting '{0}' ({1} track(s))...", Path.GetFileName(_cueFilePath), _cueSheet.Tracks.Count));
+        var sw = Stopwatch.StartNew();
 
         try
         {
@@ -130,16 +133,36 @@ public sealed partial class SplitCueDialog : ContentDialog
 
             OutputFiles = created;
             op.Complete(Loc.F("Created {0} WAV track(s).", created.Count));
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.SplitCue,
+                TelemetryOutcome.Succeeded,
+                TelemetryMediaCategory.ImageFile,
+                TelemetryFileSystem.AudioCd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds);
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.SplitCue,
+                TelemetryOutcome.Cancelled,
+                TelemetryMediaCategory.ImageFile,
+                TelemetryFileSystem.AudioCd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             args.Cancel = true;
             IsPrimaryButtonEnabled = true;
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.SplitCue,
+                TelemetryOutcome.Failed,
+                TelemetryMediaCategory.ImageFile,
+                TelemetryFileSystem.AudioCd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             args.Cancel = true;
             StatusInfoBar.Severity = InfoBarSeverity.Error;
             StatusInfoBar.Title = Loc.T("CUE Split Failed");

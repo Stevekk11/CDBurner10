@@ -3,6 +3,7 @@ using CDBurner10.App.Services;
 using CDBurner10.App.Views;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Lan;
+using CDBurner10.Core.Telemetry;
 using CDBurner10.WinUI.Services;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
@@ -152,6 +153,8 @@ public sealed partial class MainWindow : Window
         if (result is not { IsUpdateAvailable: true })
             return;
 
+        AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.UpdateCheckAvailable);
+
         if (AppServices.Current.Settings.IsPortableMode)
         {
             result = result with
@@ -211,6 +214,7 @@ public sealed partial class MainWindow : Window
                 progress);
 
             UpdateInfoBar.Message = Loc.T("Launching installer and restarting CDBurner10...");
+            AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.UpdateInstallStarted);
             CDBurner10.Core.Utilities.UpdateCheckService.LaunchInstallerAndScheduleRelaunch(
                 msiPath,
                 Environment.ProcessPath);
@@ -268,6 +272,45 @@ public sealed partial class MainWindow : Window
         await AppServices.Current.RefreshDrivesAsync();
         UpdateDriveBar();
         HandleLaunchArguments(App.LaunchArgs);
+        await EnsureTelemetryConsentAndTrackLaunchAsync();
+    }
+
+    private async Task EnsureTelemetryConsentAndTrackLaunchAsync()
+    {
+#if ENABLE_TELEMETRY
+        var settings = AppServices.Current.Settings;
+        if (!settings.Current.TelemetryPromptShown)
+        {
+            var xamlRoot = await WaitForXamlRootAsync();
+            if (xamlRoot is not null)
+            {
+                bool allowed = await AppServices.Current.Dialogs.ShowTelemetryConsentDialogAsync(xamlRoot);
+                settings.Current.TelemetryPromptShown = true;
+                AppServices.Current.Telemetry.SetEnabled(allowed);
+            }
+        }
+#endif
+
+        AppServices.Current.TrackAppLaunched();
+    }
+
+    private Task<XamlRoot?> WaitForXamlRootAsync()
+    {
+        if (Content is not FrameworkElement root)
+            return Task.FromResult<XamlRoot?>(null);
+
+        if (root.XamlRoot is not null)
+            return Task.FromResult<XamlRoot?>(root.XamlRoot);
+
+        var tcs = new TaskCompletionSource<XamlRoot?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RoutedEventHandler? handler = null;
+        handler = (_, _) =>
+        {
+            root.Loaded -= handler;
+            tcs.TrySetResult(root.XamlRoot);
+        };
+        root.Loaded += handler;
+        return tcs.Task;
     }
 
     private void HandleLaunchArguments(string[] args)
@@ -450,6 +493,7 @@ public sealed partial class MainWindow : Window
         _dropBoxWindow = new DropBoxWindow();
         _dropBoxWindow.FilesDropped += (_, paths) =>
         {
+            AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.DropBoxUsed);
             DispatcherQueue.TryEnqueue(() => AppServices.Current.RouteDroppedFiles(paths));
         };
         _dropBoxWindow.Closed += (_, _) => _dropBoxWindow = null;

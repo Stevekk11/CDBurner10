@@ -3,6 +3,7 @@ using CDBurner10.App.Services;
 using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Settings;
+using CDBurner10.Core.Telemetry;
 using CDBurner10.Core.Utilities;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -18,6 +19,9 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
+#if !ENABLE_TELEMETRY
+        TelemetryExpander.Visibility = Visibility.Collapsed;
+#endif
         Loaded += SettingsPage_Loaded;
     }
 
@@ -77,6 +81,12 @@ public sealed partial class SettingsPage : Page
         SelectComboByTag(ReplayGainComboBox, ((int)s.AudioReplayGain).ToString());
         DefaultPauseBox.Value = Math.Clamp(s.AudioPauseLength, 0, 10);
         CrossfadeDurationBox.Value = Math.Clamp(s.AudioCrossfadingDuration, 0, 15);
+
+#if ENABLE_TELEMETRY
+        TelemetryEnabledToggle.IsOn = s.TelemetryEnabled;
+        ResetAnonymousIdButton.IsEnabled = s.TelemetryEnabled;
+        UpdateTelemetryStatusCaption();
+#endif
 
         _loading = false;
     }
@@ -218,11 +228,22 @@ public sealed partial class SettingsPage : Page
         {
             var imported = SettingsService.ImportLegacyIni(iniPath);
             var target = AppServices.Current.Settings.Current;
+            bool prevTelemetryEnabled = target.TelemetryEnabled;
+            bool prevTelemetryPromptShown = target.TelemetryPromptShown;
+            string prevTelemetryId = target.TelemetryAnonymousId;
+
             foreach (var prop in typeof(AppSettings).GetProperties().Where(p => p.CanRead && p.CanWrite))
             {
                 prop.SetValue(target, prop.GetValue(imported));
             }
+
+            target.TelemetryEnabled = prevTelemetryEnabled;
+            target.TelemetryPromptShown = prevTelemetryPromptShown;
+            target.TelemetryAnonymousId = prevTelemetryId;
+
             AppServices.Current.Settings.Save();
+            AppServices.Current.Telemetry.SyncFromSettings();
+            AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.LegacyIniImported);
             LoadSettingsToUi();
 
             StatusInfoBar.Severity = InfoBarSeverity.Success;
@@ -250,6 +271,7 @@ public sealed partial class SettingsPage : Page
         if (!confirmed) return;
 
         AppServices.Current.Settings.ResetToDefaults();
+        AppServices.Current.Telemetry.SetEnabled(false);
         LoadSettingsToUi();
 
         StatusInfoBar.Severity = InfoBarSeverity.Informational;
@@ -300,6 +322,7 @@ public sealed partial class SettingsPage : Page
 
             if (result.IsUpdateAvailable)
             {
+                AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.UpdateCheckAvailable);
                 var updateDialog = new ContentDialog
                 {
                     Title = Loc.T("Update Available"),
@@ -333,6 +356,43 @@ public sealed partial class SettingsPage : Page
             CheckUpdatesButton.IsEnabled = true;
         }
     }
+
+    private void TelemetryEnabledToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+#if ENABLE_TELEMETRY
+        if (_loading) return;
+        bool enabled = TelemetryEnabledToggle.IsOn;
+        AppServices.Current.Telemetry.SetEnabled(enabled);
+        ResetAnonymousIdButton.IsEnabled = enabled;
+        UpdateTelemetryStatusCaption();
+#endif
+    }
+
+    private void ResetAnonymousIdButton_Click(object sender, RoutedEventArgs e)
+    {
+#if ENABLE_TELEMETRY
+        if (!AppServices.Current.Settings.Current.TelemetryEnabled)
+            return;
+
+        AppServices.Current.Telemetry.ResetAnonymousId();
+        UpdateTelemetryStatusCaption();
+
+        StatusInfoBar.Severity = InfoBarSeverity.Success;
+        StatusInfoBar.Title = Loc.T("Anonymous ID Reset");
+        StatusInfoBar.Message = Loc.T("A new random anonymous telemetry ID has been generated.");
+        StatusInfoBar.IsOpen = true;
+#endif
+    }
+
+#if ENABLE_TELEMETRY
+    private void UpdateTelemetryStatusCaption()
+    {
+        bool enabled = AppServices.Current.Settings.Current.TelemetryEnabled;
+        TelemetryStatusCaption.Text = enabled
+            ? Loc.T("Opted in (random anonymous ID active)")
+            : Loc.T("Disabled (no telemetry sent or ID stored)");
+    }
+#endif
 
     internal static void OpenExternalUrl(string url)
     {

@@ -4,6 +4,7 @@ using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Native;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -185,6 +186,12 @@ public sealed partial class BurnAudioDialog : ContentDialog
             StatusInfoBar.Message = Loc.T("Your Audio CD has been created successfully.");
             StatusInfoBar.IsOpen = true;
             op.Complete(Loc.T("Your Audio CD has been created successfully."));
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnAudio,
+                TelemetryOutcome.Succeeded,
+                TelemetryMediaCategory.Cd,
+                TelemetryFileSystem.AudioCd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds);
 
             if (ShutdownCheckBox.IsChecked == true && !_cts.IsCancellationRequested)
             {
@@ -195,6 +202,13 @@ public sealed partial class BurnAudioDialog : ContentDialog
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnAudio,
+                TelemetryOutcome.Cancelled,
+                TelemetryMediaCategory.Cd,
+                TelemetryFileSystem.AudioCd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             AppendLog(Loc.T("Burn cancelled by user."));
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
             StatusInfoBar.Title = Loc.T("Cancelled");
@@ -204,6 +218,13 @@ public sealed partial class BurnAudioDialog : ContentDialog
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnAudio,
+                TelemetryOutcome.Failed,
+                TelemetryMediaCategory.Cd,
+                TelemetryFileSystem.AudioCd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             AppendLog($"{Loc.T("ERROR")}: {ex.Message}");
             StatusInfoBar.Severity = InfoBarSeverity.Error;
             StatusInfoBar.Title = Loc.T("Burn Failed");

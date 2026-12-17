@@ -2,6 +2,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
 using CDBurner10.Core.Printing;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -306,6 +307,7 @@ public sealed partial class CoverPrintPage : Page
                 switch (completedArgs.Completion)
                 {
                     case PrintTaskCompletion.Submitted:
+                        AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.CoverPrinted);
                         ShowStatus(InfoBarSeverity.Success, "Print Job Submitted",
                             Loc.F("Sent '{0}' to the printer.", plan.JobTitle));
                         break;
@@ -589,6 +591,7 @@ public sealed partial class CoverPrintPage : Page
             reader.ReadBytes(pngBytes);
             await File.WriteAllBytesAsync(path, pngBytes);
 
+            AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.CoverExportedPng);
             ShowStatus(InfoBarSeverity.Success, "Exported PNG", Loc.F("Saved cover image to '{0}'.", System.IO.Path.GetFileName(path)));
         }
         catch (Exception ex)

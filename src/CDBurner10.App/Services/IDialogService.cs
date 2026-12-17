@@ -32,6 +32,10 @@ public interface IDialogService
     Task<bool> ShowCdTextAndGapsDialogAsync(XamlRoot xamlRoot, AudioCompilation compilation, AudioTrackItem? selectedTrack);
     Task<IReadOnlyList<string>?> ShowSplitCueDialogAsync(XamlRoot xamlRoot);
     Task<IReadOnlyList<string>?> ShowRipAudioCdDialogAsync(XamlRoot xamlRoot, DriveModel? drive);
+
+#if ENABLE_TELEMETRY
+    Task<bool> ShowTelemetryConsentDialogAsync(XamlRoot xamlRoot);
+#endif
 }
 
 /// <summary>
@@ -146,4 +150,9 @@ public class DefaultDialogService : IDialogService
 
     public virtual Task<IReadOnlyList<string>?> ShowRipAudioCdDialogAsync(XamlRoot xamlRoot, DriveModel? drive) =>
         Task.FromResult<IReadOnlyList<string>?>(null);
+
+#if ENABLE_TELEMETRY
+    public virtual Task<bool> ShowTelemetryConsentDialogAsync(XamlRoot xamlRoot) =>
+        Task.FromResult(false);
+#endif
 }

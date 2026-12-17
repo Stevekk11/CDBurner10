@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -107,6 +109,9 @@ public sealed partial class DiscSpanningDialog : ContentDialog
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Disc Spanning — Burn"),
             Loc.F("Burning '{0}' to {1}...", disc.VolumeName, drive.DisplayName));
+        var mediaCategory = AppServices.Current.GetMediaCategoryForDrive(drive);
+        var fileSystem = TelemetryMappers.MapFileSystem(disc.FileSystemType);
+        var sw = Stopwatch.StartNew();
 
         try
         {
@@ -126,14 +131,34 @@ public sealed partial class DiscSpanningDialog : ContentDialog
             var okMsg = Loc.F("Successfully burned '{0}' to {1}.", disc.VolumeName, drive.DisplayName);
             ShowStatus(InfoBarSeverity.Success, "Disc Burned", okMsg);
             op.Complete(okMsg);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.DiscSpanning,
+                TelemetryOutcome.Succeeded,
+                mediaCategory,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds);
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.DiscSpanning,
+                TelemetryOutcome.Cancelled,
+                mediaCategory,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.DiscSpanning,
+                TelemetryOutcome.Failed,
+                mediaCategory,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             ShowStatus(InfoBarSeverity.Error, "Burn Failed", ex.Message);
         }
         finally
@@ -157,6 +182,8 @@ public sealed partial class DiscSpanningDialog : ContentDialog
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Disc Spanning — Save ISOs"),
             Loc.F("Saving {0} ISO image(s) to '{1}'...", _discs.Count, folder));
+        var fileSystem = TelemetryMappers.MapFileSystem(_discs[0].FileSystemType);
+        var sw = Stopwatch.StartNew();
 
         try
         {
@@ -175,14 +202,34 @@ public sealed partial class DiscSpanningDialog : ContentDialog
             }
             ShowStatus(InfoBarSeverity.Success, "ISOs Saved", Loc.F("Saved {0} ISO image(s) to '{1}'.", _discs.Count, folder));
             op.Complete(Loc.F("Saved {0} ISO image(s).", _discs.Count));
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.DiscSpanning,
+                TelemetryOutcome.Succeeded,
+                TelemetryMediaCategory.ImageFile,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds);
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.DiscSpanning,
+                TelemetryOutcome.Cancelled,
+                TelemetryMediaCategory.ImageFile,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.DiscSpanning,
+                TelemetryOutcome.Failed,
+                TelemetryMediaCategory.ImageFile,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             ShowStatus(InfoBarSeverity.Error, "Save Failed", ex.Message);
         }
         finally

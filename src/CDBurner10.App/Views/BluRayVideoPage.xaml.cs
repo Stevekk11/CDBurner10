@@ -7,6 +7,7 @@ using CDBurner10.Core.BluRay;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Lan;
 using CDBurner10.Core.Native;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -382,6 +383,9 @@ public sealed partial class BluRayVideoPage : Page
             }
         });
 
+        var telemetryMedia = targetDrive is null ? TelemetryMediaCategory.ImageFile : TelemetryMediaCategory.BluRay;
+        bool isVerify = targetDrive is not null && VerifyCheckBox.IsChecked == true;
+
         try
         {
             await work(progress, _cts.Token);
@@ -392,6 +396,13 @@ public sealed partial class BluRayVideoPage : Page
             AppendLog("Operation completed successfully.");
             ShowStatus(InfoBarSeverity.Success, "Completed", "Blu-ray Video operation finished successfully.");
             op.Complete(Loc.T("Blu-ray Video operation finished successfully."));
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnBluRay,
+                TelemetryOutcome.Succeeded,
+                telemetryMedia,
+                TelemetryFileSystem.BluRayBdmv,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: isVerify);
 
             if (allowShutdown && !_cts.IsCancellationRequested)
             {
@@ -402,12 +413,28 @@ public sealed partial class BluRayVideoPage : Page
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnBluRay,
+                TelemetryOutcome.Cancelled,
+                telemetryMedia,
+                TelemetryFileSystem.BluRayBdmv,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: isVerify,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             AppendLog("Operation cancelled by user.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "Blu-ray Video operation was cancelled.");
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnBluRay,
+                TelemetryOutcome.Failed,
+                telemetryMedia,
+                TelemetryFileSystem.BluRayBdmv,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: isVerify,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             AppendLog($"ERROR: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Operation Failed", ex.Message);
         }

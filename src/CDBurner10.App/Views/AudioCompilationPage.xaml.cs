@@ -5,6 +5,7 @@ using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Audio;
 using CDBurner10.Core.Lan;
 using CDBurner10.Core.Settings;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -76,6 +77,7 @@ public sealed partial class AudioCompilationPage : Page
             if (filePath.EndsWith(".axp", StringComparison.OrdinalIgnoreCase))
             {
                 var errors = ViewModel.LoadAxp(filePath);
+                AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.LegacyAxpImported);
                 if (errors.Length > 0 && XamlRoot is not null)
                     await AppServices.Current.Dialogs.ShowFileAddErrorsDialogAsync(XamlRoot, errors);
             }
@@ -249,6 +251,7 @@ public sealed partial class AudioCompilationPage : Page
         try
         {
             var errors = ViewModel.LoadAxp(path);
+            AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.LegacyAxpImported);
             if (errors.Length > 0)
                 await AppServices.Current.Dialogs.ShowFileAddErrorsDialogAsync(XamlRoot, errors);
         }

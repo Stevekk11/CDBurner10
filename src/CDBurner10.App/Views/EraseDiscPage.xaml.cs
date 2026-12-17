@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
 using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Lan;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -162,20 +164,40 @@ public sealed partial class EraseDiscPage : Page
             op.Report(p);
         });
 
+        var mediaCategory = TelemetryMappers.MapMediaCategory(_currentDisc.DiscType);
+        var sw = Stopwatch.StartNew();
+
         try
         {
             await _eraser.EraseAsync(drive, fullErase, EjectAfterEraseCheckBox.IsChecked == true, progress, _cts.Token);
             ShowStatus(InfoBarSeverity.Success, "Disc Erased", "The disc has been erased successfully.");
             op.Complete(Loc.T("The disc has been erased successfully."));
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.EraseDisc,
+                TelemetryOutcome.Succeeded,
+                mediaCategory,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds);
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.EraseDisc,
+                TelemetryOutcome.Cancelled,
+                mediaCategory,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "Erase operation was cancelled.");
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.EraseDisc,
+                TelemetryOutcome.Failed,
+                mediaCategory,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             ShowStatus(InfoBarSeverity.Error, "Erase Failed", ex.Message);
         }
         finally

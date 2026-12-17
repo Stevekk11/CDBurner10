@@ -6,6 +6,7 @@ using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Lan;
 using CDBurner10.Core.Native;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -234,12 +235,20 @@ public sealed partial class BurnIsoPage : Page
             }
         });
 
+        var mediaCategory = AppServices.Current.GetMediaCategoryForDrive(drive);
+
         try
         {
             await _burner.BurnAsync(options, progress, _cts.Token);
             AppendLog("ISO image burned successfully.");
             ShowStatus(InfoBarSeverity.Success, "Burn Completed", Loc.F("Successfully burned '{0}'.", isoName));
             op.Complete(Loc.F("Successfully burned '{0}'.", isoName));
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnIso,
+                TelemetryOutcome.Succeeded,
+                mediaCategory,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: options.VerifyData);
 
             if (ShutdownCheckBox.IsChecked == true && !_cts.IsCancellationRequested)
             {
@@ -250,12 +259,26 @@ public sealed partial class BurnIsoPage : Page
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnIso,
+                TelemetryOutcome.Cancelled,
+                mediaCategory,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: options.VerifyData,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             AppendLog("Burn cancelled by user.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "Image burn was cancelled.");
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnIso,
+                TelemetryOutcome.Failed,
+                mediaCategory,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: options.VerifyData,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             AppendLog($"ERROR: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Burn Failed", ex.Message);
         }

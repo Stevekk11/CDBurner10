@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Ripping;
+using CDBurner10.Core.Telemetry;
 using CDBurner10.Core.Utilities;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -230,6 +232,7 @@ public sealed partial class FinalizeDiscPage : Page
             op.Report(p);
         });
 
+        var sw = Stopwatch.StartNew();
         try
         {
             var opts = new DvdFinalizationOptions
@@ -244,11 +247,35 @@ public sealed partial class FinalizeDiscPage : Page
             string summary = $"Finalized '{result.VolumeLabel}' ({result.TitlesFinalized} title(s), {result.FilesMapped} files in VIDEO_TS) in {result.Elapsed.TotalSeconds:0.1}s.";
             ShowStatus(InfoBarSeverity.Success, "Disc Finalized", summary);
             op.Complete(summary);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.FinalizeDvd,
+                TelemetryOutcome.Succeeded,
+                TelemetryMediaCategory.Dvd,
+                TelemetryFileSystem.VideoDvd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds);
             await AppServices.Current.RefreshDrivesAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.FinalizeDvd,
+                TelemetryOutcome.Cancelled,
+                TelemetryMediaCategory.Dvd,
+                TelemetryFileSystem.VideoDvd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.FinalizeDvd,
+                TelemetryOutcome.Failed,
+                TelemetryMediaCategory.Dvd,
+                TelemetryFileSystem.VideoDvd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             ShowStatus(InfoBarSeverity.Error, "Finalization Failed", ex.Message);
         }
         finally

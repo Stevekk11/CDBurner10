@@ -9,6 +9,7 @@ using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Ripping;
 using CDBurner10.Core.Lan;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -727,6 +728,9 @@ public sealed partial class CopyMoviesPage : Page
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Copy Movies & Pictures"),
             Loc.F("Copying {0} file(s) to {1}...", selectedItems.Count, destFolder));
+        var telemetryMedia = AppServices.Current.GetMediaCategoryForDrive(SourceDriveComboBox.SelectedItem as DriveModel);
+        var telemetryFs = convertLegacyToMp4 ? TelemetryFileSystem.Mp4 : TelemetryFileSystem.None;
+        var sw = Stopwatch.StartNew();
 
         var progress = new Progress<MovieCopyProgress>(p =>
         {
@@ -777,12 +781,26 @@ public sealed partial class CopyMoviesPage : Page
                 string summary = Loc.F("Copied {0} file(s){1}{2} ({3}) to {4}.", result.FilesCopied, subNote, convNote, FormatHelper.FormatBytes(result.TotalBytesCopied), result.DestinationFolder);
                 ShowStatus(InfoBarSeverity.Success, "Media Copied", summary);
                 op.Complete(summary);
+                AppServices.Current.TrackOperationCompleted(
+                    TelemetryOperation.CopyMovies,
+                    TelemetryOutcome.Succeeded,
+                    telemetryMedia,
+                    telemetryFs,
+                    durationSeconds: (int)sw.Elapsed.TotalSeconds);
             }
             else
             {
                 string summary = Loc.F("Copied {0} file(s){1}, but {2} file(s) failed: {3}", result.FilesCopied, subNote, result.FailedFiles.Count, string.Join("; ", result.FailedFiles.Take(3)));
                 ShowStatus(InfoBarSeverity.Warning, "Completed with Some Errors", summary);
                 op.Complete(summary);
+                bool allFailed = result.FilesCopied == 0;
+                AppServices.Current.TrackOperationCompleted(
+                    TelemetryOperation.CopyMovies,
+                    allFailed ? TelemetryOutcome.Failed : TelemetryOutcome.Succeeded,
+                    telemetryMedia,
+                    telemetryFs,
+                    durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                    errorCategory: allFailed ? TelemetryErrorCategory.IoOrMedia : TelemetryErrorCategory.None);
             }
         }
         catch (OperationCanceledException)
@@ -793,6 +811,13 @@ public sealed partial class CopyMoviesPage : Page
             ConvertProgressText.Visibility = Visibility.Collapsed;
             ShowStatus(InfoBarSeverity.Informational, "Copy Cancelled", "Media copy was cancelled.");
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.CopyMovies,
+                TelemetryOutcome.Cancelled,
+                telemetryMedia,
+                telemetryFs,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
         }
         catch (Exception ex)
         {
@@ -802,6 +827,13 @@ public sealed partial class CopyMoviesPage : Page
             ConvertProgressText.Visibility = Visibility.Collapsed;
             ShowStatus(InfoBarSeverity.Error, "Copy Failed", ex.Message);
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.CopyMovies,
+                TelemetryOutcome.Failed,
+                telemetryMedia,
+                telemetryFs,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
         }
         finally
         {

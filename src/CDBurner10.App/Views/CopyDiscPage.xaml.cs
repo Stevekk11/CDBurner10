@@ -6,6 +6,7 @@ using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Ripping;
 using CDBurner10.Core.Lan;
+using CDBurner10.Core.Telemetry;
 using CDBurner10.Core.Utilities;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -600,6 +601,9 @@ public sealed partial class CopyDiscPage : Page
             }
         });
 
+        var telemetryOp = toHardDisc ? TelemetryOperation.GrabDiscImage : TelemetryOperation.CopyDisc;
+        var telemetryMedia = TelemetryMappers.MapMediaCategory(sourceMediaType);
+
         try
         {
             int readSpeed = (ReadSpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0;
@@ -712,6 +716,13 @@ public sealed partial class CopyDiscPage : Page
                         Loc.F("Saved {0}.", savedSummary));
                     op.Complete(Loc.F("Saved {0}.", savedSummary));
                 }
+
+                AppServices.Current.TrackOperationCompleted(
+                    telemetryOp,
+                    TelemetryOutcome.Succeeded,
+                    telemetryMedia,
+                    wantsMpg ? TelemetryFileSystem.VideoDvd : TelemetryFileSystem.None,
+                    durationSeconds: (int)sw.Elapsed.TotalSeconds);
             }
             else
             {
@@ -795,17 +806,35 @@ public sealed partial class CopyDiscPage : Page
                     ShowStatus(InfoBarSeverity.Success, "Copy Completed", "Optical disc copied successfully.");
                     op.Complete(Loc.T("Optical disc copied successfully."));
                 }
+
+                AppServices.Current.TrackOperationCompleted(
+                    telemetryOp,
+                    TelemetryOutcome.Succeeded,
+                    telemetryMedia,
+                    durationSeconds: (int)sw.Elapsed.TotalSeconds);
             }
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                telemetryOp,
+                TelemetryOutcome.Cancelled,
+                telemetryMedia,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             AppendLog($"Operation cancelled by user after {FormatHelper.FormatDuration(sw.Elapsed)}.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "Disc copy operation was cancelled.");
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                telemetryOp,
+                TelemetryOutcome.Failed,
+                telemetryMedia,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             AppendLog($"ERROR after {FormatHelper.FormatDuration(sw.Elapsed)}: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Copy Failed", ex.Message);
         }

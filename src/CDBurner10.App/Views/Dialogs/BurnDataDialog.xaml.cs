@@ -4,6 +4,7 @@ using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Native;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -188,6 +189,9 @@ public sealed partial class BurnDataDialog : ContentDialog
             }
         });
 
+        var mediaCategory = AppServices.Current.GetMediaCategoryForDrive(drive);
+        var fileSystem = TelemetryMappers.MapFileSystem(burner.FileSystemType);
+
         try
         {
             await burner.BurnAsync(options, progress, _cts.Token);
@@ -197,6 +201,13 @@ public sealed partial class BurnDataDialog : ContentDialog
             StatusInfoBar.Message = Loc.T("Your data disc has been burned successfully.");
             StatusInfoBar.IsOpen = true;
             op.Complete(Loc.T("Your data disc has been burned successfully."));
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnData,
+                TelemetryOutcome.Succeeded,
+                mediaCategory,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: options.VerifyData);
 
             if (ShutdownCheckBox.IsChecked == true && !_cts.IsCancellationRequested)
             {
@@ -207,6 +218,14 @@ public sealed partial class BurnDataDialog : ContentDialog
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnData,
+                TelemetryOutcome.Cancelled,
+                mediaCategory,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: options.VerifyData,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             AppendLog(Loc.T("Burn cancelled by user."));
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
             StatusInfoBar.Title = Loc.T("Burn Cancelled");
@@ -216,6 +235,14 @@ public sealed partial class BurnDataDialog : ContentDialog
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnData,
+                TelemetryOutcome.Failed,
+                mediaCategory,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: options.VerifyData,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             AppendLog($"{Loc.T("ERROR")}: {ex.Message}");
             StatusInfoBar.Severity = InfoBarSeverity.Error;
             StatusInfoBar.Title = Loc.T("Burn Failed");

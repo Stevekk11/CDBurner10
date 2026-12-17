@@ -122,6 +122,39 @@ public sealed class DialogService : DefaultDialogService
         await dialog.ShowAsync();
     }
 
+#if ENABLE_TELEMETRY
+    public override async Task<bool> ShowTelemetryConsentDialogAsync(XamlRoot xamlRoot)
+    {
+        var contentPanel = new StackPanel { Spacing = 10 };
+        contentPanel.Children.Add(new TextBlock
+        {
+            Text = "Will you allow the App to send anonymous reports to PostHog?",
+            TextWrapping = TextWrapping.Wrap
+        });
+        contentPanel.Children.Add(new TextBlock
+        {
+            Text = "What is sent: App version, OS version, selected UI language, a random anonymous ID, and high-level operation outcomes (operation type, disc category, duration, and success/cancelled/failed status).",
+            TextWrapping = TextWrapping.Wrap
+        });
+        contentPanel.Children.Add(new TextBlock
+        {
+            Text = "What is never sent: CSS keys, DVD names, file paths, serial numbers, user-generated content, your IP etc.",
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        var dialog = Prepare(new ContentDialog
+        {
+            Title = "Help me improve my app 🥺",
+            Content = contentPanel,
+            PrimaryButtonText = "Allow",
+            CloseButtonText = "Decline",
+            DefaultButton = ContentDialogButton.None
+        }, xamlRoot);
+
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+#endif
+
     private static T Prepare<T>(T dialog, XamlRoot? xamlRoot) where T : ContentDialog
     {
         var resolvedRoot = ResolveXamlRoot(xamlRoot);

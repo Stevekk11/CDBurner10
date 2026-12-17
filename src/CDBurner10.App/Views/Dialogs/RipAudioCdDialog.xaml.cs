@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Ripping;
+using CDBurner10.Core.Telemetry;
 using CDBurner10.Core.Utilities;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -213,6 +215,7 @@ public sealed partial class RipAudioCdDialog : ContentDialog
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Rip Audio CD"),
             Loc.F("Ripping {0} track(s) from {1}...", selected.Count, drive.DisplayName));
+        var sw = Stopwatch.StartNew();
 
         try
         {
@@ -278,6 +281,13 @@ public sealed partial class RipAudioCdDialog : ContentDialog
                 StatusInfoBar.IsOpen = true;
                 RipStatusText.Text = Loc.T("No tracks could be ripped.");
                 op.Fail(failMsg);
+                AppServices.Current.TrackOperationCompleted(
+                    TelemetryOperation.RipAudio,
+                    TelemetryOutcome.Failed,
+                    TelemetryMediaCategory.Cd,
+                    TelemetryFileSystem.AudioCd,
+                    durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                    errorCategory: TelemetryErrorCategory.IoOrMedia);
                 return null;
             }
 
@@ -286,11 +296,24 @@ public sealed partial class RipAudioCdDialog : ContentDialog
                 : string.Empty;
             RipStatusText.Text = Loc.F("Finished ripping {0} track(s){1}.", ripped.Count, warnSuffix);
             op.Complete(Loc.F("Ripped {0} track(s){1}.", ripped.Count, warnSuffix));
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.RipAudio,
+                TelemetryOutcome.Succeeded,
+                TelemetryMediaCategory.Cd,
+                TelemetryFileSystem.AudioCd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds);
             return new RipBatchOutcome(ripped, totalPaddedSectors, paddedTracks, skippedTracks);
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.RipAudio,
+                TelemetryOutcome.Cancelled,
+                TelemetryMediaCategory.Cd,
+                TelemetryFileSystem.AudioCd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             if (string.IsNullOrWhiteSpace(exportFolder))
             {
                 foreach (var tempFile in ripped)
@@ -309,6 +332,13 @@ public sealed partial class RipAudioCdDialog : ContentDialog
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.RipAudio,
+                TelemetryOutcome.Failed,
+                TelemetryMediaCategory.Cd,
+                TelemetryFileSystem.AudioCd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             StatusInfoBar.Severity = InfoBarSeverity.Error;
             StatusInfoBar.Title = Loc.T("Rip Failed");
             StatusInfoBar.Message = ex.Message;

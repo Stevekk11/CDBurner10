@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using CDBurner10.App.Services;
 using CDBurner10.App.ViewModels;
 using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Lan;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -46,6 +48,7 @@ public sealed partial class DataCompilationPage : Page
             if (filePath.EndsWith(".dxp", StringComparison.OrdinalIgnoreCase))
             {
                 var errors = ViewModel.LoadDxp(filePath);
+                AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.LegacyDxpImported);
                 if (errors.Length > 0 && XamlRoot is not null)
                     await AppServices.Current.Dialogs.ShowFileAddErrorsDialogAsync(XamlRoot, errors);
             }
@@ -179,6 +182,7 @@ public sealed partial class DataCompilationPage : Page
         try
         {
             var errors = ViewModel.LoadDxp(path);
+            AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.LegacyDxpImported);
             if (errors.Length > 0)
                 await AppServices.Current.Dialogs.ShowFileAddErrorsDialogAsync(XamlRoot, errors);
         }
@@ -215,20 +219,42 @@ public sealed partial class DataCompilationPage : Page
             Loc.T("Save Data ISO"),
             Loc.F("Saving ISO image to '{0}'...", Path.GetFileName(path)));
         var progress = new Progress<BurnProgress>(p => op.Report(p));
+        var fileSystem = TelemetryMappers.MapFileSystem(ViewModel.Burner.FileSystemType);
+        var sw = Stopwatch.StartNew();
 
         try
         {
             await ViewModel.Burner.SaveIsoAsync(path, progress: progress);
             op.Complete(Loc.F("Created '{0}'.", Path.GetFileName(path)));
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.SaveDataIso,
+                TelemetryOutcome.Succeeded,
+                TelemetryMediaCategory.ImageFile,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds);
             await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("ISO Saved"), Loc.F("ISO image created successfully:\n{0}", path));
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.SaveDataIso,
+                TelemetryOutcome.Cancelled,
+                TelemetryMediaCategory.ImageFile,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.SaveDataIso,
+                TelemetryOutcome.Failed,
+                TelemetryMediaCategory.ImageFile,
+                fileSystem,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("Save ISO Failed"), ex.Message);
         }
     }

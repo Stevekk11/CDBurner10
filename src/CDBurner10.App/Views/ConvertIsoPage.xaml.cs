@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Iso;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -119,6 +121,7 @@ public sealed partial class ConvertIsoPage : Page
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Convert to ISO"),
             Loc.F("Converting '{0}' to '{1}'...", Path.GetFileName(src), Path.GetFileName(dst)));
+        var sw = Stopwatch.StartNew();
 
         var progress = new Progress<double>(pct =>
         {
@@ -136,16 +139,36 @@ public sealed partial class ConvertIsoPage : Page
             BurnResultButton.Visibility = Visibility.Visible;
             ShowStatus(InfoBarSeverity.Success, "Converted Successfully", Loc.F("Created '{0}'.", Path.GetFileName(dst)));
             op.Complete(Loc.F("Created '{0}'.", Path.GetFileName(dst)));
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.ConvertImageToIso,
+                TelemetryOutcome.Succeeded,
+                TelemetryMediaCategory.ImageFile,
+                TelemetryFileSystem.Iso9660Joliet,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds);
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.ConvertImageToIso,
+                TelemetryOutcome.Cancelled,
+                TelemetryMediaCategory.ImageFile,
+                TelemetryFileSystem.Iso9660Joliet,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             ProgressStatusText.Text = Loc.T("Conversion cancelled.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "Image conversion was cancelled.");
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.ConvertImageToIso,
+                TelemetryOutcome.Failed,
+                TelemetryMediaCategory.ImageFile,
+                TelemetryFileSystem.Iso9660Joliet,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             ProgressStatusText.Text = Loc.T("Conversion failed.");
             ShowStatus(InfoBarSeverity.Error, "Conversion Failed", ex.Message);
         }

@@ -8,6 +8,7 @@ using CDBurner10.App.Services;
 using CDBurner10.Core.BluRay;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Dvd;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
@@ -669,6 +670,13 @@ public sealed partial class VideoFromFilePanel : UserControl
             }
         });
 
+        var telemetryOp = _bluRay ? TelemetryOperation.AuthorBluRay : TelemetryOperation.AuthorVideoDvd;
+        var telemetryMedia = targetDrive is null
+            ? TelemetryMediaCategory.ImageFile
+            : (_bluRay ? TelemetryMediaCategory.BluRay : TelemetryMediaCategory.Dvd);
+        var telemetryFs = _bluRay ? TelemetryFileSystem.BluRayBdmv : TelemetryFileSystem.VideoDvd;
+        bool isVerify = targetDrive is not null && VerifyToggle.IsOn;
+
         try
         {
             await work(progress, _cts.Token);
@@ -682,10 +690,25 @@ public sealed partial class VideoFromFilePanel : UserControl
                 : "Video DVD authoring operation finished successfully.";
             ShowStatus(InfoBarSeverity.Success, "Completed", doneMsg);
             op.Complete(Loc.T(doneMsg));
+            AppServices.Current.TrackOperationCompleted(
+                telemetryOp,
+                TelemetryOutcome.Succeeded,
+                telemetryMedia,
+                telemetryFs,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: isVerify);
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                telemetryOp,
+                TelemetryOutcome.Cancelled,
+                telemetryMedia,
+                telemetryFs,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: isVerify,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             AppendLog("Operation cancelled by user.");
             string cancelMsg = _bluRay
                 ? "Video Blu-ray authoring operation was cancelled."
@@ -695,6 +718,14 @@ public sealed partial class VideoFromFilePanel : UserControl
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                telemetryOp,
+                TelemetryOutcome.Failed,
+                telemetryMedia,
+                telemetryFs,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: isVerify,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             AppendLog($"ERROR: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Operation Failed", ex.Message);
         }

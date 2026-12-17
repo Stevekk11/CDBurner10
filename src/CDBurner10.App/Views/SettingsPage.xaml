@@ -260,6 +260,41 @@
                 </StackPanel>
             </Expander>
 
+            <!-- Telemetry & Privacy -->
+            <Expander x:Name="TelemetryExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
+                <Expander.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="12" Padding="0,6">
+                        <FontIcon Glyph="&#xE72E;" FontSize="18" />
+                        <StackPanel>
+                            <TextBlock Text="Telemetry &amp; Privacy" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock Text="Optional anonymous usage and operation outcome reports (off by default)" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Expander.Header>
+                <StackPanel Spacing="12">
+                    <ToggleSwitch
+                        x:Name="TelemetryEnabledToggle"
+                        Header="Send anonymous reports to PostHog"
+                        Toggled="TelemetryEnabledToggle_Toggled" />
+                    <TextBlock
+                        Text="Sent when enabled: app version, OS version, selected UI language, a random anonymous ID, and high-level operation outcomes (operation type, disc category, duration, and success/cancelled/failed status). Never sent: CSS keys, DVD names, file paths, serial numbers, user-generated content, or IP addresses."
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button
+                            x:Name="ResetAnonymousIdButton"
+                            Content="Reset Anonymous ID"
+                            Click="ResetAnonymousIdButton_Click" />
+                        <TextBlock
+                            x:Name="TelemetryStatusCaption"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
+
             <!-- About Card -->
             <Border
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"

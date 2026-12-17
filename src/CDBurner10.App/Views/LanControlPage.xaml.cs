@@ -6,6 +6,7 @@ using CDBurner10.App.ViewModels;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Dvd;
 using CDBurner10.Core.Lan;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -311,6 +312,10 @@ public sealed partial class LanControlPage : Page
 
             if (s.LanEnabled)
             {
+                if (!string.IsNullOrEmpty(pass))
+                {
+                    AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.LanClusterPaired);
+                }
                 ShowStatus(InfoBarSeverity.Success,
                     Loc.T("LAN Agent Active"),
                     Loc.F("Listening on TLS port {0} and discovering peers on UDP port {1}.", lan.ListeningPort, s.LanDiscoveryPort));
@@ -505,6 +510,7 @@ public sealed partial class LanControlPage : Page
         }
 
         AppServices.Current.Lan.TrustPeer(vm.Model);
+        AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.LanClusterPaired);
         RefreshPeerList();
         ShowStatus(InfoBarSeverity.Success,
             Loc.T("Peer Trusted"),

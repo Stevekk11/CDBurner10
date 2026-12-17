@@ -3,6 +3,8 @@ using CDBurner10.Core.Audio;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Lan;
 using CDBurner10.Core.Settings;
+using CDBurner10.Core.Telemetry;
+using CDBurner10.Core.Utilities;
 using CDBurner10.WinUI.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -13,6 +15,7 @@ public sealed partial class AppServices : ObservableObject, IDisposable
     public static AppServices Current { get; } = new();
 
     public SettingsService Settings => SettingsService.Default;
+    public TelemetryServiceManager Telemetry { get; }
     public AudioPlayerService AudioPlayer { get; } = new();
     public DataCompilation ActiveDataCompilation { get; } = new();
     public AudioCompilation ActiveAudioCompilation { get; } = new();
@@ -54,10 +57,90 @@ public sealed partial class AppServices : ObservableObject, IDisposable
 
     private AppServices()
     {
+        Telemetry = new TelemetryServiceManager(Settings);
+        Lan.BatchStarted += (_, batch) => batch.BatchCompleted += (_, _) => TrackLanBatchCompleted(batch);
         ActiveDataCompilation.Name = string.IsNullOrWhiteSpace(Settings.Current.DataLabel)
             ? "Disc"
             : DataCompilation.ReplaceDiscLabelVariables(Settings.Current.DataLabel);
         ApplyDefaultDataBurnerSettings(forceIfNonEmpty: true);
+    }
+
+    public static string AppVersionString =>
+        UpdateCheckService.FormatShortVersion(UpdateCheckService.GetCurrentVersion());
+
+    public void TrackAppLaunched()
+    {
+        Telemetry.TrackAppLaunched(new TelemetryLaunchInfo(
+            AppLaunchSource.Gui,
+            AppVersionString,
+            TelemetryMappers.GetSafeOsVersion(),
+            LocalizationService.Current.CurrentCulture,
+            Settings.IsPortableMode));
+    }
+
+    public void TrackFeatureAction(TelemetryFeatureAction action) =>
+        Telemetry.TrackFeatureAction(action, AppVersionString);
+
+    public void TrackOperationCompleted(
+        TelemetryOperation operation,
+        TelemetryOutcome outcome,
+        TelemetryMediaCategory mediaCategory = TelemetryMediaCategory.None,
+        TelemetryFileSystem fileSystem = TelemetryFileSystem.None,
+        TelemetryEncoder encoder = TelemetryEncoder.None,
+        int durationSeconds = 0,
+        bool isVerifyEnabled = false,
+        TelemetryErrorCategory errorCategory = TelemetryErrorCategory.None)
+    {
+        Telemetry.TrackOperationCompleted(new TelemetryOperationRecord(
+            AppLaunchSource.Gui,
+            operation,
+            outcome,
+            mediaCategory,
+            fileSystem,
+            encoder,
+            durationSeconds,
+            isVerifyEnabled,
+            IsLanExecution: false,
+            errorCategory));
+    }
+
+    public TelemetryMediaCategory GetMediaCategoryForDrive(DriveModel? drive)
+    {
+        if (drive is null || !SelectedDriveDiscInfo.HasDisc)
+            return TelemetryMediaCategory.None;
+
+        if (!string.Equals(drive.Letter, SelectedDrive?.Letter, StringComparison.OrdinalIgnoreCase))
+            return TelemetryMediaCategory.None;
+
+        return TelemetryMappers.MapMediaCategory(SelectedDriveDiscInfo.DiscType);
+    }
+
+    private void TrackLanBatchCompleted(LanBatchExecution batch)
+    {
+        int duration = (int)Math.Max(0, ((batch.FinishedAtUtc ?? DateTime.UtcNow) - batch.StartedAtUtc).TotalSeconds);
+        var outcome = batch.FailedCount > 0
+            ? TelemetryOutcome.Failed
+            : batch.CancelledCount > 0 && batch.CompletedCount == 0
+                ? TelemetryOutcome.Cancelled
+                : TelemetryOutcome.Succeeded;
+        var errorCategory = outcome switch
+        {
+            TelemetryOutcome.Cancelled => TelemetryErrorCategory.Cancelled,
+            TelemetryOutcome.Failed => TelemetryErrorCategory.NetworkOrAuth,
+            _ => TelemetryErrorCategory.None
+        };
+
+        Telemetry.TrackOperationCompleted(new TelemetryOperationRecord(
+            AppLaunchSource.Gui,
+            TelemetryOperation.LanBatch,
+            outcome,
+            MediaCategory: TelemetryMediaCategory.None,
+            FileSystem: TelemetryFileSystem.None,
+            Encoder: TelemetryEncoder.None,
+            DurationSeconds: duration,
+            IsVerifyEnabled: false,
+            IsLanExecution: true,
+            ErrorCategory: errorCategory));
     }
 
     public void ApplyDefaultDataBurnerSettings(bool forceIfNonEmpty = false)
@@ -301,6 +384,14 @@ public sealed partial class AppServices : ObservableObject, IDisposable
         try
         {
             BurningEngine.Uninitialize();
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            Task.Run(() => Telemetry.FlushAndShutdownAsync(TimeSpan.FromSeconds(2))).GetAwaiter().GetResult();
         }
         catch
         {

@@ -6,6 +6,7 @@ using CDBurner10.App.Views.Dialogs;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Lan;
 using CDBurner10.Core.Native;
+using CDBurner10.Core.Telemetry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -283,6 +284,9 @@ public sealed partial class VideoDvdPage : Page
             }
         });
 
+        var telemetryMedia = targetDrive is null ? TelemetryMediaCategory.ImageFile : TelemetryMediaCategory.Dvd;
+        bool isVerify = targetDrive is not null && VerifyCheckBox.IsChecked == true;
+
         try
         {
             await work(progress, _cts.Token);
@@ -290,6 +294,13 @@ public sealed partial class VideoDvdPage : Page
             AppendLog("Operation completed successfully.");
             ShowStatus(InfoBarSeverity.Success, "Completed", "DVD-Video operation finished successfully.");
             op.Complete(Loc.T("DVD-Video operation finished successfully."));
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnVideoDvd,
+                TelemetryOutcome.Succeeded,
+                telemetryMedia,
+                TelemetryFileSystem.VideoDvd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: isVerify);
 
             if (allowShutdown && !_cts.IsCancellationRequested)
             {
@@ -300,12 +311,28 @@ public sealed partial class VideoDvdPage : Page
         catch (OperationCanceledException)
         {
             op.Cancel();
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnVideoDvd,
+                TelemetryOutcome.Cancelled,
+                telemetryMedia,
+                TelemetryFileSystem.VideoDvd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: isVerify,
+                errorCategory: TelemetryErrorCategory.Cancelled);
             AppendLog("Operation cancelled by user.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "DVD-Video operation was cancelled.");
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            AppServices.Current.TrackOperationCompleted(
+                TelemetryOperation.BurnVideoDvd,
+                TelemetryOutcome.Failed,
+                telemetryMedia,
+                TelemetryFileSystem.VideoDvd,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                isVerifyEnabled: isVerify,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
             AppendLog($"ERROR: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Operation Failed", ex.Message);
         }
