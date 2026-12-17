@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "11.0.1.0",
+    [string]$Version = "11.0.2.0",
     [switch]$SkipPublish,
     [switch]$DeployWebsite
 )
@@ -85,8 +85,38 @@ if (-not $SkipPublish) {
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 if (Test-Path $msiPath) { Remove-Item $msiPath -Force }
 
+# Generate RootAppFiles.g.wxs so every root file in deploy\ uses CompanionFile="CDBurner10Exe".
+# This guarantees MajorUpgrade always reinstalls runtime/WinUI/NuGet DLLs even if their FileVersion drops or differs across SDKs.
+$rootFilesWxsPath = Join-Path $outDir "RootAppFiles.g.wxs"
+$xmlEscape = { param([string]$s) [System.Security.SecurityElement]::Escape($s) }
+$rootXmlLines = [System.Collections.Generic.List[string]]::new()
+$rootXmlLines.Add('<?xml version="1.0" encoding="utf-8"?>')
+$rootXmlLines.Add('<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">')
+$rootXmlLines.Add('  <Fragment>')
+$rootXmlLines.Add('    <ComponentGroup Id="RootAppFiles" Directory="INSTALLFOLDER">')
+$rootFiles = Get-ChildItem $deployDir -File | Sort-Object Name
+$rootXmlLines.Add('      <Component Id="MainExecutableComponent" Guid="B7F1E2A9-4C3D-48E5-9A12-1F2E3D4C5B01">')
+$rootXmlLines.Add(('        <File Id="CDBurner10Exe" Source="{0}" KeyPath="yes" />' -f (& $xmlEscape (Join-Path $deployDir "CDBurner10.exe"))))
+$rootIdx = 0
+$rootFiles | Where-Object { $_.Name -ne "CDBurner10.exe" } | ForEach-Object {
+    $rootIdx++
+    $rootXmlLines.Add(('        <File Id="RootFile_{0:D4}" Source="{1}" CompanionFile="CDBurner10Exe" />' -f $rootIdx, (& $xmlEscape $_.FullName)))
+}
+$rootXmlLines.Add('      </Component>')
+$rootXmlLines.Add('    </ComponentGroup>')
+$rootXmlLines.Add('    <ComponentGroup Id="SubdirAppFiles" Directory="INSTALLFOLDER">')
+$rootXmlLines.Add('      <Files Include="$(var.DeployDir)\**">')
+$rootFiles | ForEach-Object {
+    $rootXmlLines.Add(('        <Exclude Files="{0}" />' -f (& $xmlEscape $_.FullName)))
+}
+$rootXmlLines.Add('      </Files>')
+$rootXmlLines.Add('    </ComponentGroup>')
+$rootXmlLines.Add('  </Fragment>')
+$rootXmlLines.Add('</Wix>')
+[System.IO.File]::WriteAllLines($rootFilesWxsPath, $rootXmlLines, $utf8NoBom)
+
 Write-Host "Building 64-bit MSI installer with WiX..." -ForegroundColor Cyan
-& wix build $wxsPath `
+& wix build $wxsPath $rootFilesWxsPath `
     -arch x64 `
     -ext WixToolset.UI.wixext `
     -d "ProductVersion=$Version" `
