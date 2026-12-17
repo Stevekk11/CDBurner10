@@ -45,9 +45,14 @@
     <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
       <Component Id="MainExecutableComponent" Guid="B7F1E2A9-4C3D-48E5-9A12-1F2E3D4C5B01">
         <File Id="CDBurner10Exe" Source="$(var.DeployDir)\CDBurner10.exe" KeyPath="yes" />
+        <!-- Pin downgraded WindowsAppSDK 2.7.2 DLLs to CDBurner10Exe so MajorUpgrade from 10.9.x (3.0.0.2503 / 10.0.26107.1009) never skips reinstalling them -->
+        <File Id="MicrosoftWinUiDll" Source="$(var.DeployDir)\Microsoft.WinUI.dll" CompanionFile="CDBurner10Exe" />
+        <File Id="MicrosoftInteractiveExperiencesProjectionDll" Source="$(var.DeployDir)\Microsoft.InteractiveExperiences.Projection.dll" CompanionFile="CDBurner10Exe" />
       </Component>
       <Files Include="$(var.DeployDir)\**">
         <Exclude Files="$(var.DeployDir)\CDBurner10.exe" />
+        <Exclude Files="$(var.DeployDir)\Microsoft.WinUI.dll" />
+        <Exclude Files="$(var.DeployDir)\Microsoft.InteractiveExperiences.Projection.dll" />
       </Files>
     </ComponentGroup>
 

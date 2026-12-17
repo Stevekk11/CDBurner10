@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "11.0.0.0",
+    [string]$Version = "11.0.1.0",
     [switch]$SkipPublish,
     [switch]$DeployWebsite
 )
@@ -71,6 +71,9 @@ $dotnet = "C:\Users\Monika\.dotnet\dotnet.exe"
 if (-not (Test-Path $dotnet)) { $dotnet = "dotnet" }
 
 if (-not $SkipPublish) {
+    if (Test-Path $deployDir) {
+        Remove-Item $deployDir -Recurse -Force
+    }
     Write-Host "Publishing CDBurner10.App and CDBurner10.Cli (win-x64) to $deployDir..." -ForegroundColor Cyan
     & $dotnet publish (Join-Path $repoRoot "src\CDBurner10.App\CDBurner10.App.csproj") -c Release -p:Platform=x64 -o $deployDir
     if ($LASTEXITCODE -ne 0) { throw "App publish failed." }
