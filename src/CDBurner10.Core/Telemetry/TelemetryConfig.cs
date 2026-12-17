@@ -6,7 +6,7 @@ public sealed record TelemetryConfig(string ProjectToken, Uri HostUri, bool IsCo
 
 public static class TelemetryConfigLoader
 {
-    public const string DefaultHostUrl = "https://us.i.posthog.com";
+    public const string DefaultHostUrl = "https://eu.i.posthog.com";
     public const string TokenEnvVar = "CDBURNER10_POSTHOG_TOKEN";
     public const string HostEnvVar = "CDBURNER10_POSTHOG_HOST";
 
