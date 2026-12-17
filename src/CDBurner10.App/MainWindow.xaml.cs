@@ -58,11 +58,16 @@ public sealed partial class MainWindow : Window
         // Initialize localization from saved AppLanguage (or Windows UI culture)
         LocalizationService.Current.SetLanguage(AppServices.Current.Settings.Current.AppLanguage);
         LocalizationService.Current.LanguageChanged += (_, _) =>
-            DispatcherQueue.TryEnqueue(() => LocalizationService.Current.TranslateTree(Content as DependencyObject));
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                LocalizationService.Current.TranslateTree(Content as DependencyObject);
+                UpdateNavigationPaneWidth();
+            });
         ContentFrame.Navigated += (_, _) =>
             DispatcherQueue.TryEnqueue(() =>
                 LocalizationService.Current.TranslateTree(ContentFrame.Content as DependencyObject));
         LocalizationService.Current.TranslateTree(Content as DependencyObject);
+        UpdateNavigationPaneWidth();
 
         AppServices.Current.NavigationHandler = NavigateTo;
         AppServices.Current.ShowLanProgressWindowHandler = batch =>
@@ -142,6 +147,38 @@ public sealed partial class MainWindow : Window
         {
             lanOpsRoot.RequestedTheme = theme;
         }
+    }
+
+    private void UpdateNavigationPaneWidth()
+    {
+        const double minWidth = 230;
+        const double maxWidth = 360;
+        const double itemChromeWidth = 88;
+        const double headerChromeWidth = 40;
+
+        var measurer = new TextBlock { FontSize = 14 };
+        var unconstrained = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
+        double requiredWidth = minWidth;
+
+        foreach (var item in NavView.MenuItems.Concat(NavView.FooterMenuItems))
+        {
+            if (item is NavigationViewItem navItem && navItem.Content is string itemText && itemText.Length > 0)
+            {
+                measurer.FontWeight = Microsoft.UI.Text.FontWeights.Normal;
+                measurer.Text = itemText;
+                measurer.Measure(unconstrained);
+                requiredWidth = Math.Max(requiredWidth, measurer.DesiredSize.Width + itemChromeWidth);
+            }
+            else if (item is NavigationViewItemHeader header && header.Content is string headerText && headerText.Length > 0)
+            {
+                measurer.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                measurer.Text = headerText;
+                measurer.Measure(unconstrained);
+                requiredWidth = Math.Max(requiredWidth, measurer.DesiredSize.Width + headerChromeWidth);
+            }
+        }
+
+        NavView.OpenPaneLength = Math.Clamp(Math.Ceiling(requiredWidth), minWidth, maxWidth);
     }
 
     private async Task CheckForUpdatesOnStartupAsync()
