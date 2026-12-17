@@ -1493,5 +1493,14 @@
   "What is sent: App version, OS version, selected UI language, a random anonymous ID, and high-level operation outcomes (operation type, disc category, duration, and success/cancelled/failed status).": "Co jest wysyłane: wersja aplikacji, wersja systemu operacyjnego, wybrany język interfejsu, losowy anonimowy identyfikator oraz ogólne wyniki operacji (typ operacji, kategoria płyty, czas trwania i status powodzenie/anulowano/błąd).",
   "What is never sent: CSS keys, DVD names, file paths, serial numbers, user-generated content, your IP etc...": "Co nigdy nie jest wysyłane: klucze CSS, nazwy płyt DVD, ścieżki plików, numery seryjne, treści użytkownika, Twój adres IP itp.",
   "Send anonymous data.": "Wysyłaj anonimowe dane.",
-  "Don't send.": "Nie wysyłaj."
+  "Don't send.": "Nie wysyłaj.",
+  "Telemetry & Privacy": "Telemetria i prywatność",
+  "Optional anonymous usage and operation outcome reports (off by default)": "Opcjonalne anonimowe raporty użycia i wyników operacji (domyślnie wyłączone)",
+  "Send anonymous reports to PostHog": "Wysyłaj anonimowe raporty do PostHog",
+  "Sent when enabled: app version, OS version, selected UI language, a random anonymous ID, and high-level operation outcomes (operation type, disc category, duration, and success/cancelled/failed status). Never sent: CSS keys, DVD names, file paths, serial numbers, user-generated content, or IP addresses.": "Wysyłane po włączeniu: wersja aplikacji, wersja systemu operacyjnego, wybrany język interfejsu, losowy anonimowy identyfikator oraz ogólne wyniki operacji (typ operacji, kategoria płyty, czas trwania i status powodzenie/anulowano/błąd). Nigdy nie wysyłane: klucze CSS, nazwy płyt DVD, ścieżki plików, numery seryjne, treści użytkownika ani adresy IP.",
+  "Reset Anonymous ID": "Resetuj anonimowe ID",
+  "Anonymous ID Reset": "Zresetowano anonimowe ID",
+  "A new random anonymous telemetry ID has been generated.": "Wygenerowano nowy losowy anonimowy identyfikator telemetrii.",
+  "Opted in (random anonymous ID active)": "Włączono (aktywne losowe anonimowe ID)",
+  "Disabled (no telemetry sent or ID stored)": "Wyłączono (telemetria nie jest wysyłana ani ID nie jest zapisywane)"
 }

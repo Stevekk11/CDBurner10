@@ -1493,5 +1493,14 @@
   "What is sent: App version, OS version, selected UI language, a random anonymous ID, and high-level operation outcomes (operation type, disc category, duration, and success/cancelled/failed status).": "Čo sa odosiela: verzia aplikácie, verzia OS, zvolený jazyk rozhrania, náhodné anonymné ID a všeobecné výsledky operácií (typ operácie, kategória disku, dĺžka trvania a stav úspech/zrušené/chyba).",
   "What is never sent: CSS keys, DVD names, file paths, serial numbers, user-generated content, your IP etc...": "Čo sa nikdy neodosiela: kľúče CSS, názvy DVD, cesty k súborom, sériové čísla, používateľský obsah, vaša IP adresa atď.",
   "Send anonymous data.": "Odosielať anonymné dáta.",
-  "Don't send.": "Neodosielať."
+  "Don't send.": "Neodosielať.",
+  "Telemetry & Privacy": "Telemetria a súkromie",
+  "Optional anonymous usage and operation outcome reports (off by default)": "Voliteľné anonymné hlásenia o používaní a výsledkoch operácií (predvolene vypnuté)",
+  "Send anonymous reports to PostHog": "Odosielať anonymné hlásenia do služby PostHog",
+  "Sent when enabled: app version, OS version, selected UI language, a random anonymous ID, and high-level operation outcomes (operation type, disc category, duration, and success/cancelled/failed status). Never sent: CSS keys, DVD names, file paths, serial numbers, user-generated content, or IP addresses.": "Odosiela sa pri zapnutí: verzia aplikácie, verzia OS, zvolený jazyk rozhrania, náhodné anonymné ID a všeobecné výsledky operácií (typ operácie, kategória disku, dĺžka trvania a stav úspech/zrušené/chyba). Nikdy sa neodosiela: kľúče CSS, názvy DVD, cesty k súborom, sériové čísla, používateľský obsah ani IP adresy.",
+  "Reset Anonymous ID": "Resetovať anonymné ID",
+  "Anonymous ID Reset": "Anonymné ID resetované",
+  "A new random anonymous telemetry ID has been generated.": "Bolo vygenerované nové náhodné anonymné ID telemetrie.",
+  "Opted in (random anonymous ID active)": "Zapnuté (aktívne náhodné anonymné ID)",
+  "Disabled (no telemetry sent or ID stored)": "Vypnuté (telemetria sa neodosiela a ID nie je uložené)"
 }

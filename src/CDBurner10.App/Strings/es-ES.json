@@ -1493,5 +1493,14 @@
   "What is sent: App version, OS version, selected UI language, a random anonymous ID, and high-level operation outcomes (operation type, disc category, duration, and success/cancelled/failed status).": "Qué se envía: versión de la aplicación, versión del SO, idioma seleccionado, un ID anónimo aleatorio y resultados generales de operaciones (tipo de operación, categoría de disco, duración y estado de éxito/cancelado/fallido).",
   "What is never sent: CSS keys, DVD names, file paths, serial numbers, user-generated content, your IP etc...": "Qué nunca se envía: claves CSS, nombres de DVD, rutas de archivos, números de serie, contenido del usuario, tu IP, etc.",
   "Send anonymous data.": "Enviar datos anónimos.",
-  "Don't send.": "No enviar."
+  "Don't send.": "No enviar.",
+  "Telemetry & Privacy": "Telemetría y privacidad",
+  "Optional anonymous usage and operation outcome reports (off by default)": "Informes anónimos opcionales de uso y resultados de operaciones (desactivado por defecto)",
+  "Send anonymous reports to PostHog": "Enviar informes anónimos a PostHog",
+  "Sent when enabled: app version, OS version, selected UI language, a random anonymous ID, and high-level operation outcomes (operation type, disc category, duration, and success/cancelled/failed status). Never sent: CSS keys, DVD names, file paths, serial numbers, user-generated content, or IP addresses.": "Se envía cuando está activado: versión de la aplicación, versión del SO, idioma seleccionado, un ID anónimo aleatorio y resultados generales de operaciones (tipo de operación, categoría de disco, duración y estado de éxito/cancelado/fallido). Nunca se envía: claves CSS, nombres de DVD, rutas de archivos, números de serie, contenido del usuario ni direcciones IP.",
+  "Reset Anonymous ID": "Restablecer ID anónimo",
+  "Anonymous ID Reset": "ID anónimo restablecido",
+  "A new random anonymous telemetry ID has been generated.": "Se ha generado un nuevo ID anónimo aleatorio de telemetría.",
+  "Opted in (random anonymous ID active)": "Activado (ID anónimo aleatorio activo)",
+  "Disabled (no telemetry sent or ID stored)": "Desactivado (no se envía telemetría ni se guarda ID)"
 }
