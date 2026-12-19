@@ -1578,5 +1578,11 @@
   "Preparing finalization...": "Príprava uzavretia...",
   "Reading tracks...": "Čítanie stôp...",
   "Scanning...": "Prehľadávanie...",
-  "Finalize DVD": "Uzavrieť DVD"
+  "Finalize DVD": "Uzavrieť DVD",
+  "Media Identification (ATIP / ADIP / MID)": "Identifikácia média (ATIP / ADIP / MID)",
+  "No ATIP / MID information available for this disc.": "Pre tento disk nie sú dostupné žiadne informácie ATIP / MID.",
+  "Disc ID": "ID disku",
+  "Manufacturer": "Výrobca",
+  "Start Time of Lead-In": "Počiatočný čas Lead-In",
+  "Last Possible Start Time of Lead-Out": "Posledný možný začiatok Lead-Out"
 }

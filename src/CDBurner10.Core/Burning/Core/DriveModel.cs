@@ -28,6 +28,13 @@ public sealed record SessionModel(
     public long TotalSizeBytes => Tracks.Sum(t => t.SizeBytes);
 }
 
+public sealed record DiscMediaIdInfo(
+    string Format,
+    string DiscId,
+    string? Manufacturer,
+    string? StartTimeOfLeadIn = null,
+    string? LastPossibleStartTimeOfLeadOut = null);
+
 public sealed record DiscInfoModel(
     OpticalDiscType DiscType,
     string DiscTypeDescription,
@@ -46,6 +53,8 @@ public sealed record DiscInfoModel(
     public DiscProtectionSystem ProtectionSystem { get; init; }
 
     public bool IsFinalizedSingleLayerDvd { get; init; }
+
+    public DiscMediaIdInfo? MediaIdInfo { get; init; }
 
     public bool IsCssProtected => ProtectionSystem == DiscProtectionSystem.Css;
 
@@ -533,6 +542,7 @@ public sealed class DriveModel
                                 ScsiOpticalDevice.IsFinalizedSingleLayerDvd(Letter);
         IsFinalizedSingleLayerDvd = isFinalizedSlDvd;
         SupportedReadSpeeds = BuildReadSpeedPresets(MaxReadSpeed, discType, isFinalizedSlDvd);
+        var mediaIdInfo = ScsiOpticalDevice.QueryDiscMediaId(Letter, discType);
 
         return new DiscInfoModel(
             discType,
@@ -550,7 +560,8 @@ public sealed class DriveModel
             sessions)
         {
             ProtectionSystem = protection,
-            IsFinalizedSingleLayerDvd = isFinalizedSlDvd
+            IsFinalizedSingleLayerDvd = isFinalizedSlDvd,
+            MediaIdInfo = mediaIdInfo
         };
     }
 

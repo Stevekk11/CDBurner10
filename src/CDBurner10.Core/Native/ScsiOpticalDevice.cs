@@ -2392,4 +2392,92 @@ internal static class ScsiOpticalDevice
 
         throw new TimeoutException($"Timed out after {maxWaitSeconds}s waiting for optical drive to finish closing/finalizing.");
     }
+
+    // =========================================================================
+    // Media Identification (ATIP / ADIP / DVD-R Pre-pit / Blu-ray DI)
+    // =========================================================================
+
+    public static DiscMediaIdInfo? QueryDiscMediaId(string driveLetter, OpticalDiscType discType)
+    {
+        if (string.IsNullOrWhiteSpace(driveLetter) || discType == OpticalDiscType.None)
+            return null;
+
+        try
+        {
+            using var handle = OpenDrive(driveLetter, writeAccess: true);
+            if (handle.IsInvalid)
+                return null;
+
+            return discType switch
+            {
+                OpticalDiscType.CdR or OpticalDiscType.CdRw =>
+                    TryQueryCdAtip(handle),
+
+                OpticalDiscType.DvdPlusR or OpticalDiscType.DvdPlusRw or OpticalDiscType.DvdPlusRDl =>
+                    TryQueryDvdPlusAdip(handle) ?? TryQueryDvdMinusPrePit(handle),
+
+                OpticalDiscType.DvdR or OpticalDiscType.DvdRw or OpticalDiscType.DvdRDl =>
+                    TryQueryDvdMinusPrePit(handle) ?? TryQueryDvdPlusAdip(handle),
+
+                OpticalDiscType.BdR or OpticalDiscType.BdRDl or OpticalDiscType.BdRe =>
+                    TryQueryBdDiscInfo(handle),
+
+                OpticalDiscType.CdRom or OpticalDiscType.DvdRom or OpticalDiscType.BdRom or OpticalDiscType.HdDvdRom =>
+                    null,
+
+                _ => TryQueryDvdPlusAdip(handle)
+                    ?? TryQueryDvdMinusPrePit(handle)
+                    ?? TryQueryBdDiscInfo(handle)
+                    ?? TryQueryCdAtip(handle)
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static DiscMediaIdInfo? TryQueryCdAtip(SafeFileHandle handle)
+    {
+        var buf = new byte[64];
+        // READ TOC/PMA/ATIP (0x43): MSF=1 (bit 1), Format=0x04 (ATIP)
+        byte[] cdb = [0x43, 0x02, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)buf.Length, 0x00];
+        if (!SendScsiCommand(handle, cdb, buf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+            return null;
+
+        return DiscMediaIdParser.ParseCdAtip(buf);
+    }
+
+    private static DiscMediaIdInfo? TryQueryDvdPlusAdip(SafeFileHandle handle)
+    {
+        var buf = new byte[260];
+        // READ DISC STRUCTURE (0xAD): MediaType=0x00 (DVD), Format=0x11 (Physical format / ADIP)
+        byte[] cdb = [0xAD, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, (byte)(buf.Length >> 8), (byte)(buf.Length & 0xFF), 0x00, 0x00];
+        if (!SendScsiCommand(handle, cdb, buf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+            return null;
+
+        return DiscMediaIdParser.ParseDvdPlusAdip(buf);
+    }
+
+    private static DiscMediaIdInfo? TryQueryDvdMinusPrePit(SafeFileHandle handle)
+    {
+        var buf = new byte[128];
+        // READ DISC STRUCTURE (0xAD): MediaType=0x00 (DVD), Format=0x0E (Pre-recorded info in Lead-in)
+        byte[] cdb = [0xAD, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0E, (byte)(buf.Length >> 8), (byte)(buf.Length & 0xFF), 0x00, 0x00];
+        if (!SendScsiCommand(handle, cdb, buf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+            return null;
+
+        return DiscMediaIdParser.ParseDvdMinusPrePit(buf);
+    }
+
+    private static DiscMediaIdInfo? TryQueryBdDiscInfo(SafeFileHandle handle)
+    {
+        var buf = new byte[256];
+        // READ DISC STRUCTURE (0xAD): MediaType=0x01 (BD), Format=0x00 (Disc Information)
+        byte[] cdb = [0xAD, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)(buf.Length >> 8), (byte)(buf.Length & 0xFF), 0x00, 0x00];
+        if (!SendScsiCommand(handle, cdb, buf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+            return null;
+
+        return DiscMediaIdParser.ParseBdDiscInfo(buf);
+    }
 }

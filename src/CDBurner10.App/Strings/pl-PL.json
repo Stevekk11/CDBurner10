@@ -1578,5 +1578,11 @@
   "Preparing finalization...": "Przygotowywanie zamykania...",
   "Reading tracks...": "Odczytywanie ścieżek...",
   "Scanning...": "Skanowanie...",
-  "Finalize DVD": "Zamknij DVD"
+  "Finalize DVD": "Zamknij DVD",
+  "Media Identification (ATIP / ADIP / MID)": "Identyfikacja nośnika (ATIP / ADIP / MID)",
+  "No ATIP / MID information available for this disc.": "Brak informacji ATIP / MID dla tej płyty.",
+  "Disc ID": "ID płyty",
+  "Manufacturer": "Producent",
+  "Start Time of Lead-In": "Czas rozpoczęcia Lead-In",
+  "Last Possible Start Time of Lead-Out": "Najpóźniejszy możliwy początek Lead-Out"
 }

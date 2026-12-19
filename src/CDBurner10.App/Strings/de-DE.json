@@ -1578,5 +1578,11 @@
   "Preparing finalization...": "Finalisierung wird vorbereitet...",
   "Reading tracks...": "Tracks werden gelesen...",
   "Scanning...": "Scannen...",
-  "Finalize DVD": "DVD finalisieren"
+  "Finalize DVD": "DVD finalisieren",
+  "Media Identification (ATIP / ADIP / MID)": "Medienkennung (ATIP / ADIP / MID)",
+  "No ATIP / MID information available for this disc.": "Für diese Disc sind keine ATIP-/MID-Informationen verfügbar.",
+  "Disc ID": "Disc-ID",
+  "Manufacturer": "Hersteller",
+  "Start Time of Lead-In": "Startzeit des Lead-In",
+  "Last Possible Start Time of Lead-Out": "Spätestmögliche Startzeit des Lead-Out"
 }

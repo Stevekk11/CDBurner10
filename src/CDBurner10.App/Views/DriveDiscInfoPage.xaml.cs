@@ -126,6 +126,7 @@ public sealed partial class DriveDiscInfoPage : Page
             CapacitySummaryText.Text = $"{Loc.T("Capacity")}: —";
             CapacityFreeText.Text = $"{Loc.T("Free")}: —";
             CapacityProgressBar.Value = 0;
+            UpdateMediaIdUi(null);
             TracksListView.ItemsSource = null;
             NoTracksText.Visibility = Visibility.Visible;
             RegionInfoText.Text = Loc.T("No disc inserted.");
@@ -142,6 +143,7 @@ public sealed partial class DriveDiscInfoPage : Page
         CapacityProgressBar.Value = _lastDiscInfo.TotalSizeBytes > 0
             ? Math.Clamp(_lastDiscInfo.UsedSizeBytes * 100.0 / _lastDiscInfo.TotalSizeBytes, 0, 100)
             : 0;
+        UpdateMediaIdUi(_lastDiscInfo.MediaIdInfo);
 
         var rows = new List<DiscTrackRow>();
         foreach (var session in _lastDiscInfo.Sessions)
@@ -173,6 +175,7 @@ public sealed partial class DriveDiscInfoPage : Page
         DiscStatusText.Text = "—";
         DiscErasableText.Text = "—";
         CapacityProgressBar.Value = 0;
+        UpdateMediaIdUi(null);
         TracksListView.ItemsSource = null;
         NoTracksText.Visibility = Visibility.Visible;
         DriveVendorText.Text = "—";
@@ -199,6 +202,14 @@ public sealed partial class DriveDiscInfoPage : Page
             sb.AppendLine($"Max Read: {(drive.MaxReadSpeed > 0 ? DriveModel.FormatReadSpeed(drive.MaxReadSpeed) : "—")} | Max Write: {drive.MaxWriteSpeed} KB/s");
         }
         sb.AppendLine($"Disc: {_lastDiscInfo.DiscTypeDescription} | Label: {_lastDiscInfo.DiscLabel}");
+        if (_lastDiscInfo.MediaIdInfo is { } mid)
+        {
+            sb.AppendLine($"Media ID ({mid.Format}): {mid.DiscId} | Manufacturer: {mid.Manufacturer ?? Loc.T("Unknown")}");
+            if (!string.IsNullOrWhiteSpace(mid.StartTimeOfLeadIn))
+                sb.AppendLine($"  Start Time of Lead-In: {mid.StartTimeOfLeadIn}");
+            if (!string.IsNullOrWhiteSpace(mid.LastPossibleStartTimeOfLeadOut))
+                sb.AppendLine($"  Last Possible Start Time of Lead-Out: {mid.LastPossibleStartTimeOfLeadOut}");
+        }
         sb.AppendLine($"Total: {FormatHelper.FormatBytes(_lastDiscInfo.TotalSizeBytes)} | Used: {FormatHelper.FormatBytes(_lastDiscInfo.UsedSizeBytes)} | Free: {FormatHelper.FormatBytes(_lastDiscInfo.FreeSizeBytes)}");
         foreach (var s in _lastDiscInfo.Sessions)
         {
@@ -215,5 +226,43 @@ public sealed partial class DriveDiscInfoPage : Page
         StatusInfoBar.Title = Loc.T("Copied");
         StatusInfoBar.Message = Loc.T("Drive and disc information copied to clipboard.");
         StatusInfoBar.IsOpen = true;
+    }
+
+    private void UpdateMediaIdUi(DiscMediaIdInfo? mediaId)
+    {
+        if (mediaId is null)
+        {
+            MediaIdDetailsGrid.Visibility = Visibility.Collapsed;
+            MediaIdEmptyText.Visibility = Visibility.Visible;
+            MediaIdFormatText.Text = "—";
+            MediaDiscIdText.Text = "—";
+            MediaManufacturerText.Text = "—";
+            MediaLeadInPanel.Visibility = Visibility.Collapsed;
+            MediaLeadOutPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        MediaIdEmptyText.Visibility = Visibility.Collapsed;
+        MediaIdDetailsGrid.Visibility = Visibility.Visible;
+        MediaIdFormatText.Text = mediaId.Format;
+        MediaDiscIdText.Text = mediaId.DiscId;
+        MediaManufacturerText.Text = string.IsNullOrWhiteSpace(mediaId.Manufacturer) ? Loc.T("Unknown") : mediaId.Manufacturer;
+
+        bool hasLeadIn = !string.IsNullOrWhiteSpace(mediaId.StartTimeOfLeadIn);
+        MediaLeadInPanel.Visibility = hasLeadIn ? Visibility.Visible : Visibility.Collapsed;
+        MediaLeadInText.Text = mediaId.StartTimeOfLeadIn ?? "—";
+
+        bool hasLeadOut = !string.IsNullOrWhiteSpace(mediaId.LastPossibleStartTimeOfLeadOut);
+        MediaLeadOutPanel.Visibility = hasLeadOut ? Visibility.Visible : Visibility.Collapsed;
+        MediaLeadOutText.Text = mediaId.LastPossibleStartTimeOfLeadOut ?? "—";
+    }
+
+    private void RootGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        bool stackHeader = e.NewSize.Width < 780;
+        Grid.SetRow(HeaderActionsPanel, stackHeader ? 1 : 0);
+        Grid.SetColumn(HeaderActionsPanel, stackHeader ? 0 : 1);
+        HeaderActionsPanel.HorizontalAlignment = stackHeader ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        HeaderActionsPanel.Margin = stackHeader ? new Thickness(0, 12, 0, 0) : new Thickness(0);
     }
 }
