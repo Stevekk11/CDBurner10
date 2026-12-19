@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace CDBurner10.Core.Utilities;
@@ -13,11 +14,14 @@ public sealed record UpdateCheckResult(
     string? ReleaseName = null,
     string? InstallerDownloadUrl = null,
     string? InstallerFileName = null,
-    long? InstallerSizeBytes = null);
+    long? InstallerSizeBytes = null,
+    string? PortableDownloadUrl = null,
+    string? PortableFileName = null,
+    long? PortableSizeBytes = null);
 
 /// <summary>
 /// Checks GitHub Releases (read-only, no telemetry) for a newer version of CDBurner10
-/// and downloads/launches the Windows Installer (.msi) for in-app updates.
+/// and downloads/launches the Windows Installer (.msi) or downloads the portable ZIP.
 /// </summary>
 public static class UpdateCheckService
 {
@@ -115,6 +119,7 @@ public static class UpdateCheckService
 
             string? releaseName = root.TryGetProperty("name", out var nameProp) ? nameProp.GetString() : null;
             var (installerUrl, installerName, installerSize) = FindMsiAsset(root);
+            var (portableUrl, portableName, portableSize) = FindPortableZipAsset(root);
 
             return new UpdateCheckResult(
                 available,
@@ -124,7 +129,10 @@ public static class UpdateCheckService
                 releaseName,
                 installerUrl,
                 installerName,
-                installerSize);
+                installerSize,
+                portableUrl,
+                portableName,
+                portableSize);
         }
         catch
         {
@@ -160,24 +168,131 @@ public static class UpdateCheckService
         return fallback ?? (null, null, null);
     }
 
-    public static async Task<string> DownloadInstallerAsync(
+    internal static (string? DownloadUrl, string? FileName, long? SizeBytes) FindPortableZipAsset(JsonElement releaseRoot)
+    {
+        if (!releaseRoot.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+            return (null, null, null);
+
+        (string? Url, string? Name, long? Size)? fallback = null;
+        foreach (var asset in assets.EnumerateArray())
+        {
+            string? name = asset.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
+            string? rawUrl = asset.TryGetProperty("browser_download_url", out var urlEl) ? urlEl.GetString() : null;
+            if (string.IsNullOrWhiteSpace(name) ||
+                !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
+                !name.Contains("portable", StringComparison.OrdinalIgnoreCase) ||
+                !Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri) ||
+                uri.Scheme != Uri.UriSchemeHttps)
+            {
+                continue;
+            }
+
+            long? size = asset.TryGetProperty("size", out var sizeEl) && sizeEl.TryGetInt64(out long s) ? s : null;
+            if (name.Contains("win-x64", StringComparison.OrdinalIgnoreCase))
+                return (uri.ToString(), Path.GetFileName(name), size);
+
+            fallback ??= (uri.ToString(), Path.GetFileName(name), size);
+        }
+
+        return fallback ?? (null, null, null);
+    }
+
+    public static string GetDownloadsDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            nint pathPtr = nint.Zero;
+            try
+            {
+                if (SHGetKnownFolderPath(DownloadsFolderGuid, 0, nint.Zero, out pathPtr) == 0 && pathPtr != nint.Zero)
+                {
+                    string? path = Marshal.PtrToStringUni(pathPtr);
+                    if (!string.IsNullOrWhiteSpace(path))
+                        return path;
+                }
+            }
+            catch
+            {
+                // Fall back to %USERPROFILE%\Downloads
+            }
+            finally
+            {
+                if (pathPtr != nint.Zero)
+                    Marshal.FreeCoTaskMem(pathPtr);
+            }
+        }
+
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+            return Path.Combine(userProfile, "Downloads");
+
+        return Path.GetTempPath();
+    }
+
+    public static Task<string> DownloadInstallerAsync(
         string downloadUrl,
         string? fileName = null,
         long? expectedBytes = null,
         IProgress<double>? progress = null,
         CancellationToken ct = default)
     {
-        if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidOperationException("Invalid installer download URL.");
-
-        string safeName = Path.GetFileName(string.IsNullOrWhiteSpace(fileName) ? "CDBurner10-update.msi" : fileName);
-        if (!safeName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
-            safeName += ".msi";
-
         string updateDir = Path.Combine(Path.GetTempPath(), "CDBurner10-Update");
-        Directory.CreateDirectory(updateDir);
+        return DownloadAssetAsync(
+            downloadUrl,
+            updateDir,
+            fileName,
+            defaultFileName: "CDBurner10-update.msi",
+            requiredExtension: ".msi",
+            emptyErrorMessage: "Downloaded installer file is empty.",
+            expectedBytes,
+            progress,
+            ct);
+    }
 
-        string destPath = Path.Combine(updateDir, safeName);
+    public static Task<string> DownloadPortableZipAsync(
+        string downloadUrl,
+        string? fileName = null,
+        long? expectedBytes = null,
+        IProgress<double>? progress = null,
+        string? destinationDirectory = null,
+        CancellationToken ct = default)
+    {
+        string targetDir = string.IsNullOrWhiteSpace(destinationDirectory)
+            ? GetDownloadsDirectory()
+            : destinationDirectory;
+        return DownloadAssetAsync(
+            downloadUrl,
+            targetDir,
+            fileName,
+            defaultFileName: "CDBurner10-portable.zip",
+            requiredExtension: ".zip",
+            emptyErrorMessage: "Downloaded portable archive is empty.",
+            expectedBytes,
+            progress,
+            ct);
+    }
+
+    private static async Task<string> DownloadAssetAsync(
+        string downloadUrl,
+        string destinationDirectory,
+        string? fileName,
+        string defaultFileName,
+        string requiredExtension,
+        string emptyErrorMessage,
+        long? expectedBytes,
+        IProgress<double>? progress,
+        CancellationToken ct)
+    {
+        if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Invalid download URL.");
+
+        string safeName = Path.GetFileName(string.IsNullOrWhiteSpace(fileName) ? defaultFileName : fileName);
+        if (!safeName.EndsWith(requiredExtension, StringComparison.OrdinalIgnoreCase))
+            safeName += requiredExtension;
+
+        Directory.CreateDirectory(destinationDirectory);
+
+        string destPath = Path.Combine(destinationDirectory, safeName);
         string tempPath = destPath + $".{Guid.NewGuid():N}.tmp";
 
         try
@@ -205,7 +320,7 @@ public static class UpdateCheckService
                 }
 
                 if (downloaded == 0)
-                    throw new InvalidOperationException("Downloaded installer file is empty.");
+                    throw new InvalidOperationException(emptyErrorMessage);
             }
 
             File.Move(tempPath, destPath, overwrite: true);
@@ -225,6 +340,15 @@ public static class UpdateCheckService
             throw;
         }
     }
+
+    private static readonly Guid DownloadsFolderGuid = new("374DE290-123F-4565-9164-39C4925E467B");
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHGetKnownFolderPath(
+        [MarshalAs(UnmanagedType.LPStruct)] Guid rfid,
+        uint dwFlags,
+        nint hToken,
+        out nint ppszPath);
 
     public static void LaunchInstallerAndScheduleRelaunch(string msiPath, string? relaunchExePath = null)
     {

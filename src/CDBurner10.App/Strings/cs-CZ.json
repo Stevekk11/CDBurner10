@@ -1584,5 +1584,12 @@
   "Disc ID": "ID disku",
   "Manufacturer": "Výrobce",
   "Start Time of Lead-In": "Počáteční čas Lead-In",
-  "Last Possible Start Time of Lead-Out": "Poslední možný začátek Lead-Out"
+  "Last Possible Start Time of Lead-Out": "Poslední možný začátek Lead-Out",
+  "Download ZIP": "Stáhnout ZIP",
+  "Retry Download": "Zkusit stáhnout znovu",
+  "You are running v{0}. Click Download ZIP to save the portable update to your Downloads folder.": "Používáte v{0}. Kliknutím na Stáhnout ZIP uložíte přenosnou aktualizaci do složky Stažené soubory.",
+  "Downloading CDBurner10 v{0} (portable)...": "Stahování CDBurner10 v{0} (přenosná verze)...",
+  "Downloading CDBurner10 v{0} (portable)... {1}%": "Stahování CDBurner10 v{0} (přenosná verze)... {1} %",
+  "Portable Update Downloaded": "Přenosná aktualizace stažena",
+  "Saved to {0}. Extract the ZIP to replace your current portable folder (keep settings.json to preserve preferences).": "Uloženo do {0}. Rozbalte soubor ZIP a nahraďte svou aktuální přenosnou složku (pro zachování nastavení ponechte settings.json)."
 }

@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
     private bool _allowClose;
     private CDBurner10.Core.Utilities.UpdateCheckResult? _pendingUpdate;
     private bool _isDownloadingUpdate;
+    private string? _downloadedPortableZipPath;
     private DropBoxWindow? _dropBoxWindow;
     private LanOperationsWindow? _lanOperationsWindow;
     private bool _suppressDriveSelectionChanged;
@@ -192,32 +193,133 @@ public sealed partial class MainWindow : Window
 
         AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.UpdateCheckAvailable);
 
-        if (AppServices.Current.Settings.IsPortableMode)
+        DispatcherQueue.TryEnqueue(() => ShowUpdateBanner(result));
+    }
+
+    private void ShowUpdateBanner(CDBurner10.Core.Utilities.UpdateCheckResult result)
+    {
+        bool isPortable = AppServices.Current.Settings.IsPortableMode;
+        if (isPortable)
         {
-            result = result with
-            {
-                InstallerDownloadUrl = null,
-                ReleaseUrl = $"https://github.com/Stevekk11/CDBurner10/releases/tag/v{result.LatestVersion}-portable"
-            };
+            result = result with { InstallerDownloadUrl = null };
         }
 
-        DispatcherQueue.TryEnqueue(() =>
+        _pendingUpdate = result;
+        _downloadedPortableZipPath = null;
+        UpdateDownloadButton.IsEnabled = true;
+        UpdateInfoBar.IsClosable = true;
+        UpdateInfoBar.Severity = InfoBarSeverity.Informational;
+        UpdateInfoBar.Title = Loc.F("CDBurner10 v{0} is available", result.LatestVersion);
+
+        if (isPortable && !string.IsNullOrWhiteSpace(result.PortableDownloadUrl))
         {
-            _pendingUpdate = result;
-            UpdateInfoBar.Severity = InfoBarSeverity.Informational;
-            UpdateInfoBar.Title = Loc.F("CDBurner10 v{0} is available", result.LatestVersion);
-            UpdateInfoBar.Message = result.InstallerDownloadUrl is not null
-                ? Loc.F("You are running v{0}. Click Update Now to download and install automatically.", result.CurrentVersion)
-                : Loc.F("You are running v{0}. Download the latest release from GitHub.", result.CurrentVersion);
-            UpdateDownloadButton.Content = result.InstallerDownloadUrl is not null ? Loc.T("Update Now") : Loc.T("Download");
-            UpdateInfoBar.IsOpen = true;
-        });
+            UpdateInfoBar.Message = Loc.F("You are running v{0}. Click Download ZIP to save the portable update to your Downloads folder.", result.CurrentVersion);
+            UpdateDownloadButton.Content = Loc.T("Download ZIP");
+        }
+        else if (result.InstallerDownloadUrl is not null)
+        {
+            UpdateInfoBar.Message = Loc.F("You are running v{0}. Click Update Now to download and install automatically.", result.CurrentVersion);
+            UpdateDownloadButton.Content = Loc.T("Update Now");
+        }
+        else
+        {
+            UpdateInfoBar.Message = Loc.F("You are running v{0}. Download the latest release from GitHub.", result.CurrentVersion);
+            UpdateDownloadButton.Content = Loc.T("Download");
+        }
+
+        UpdateInfoBar.IsOpen = true;
+    }
+
+    public async Task StartPortableUpdateDownloadAsync(CDBurner10.Core.Utilities.UpdateCheckResult result)
+    {
+        ShowUpdateBanner(result);
+        if (_isDownloadingUpdate || string.IsNullOrWhiteSpace(_pendingUpdate?.PortableDownloadUrl))
+            return;
+
+        await DownloadPortableUpdateAsync();
+    }
+
+    private async Task DownloadPortableUpdateAsync()
+    {
+        if (_pendingUpdate?.PortableDownloadUrl is not { Length: > 0 } portableUrl)
+            return;
+
+        _isDownloadingUpdate = true;
+        _downloadedPortableZipPath = null;
+        UpdateDownloadButton.IsEnabled = false;
+        UpdateDownloadButton.Content = Loc.T("Downloading...");
+        UpdateInfoBar.IsClosable = false;
+        UpdateInfoBar.Severity = InfoBarSeverity.Informational;
+        UpdateInfoBar.Title = Loc.F("CDBurner10 v{0} is available", _pendingUpdate.LatestVersion);
+        UpdateInfoBar.Message = Loc.F("Downloading CDBurner10 v{0} (portable)...", _pendingUpdate.LatestVersion);
+
+        try
+        {
+            var progress = new Progress<double>(pct =>
+                UpdateInfoBar.Message = Loc.F("Downloading CDBurner10 v{0} (portable)... {1}%", _pendingUpdate.LatestVersion, (int)pct));
+
+            string zipPath = await CDBurner10.Core.Utilities.UpdateCheckService.DownloadPortableZipAsync(
+                portableUrl,
+                _pendingUpdate.PortableFileName,
+                _pendingUpdate.PortableSizeBytes,
+                progress);
+
+            _isDownloadingUpdate = false;
+            _downloadedPortableZipPath = zipPath;
+            UpdateDownloadButton.IsEnabled = true;
+            UpdateDownloadButton.Content = Loc.T("Show in Folder");
+            UpdateInfoBar.IsClosable = true;
+            UpdateInfoBar.Severity = InfoBarSeverity.Success;
+            UpdateInfoBar.Title = Loc.T("Portable Update Downloaded");
+            UpdateInfoBar.Message = Loc.F("Saved to {0}. Extract the ZIP to replace your current portable folder (keep settings.json to preserve preferences).", zipPath);
+        }
+        catch (Exception ex)
+        {
+            _isDownloadingUpdate = false;
+            UpdateDownloadButton.IsEnabled = true;
+            UpdateDownloadButton.Content = Loc.T("Retry Download");
+            UpdateInfoBar.IsClosable = true;
+            UpdateInfoBar.Severity = InfoBarSeverity.Error;
+            UpdateInfoBar.Message = Loc.F("Download failed: {0}", ex.Message);
+        }
     }
 
     private async void UpdateDownloadButton_Click(object sender, RoutedEventArgs e)
     {
         if (_isDownloadingUpdate)
             return;
+
+        if (!string.IsNullOrWhiteSpace(_downloadedPortableZipPath))
+        {
+            try
+            {
+                if (File.Exists(_downloadedPortableZipPath))
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{_downloadedPortableZipPath}\"")
+                    {
+                        UseShellExecute = true
+                    });
+                }
+                else
+                {
+                    string folder = Path.GetDirectoryName(_downloadedPortableZipPath) ?? CDBurner10.Core.Utilities.UpdateCheckService.GetDownloadsDirectory();
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"")
+                    {
+                        UseShellExecute = true
+                    });
+                }
+            }
+            catch
+            {
+            }
+            return;
+        }
+
+        if (AppServices.Current.Settings.IsPortableMode && _pendingUpdate?.PortableDownloadUrl is { Length: > 0 })
+        {
+            await DownloadPortableUpdateAsync();
+            return;
+        }
 
         if (_pendingUpdate?.InstallerDownloadUrl is not { Length: > 0 } downloadUrl)
         {

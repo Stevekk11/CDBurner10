@@ -1584,5 +1584,12 @@
   "Disc ID": "ID płyty",
   "Manufacturer": "Producent",
   "Start Time of Lead-In": "Czas rozpoczęcia Lead-In",
-  "Last Possible Start Time of Lead-Out": "Najpóźniejszy możliwy początek Lead-Out"
+  "Last Possible Start Time of Lead-Out": "Najpóźniejszy możliwy początek Lead-Out",
+  "Download ZIP": "Pobierz ZIP",
+  "Retry Download": "Ponów pobieranie",
+  "You are running v{0}. Click Download ZIP to save the portable update to your Downloads folder.": "Używasz wersji v{0}. Kliknij Pobierz ZIP, aby zapisać przenośną aktualizację w folderze Pobrane.",
+  "Downloading CDBurner10 v{0} (portable)...": "Pobieranie CDBurner10 v{0} (wersja przenośna)...",
+  "Downloading CDBurner10 v{0} (portable)... {1}%": "Pobieranie CDBurner10 v{0} (wersja przenośna)... {1}%",
+  "Portable Update Downloaded": "Pobrano przenośną aktualizację",
+  "Saved to {0}. Extract the ZIP to replace your current portable folder (keep settings.json to preserve preferences).": "Zapisano w {0}. Rozpakuj plik ZIP, aby zastąpić bieżący folder przenośny (zachowaj settings.json, aby utrzymać ustawienia)."
 }

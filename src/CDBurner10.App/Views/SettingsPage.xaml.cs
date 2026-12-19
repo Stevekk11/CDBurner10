@@ -323,11 +323,13 @@ public sealed partial class SettingsPage : Page
             if (result.IsUpdateAvailable)
             {
                 AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.UpdateCheckAvailable);
+                bool canDownloadPortable = AppServices.Current.Settings.IsPortableMode &&
+                                           !string.IsNullOrWhiteSpace(result.PortableDownloadUrl);
                 var updateDialog = new ContentDialog
                 {
                     Title = Loc.T("Update Available"),
                     Content = Loc.F("A new version of CDBurner10 is available: v{0} (installed: v{1}).", result.LatestVersion, result.CurrentVersion),
-                    PrimaryButtonText = Loc.T("Download"),
+                    PrimaryButtonText = canDownloadPortable ? Loc.T("Download ZIP") : Loc.T("Download"),
                     CloseButtonText = Loc.T("Later"),
                     DefaultButton = ContentDialogButton.Primary,
                     XamlRoot = XamlRoot,
@@ -335,7 +337,14 @@ public sealed partial class SettingsPage : Page
                 };
                 if (await updateDialog.ShowAsync() == ContentDialogResult.Primary)
                 {
-                    OpenExternalUrl(result.ReleaseUrl);
+                    if (canDownloadPortable && App.MainWindow is not null)
+                    {
+                        _ = App.MainWindow.StartPortableUpdateDownloadAsync(result);
+                    }
+                    else
+                    {
+                        OpenExternalUrl(result.ReleaseUrl);
+                    }
                 }
             }
             else
