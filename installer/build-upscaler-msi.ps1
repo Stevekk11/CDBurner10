@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = "10.6.3.0",
+    [string]$Version = "11.1.0.0",
     [switch]$SkipPublish,
     [switch]$DownloadLibMpv
 )

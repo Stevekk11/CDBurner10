@@ -117,4 +117,5 @@ jobs:
           gh release create $tag $msiPath `
             --target "${{ github.sha }}" `
             --title "CDBurner10 Upscaler v$shortVersion" `
+            --latest=false `
             --generate-notes
