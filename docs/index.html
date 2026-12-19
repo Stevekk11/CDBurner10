@@ -131,62 +131,108 @@
           </span>
         </div>
 
-        <div id="whats-new" class="release-card-frame">
-          <article class="release-card" aria-labelledby="release-heading">
-            <div class="release-accent-banner" aria-hidden="true"></div>
-            <div class="release-card-body">
-              <!-- RELEASE_NOTES_START -->
-              <header class="release-card-header">
-                <div>
-                  <div class="release-meta-row">
-                    <span class="release-version-pill">v11.1.0</span>
-                    <time class="release-date" datetime="2026-12-19">Dec 19, 2026</time>
+        <div id="whats-new" class="release-cards-grid">
+          <div class="release-card-frame">
+            <article class="release-card" aria-labelledby="release-heading">
+              <div class="release-accent-banner" aria-hidden="true"></div>
+              <div class="release-card-body">
+                <!-- RELEASE_NOTES_START -->
+                <header class="release-card-header">
+                  <div>
+                    <div class="release-meta-row">
+                      <span class="release-version-pill">v11.1.0</span>
+                      <time class="release-date" datetime="2026-12-19">Dec 19, 2026</time>
+                    </div>
+                    <h2 class="release-card-title" id="release-heading">Latest Release Notes</h2>
                   </div>
-                  <h2 class="release-card-title" id="release-heading">Latest Release Notes</h2>
-                </div>
-                <div class="release-badge" aria-hidden="true">
-                  <span class="release-balloon">🎈</span>
-                </div>
-              </header>
+                  <div class="release-badge" aria-hidden="true">
+                    <span class="release-balloon">🎈</span>
+                  </div>
+                </header>
 
-              <p class="release-summary">
-                Changes shipped in CDBurner10 v11.1.0 since v11.0.2 (1 new, 3 improved, 1 fixed).
-              </p>
+                <p class="release-summary">
+                  Changes shipped in CDBurner10 v11.1.0 since v11.0.2 (1 new, 3 improved, 1 fixed).
+                </p>
 
-              <ul class="release-changes">
-                <li class="release-change-item">
-                  <span class="release-tag new">New</span>
-                  <span>Add ATIP/ADIP/MID media identification and manufacturer lookup (#8)</span>
-                </li>
-                <li class="release-change-item">
-                  <span class="release-tag improved">Improved</span>
-                  <span>Unify MSI and portable release and download portable updates to Downloads</span>
-                </li>
-                <li class="release-change-item">
-                  <span class="release-tag improved">Improved</span>
-                  <span>Match all vX.Y.Z release tags when generating website release notes</span>
-                </li>
-                <li class="release-change-item">
-                  <span class="release-tag improved">Improved</span>
-                  <span>Probe ATIP/ADIP/DI on finalized CD-ROM/DVD-ROM/BD-ROM profiles</span>
-                </li>
-                <li class="release-change-item">
-                  <span class="release-tag fixed">Fixed</span>
-                  <span>Fix DPI-aware window sizing and responsive home layout (#6)</span>
-                </li>
-              </ul>
-              <!-- RELEASE_NOTES_END -->
+                <ul class="release-changes">
+                  <li class="release-change-item">
+                    <span class="release-tag new">New</span>
+                    <span>Add ATIP/ADIP/MID media identification and manufacturer lookup (#8)</span>
+                  </li>
+                  <li class="release-change-item">
+                    <span class="release-tag improved">Improved</span>
+                    <span>Unify MSI and portable release and download portable updates to Downloads</span>
+                  </li>
+                  <li class="release-change-item">
+                    <span class="release-tag improved">Improved</span>
+                    <span>Match all vX.Y.Z release tags when generating website release notes</span>
+                  </li>
+                  <li class="release-change-item">
+                    <span class="release-tag improved">Improved</span>
+                    <span>Probe ATIP/ADIP/DI on finalized CD-ROM/DVD-ROM/BD-ROM profiles</span>
+                  </li>
+                  <li class="release-change-item">
+                    <span class="release-tag fixed">Fixed</span>
+                    <span>Fix DPI-aware window sizing and responsive home layout (#6)</span>
+                  </li>
+                </ul>
+                <!-- RELEASE_NOTES_END -->
 
-              <footer class="release-card-footer">
-                <div class="release-footer-links">
-                  <a href="releases/" class="release-changelog-link">View history &rarr;</a>
-                  <a href="https://github.com/Stevekk11/CDBurner10/releases/tag/v11.1.0" class="release-changelog-link">View full changelog &rarr;</a>
-                  <a href="https://github.com/Stevekk11/CDBurner10/releases/download/v11.1.0/CDBurner10-11.1.0-win-x64-portable.zip" class="release-changelog-link">Portable ZIP &rarr;</a>
-                </div>
-                <a href="https://github.com/Stevekk11/CDBurner10/releases/download/v11.1.0/CDBurner10-11.1.0-win-x64.msi" class="release-cta-btn">Download v11.1.0 🎈</a>
-              </footer>
-            </div>
-          </article>
+                <footer class="release-card-footer">
+                  <div class="release-footer-links">
+                    <a href="releases/" class="release-changelog-link">View history &rarr;</a>
+                    <a href="https://github.com/Stevekk11/CDBurner10/releases/tag/v11.1.0" class="release-changelog-link">View full changelog &rarr;</a>
+                    <a href="https://github.com/Stevekk11/CDBurner10/releases/download/v11.1.0/CDBurner10-11.1.0-win-x64-portable.zip" class="release-changelog-link">Portable ZIP &rarr;</a>
+                  </div>
+                  <a href="https://github.com/Stevekk11/CDBurner10/releases/download/v11.1.0/CDBurner10-11.1.0-win-x64.msi" class="release-cta-btn">Download v11.1.0 🎈</a>
+                </footer>
+              </div>
+            </article>
+          </div>
+
+          <div class="release-card-frame release-card-frame--green" id="upscaler-whats-new">
+            <article class="release-card" aria-labelledby="upscaler-release-heading">
+              <div class="release-accent-banner" aria-hidden="true"></div>
+              <div class="release-card-body">
+                <!-- UPSCALER_RELEASE_NOTES_START -->
+                <header class="release-card-header">
+                  <div>
+                    <div class="release-meta-row">
+                      <span class="release-version-pill">upscaler-v11.1.0</span>
+                      <time class="release-date" datetime="2026-12-19">Dec 19, 2026</time>
+                    </div>
+                    <h2 class="release-card-title" id="upscaler-release-heading">Upscaler Release Notes</h2>
+                  </div>
+                  <div class="release-badge" aria-hidden="true">
+                    <span class="release-balloon">✨</span>
+                  </div>
+                </header>
+
+                <p class="release-summary">
+                  Changes shipped in CDBurner10 Upscaler v11.1.0 since upscaler-v10.6.3 (2 improved).
+                </p>
+
+                <ul class="release-changes">
+                  <li class="release-change-item">
+                    <span class="release-tag improved">Improved</span>
+                    <span>Bump Upscaler to 11.1.0 and keep main app as latest release</span>
+                  </li>
+                  <li class="release-change-item">
+                    <span class="release-tag improved">Improved</span>
+                    <span>Update NuGet packages and add PostHog package reference</span>
+                  </li>
+                </ul>
+                <!-- UPSCALER_RELEASE_NOTES_END -->
+
+                <footer class="release-card-footer">
+                  <div class="release-footer-links">
+                    <a href="https://github.com/Stevekk11/CDBurner10/releases/tag/upscaler-v11.1.0" class="release-changelog-link">View Upscaler release &rarr;</a>
+                  </div>
+                  <a href="https://github.com/Stevekk11/CDBurner10/releases/download/upscaler-v11.1.0/CDBurner10-Upscaler-11.1.0-win-x64.msi" class="release-cta-btn">Download Upscaler ✨</a>
+                </footer>
+              </div>
+            </article>
+          </div>
         </div>
 
         <figure class="showcase-wrap">

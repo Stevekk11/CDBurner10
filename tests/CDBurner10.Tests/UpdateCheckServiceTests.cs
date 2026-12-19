@@ -84,4 +84,90 @@ public sealed class UpdateCheckServiceTests
         if (expectedOk)
             Assert.Equal(expectedVersion, UpdateCheckService.FormatShortVersion(parsed));
     }
+
+    [Fact]
+    public void ParseLatestMatchingRelease_SelectsHighestNonDraftUpscalerRelease()
+    {
+        const string json = """
+            [
+              {
+                "tag_name": "v12.0.0",
+                "name": "CDBurner10 v12.0.0",
+                "html_url": "https://github.com/Stevekk11/CDBurner10/releases/tag/v12.0.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  {
+                    "name": "CDBurner10-12.0.0-win-x64.msi",
+                    "browser_download_url": "https://github.com/Stevekk11/CDBurner10/releases/download/v12.0.0/CDBurner10-12.0.0-win-x64.msi",
+                    "size": 999
+                  }
+                ]
+              },
+              {
+                "tag_name": "upscaler-v11.5.0",
+                "name": "CDBurner10 Upscaler v11.5.0",
+                "html_url": "https://github.com/Stevekk11/CDBurner10/releases/tag/upscaler-v11.5.0",
+                "draft": false,
+                "prerelease": true,
+                "assets": []
+              },
+              {
+                "tag_name": "upscaler-v11.2.0",
+                "name": "CDBurner10 Upscaler v11.2.0",
+                "html_url": "https://github.com/Stevekk11/CDBurner10/releases/tag/upscaler-v11.2.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  {
+                    "name": "CDBurner10-Upscaler-11.2.0-win-x64.msi",
+                    "browser_download_url": "https://github.com/Stevekk11/CDBurner10/releases/download/upscaler-v11.2.0/CDBurner10-Upscaler-11.2.0-win-x64.msi",
+                    "size": 555
+                  }
+                ]
+              },
+              {
+                "tag_name": "upscaler-v11.1.0",
+                "name": "CDBurner10 Upscaler v11.1.0",
+                "html_url": "https://github.com/Stevekk11/CDBurner10/releases/tag/upscaler-v11.1.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": []
+              }
+            ]
+            """;
+
+        using var doc = JsonDocument.Parse(json);
+        var result = UpdateCheckService.ParseLatestMatchingRelease(doc.RootElement, "upscaler-v", new Version(11, 1, 0, 0));
+
+        Assert.NotNull(result);
+        Assert.True(result.IsUpdateAvailable);
+        Assert.Equal("11.1.0", result.CurrentVersion);
+        Assert.Equal("11.2.0", result.LatestVersion);
+        Assert.Equal("CDBurner10-Upscaler-11.2.0-win-x64.msi", result.InstallerFileName);
+        Assert.Equal(555, result.InstallerSizeBytes);
+        Assert.Equal("https://github.com/Stevekk11/CDBurner10/releases/tag/upscaler-v11.2.0", result.ReleaseUrl);
+
+        var upToDate = UpdateCheckService.ParseLatestMatchingRelease(doc.RootElement, "upscaler-v", new Version(11, 2, 0, 0));
+        Assert.NotNull(upToDate);
+        Assert.False(upToDate.IsUpdateAvailable);
+    }
+
+    [Fact]
+    public void ParseLatestMatchingRelease_ReturnsNullWhenNoPrefixMatches()
+    {
+        const string json = """
+            [
+              {
+                "tag_name": "v11.1.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": []
+              }
+            ]
+            """;
+
+        using var doc = JsonDocument.Parse(json);
+        Assert.Null(UpdateCheckService.ParseLatestMatchingRelease(doc.RootElement, "upscaler-v", new Version(11, 1, 0, 0)));
+    }
 }

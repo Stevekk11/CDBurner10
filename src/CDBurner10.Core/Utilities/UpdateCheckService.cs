@@ -26,7 +26,9 @@ public sealed record UpdateCheckResult(
 public static class UpdateCheckService
 {
     public const string LatestReleaseApiUrl = "https://api.github.com/repos/Stevekk11/CDBurner10/releases/latest";
+    public const string ReleasesListApiUrl = "https://api.github.com/repos/Stevekk11/CDBurner10/releases?per_page=100";
     public const string ReleasesPageUrl = "https://github.com/Stevekk11/CDBurner10/releases/latest";
+    public const string AllReleasesPageUrl = "https://github.com/Stevekk11/CDBurner10/releases";
 
     private static readonly HttpClient Http = CreateHttpClient(TimeSpan.FromSeconds(6));
     private static readonly HttpClient DownloadHttp = CreateHttpClient(TimeSpan.FromMinutes(5));
@@ -105,39 +107,112 @@ public static class UpdateCheckService
                 return null;
 
             var currentVer = NormalizeVersion(currentVersionOverride ?? GetCurrentVersion());
-            bool available = IsNewerVersion(currentVer, latestVer);
-
-            string releaseUrl = ReleasesPageUrl;
-            if (root.TryGetProperty("html_url", out var urlProp) &&
-                urlProp.GetString() is string rawUrl &&
-                Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri) &&
-                uri.Scheme == Uri.UriSchemeHttps &&
-                uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
-            {
-                releaseUrl = uri.ToString();
-            }
-
-            string? releaseName = root.TryGetProperty("name", out var nameProp) ? nameProp.GetString() : null;
-            var (installerUrl, installerName, installerSize) = FindMsiAsset(root);
-            var (portableUrl, portableName, portableSize) = FindPortableZipAsset(root);
-
-            return new UpdateCheckResult(
-                available,
-                FormatShortVersion(currentVer),
-                FormatShortVersion(latestVer),
-                releaseUrl,
-                releaseName,
-                installerUrl,
-                installerName,
-                installerSize,
-                portableUrl,
-                portableName,
-                portableSize);
+            return BuildUpdateCheckResult(root, latestVer, currentVer, ReleasesPageUrl);
         }
         catch
         {
             return null;
         }
+    }
+
+    public static async Task<UpdateCheckResult?> CheckForTagPrefixUpdatesAsync(
+        string tagPrefix,
+        Version? currentVersionOverride = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(tagPrefix))
+            return null;
+
+        try
+        {
+            using var response = await Http.GetAsync(ReleasesListApiUrl, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                return null;
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            var currentVer = NormalizeVersion(currentVersionOverride ?? GetCurrentVersion());
+            return ParseLatestMatchingRelease(doc.RootElement, tagPrefix, currentVer);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    internal static UpdateCheckResult? ParseLatestMatchingRelease(
+        JsonElement releasesArray,
+        string tagPrefix,
+        Version currentVersion)
+    {
+        if (releasesArray.ValueKind != JsonValueKind.Array || string.IsNullOrWhiteSpace(tagPrefix))
+            return null;
+
+        JsonElement? bestRelease = null;
+        Version? bestVersion = null;
+
+        foreach (var release in releasesArray.EnumerateArray())
+        {
+            if (release.TryGetProperty("draft", out var draftProp) && draftProp.ValueKind == JsonValueKind.True)
+                continue;
+            if (release.TryGetProperty("prerelease", out var preProp) && preProp.ValueKind == JsonValueKind.True)
+                continue;
+
+            string? tagName = release.TryGetProperty("tag_name", out var tagProp) ? tagProp.GetString() : null;
+            if (string.IsNullOrWhiteSpace(tagName) || !tagName.StartsWith(tagPrefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string versionPart = tagName[tagPrefix.Length..];
+            if (!TryParseReleaseVersion(versionPart, out var parsedVer))
+                continue;
+
+            if (bestVersion is null || parsedVer > bestVersion)
+            {
+                bestVersion = parsedVer;
+                bestRelease = release;
+            }
+        }
+
+        if (bestRelease is null || bestVersion is null)
+            return null;
+
+        return BuildUpdateCheckResult(bestRelease.Value, bestVersion, NormalizeVersion(currentVersion), AllReleasesPageUrl);
+    }
+
+    private static UpdateCheckResult BuildUpdateCheckResult(
+        JsonElement releaseRoot,
+        Version latestVer,
+        Version currentVer,
+        string fallbackReleaseUrl)
+    {
+        bool available = IsNewerVersion(currentVer, latestVer);
+
+        string releaseUrl = fallbackReleaseUrl;
+        if (releaseRoot.TryGetProperty("html_url", out var urlProp) &&
+            urlProp.GetString() is string rawUrl &&
+            Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri) &&
+            uri.Scheme == Uri.UriSchemeHttps &&
+            uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+        {
+            releaseUrl = uri.ToString();
+        }
+
+        string? releaseName = releaseRoot.TryGetProperty("name", out var nameProp) ? nameProp.GetString() : null;
+        var (installerUrl, installerName, installerSize) = FindMsiAsset(releaseRoot);
+        var (portableUrl, portableName, portableSize) = FindPortableZipAsset(releaseRoot);
+
+        return new UpdateCheckResult(
+            available,
+            FormatShortVersion(currentVer),
+            FormatShortVersion(latestVer),
+            releaseUrl,
+            releaseName,
+            installerUrl,
+            installerName,
+            installerSize,
+            portableUrl,
+            portableName,
+            portableSize);
     }
 
     internal static (string? DownloadUrl, string? FileName, long? SizeBytes) FindMsiAsset(JsonElement releaseRoot)

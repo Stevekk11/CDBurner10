@@ -21,7 +21,7 @@
             </Border>
             <StackPanel VerticalAlignment="Center" Spacing="2">
                 <TextBlock Text="CDBurner10 Upscaler" Style="{StaticResource SubtitleTextBlockStyle}" />
-                <TextBlock Text="Version 10.5.9 (64-bit) • Open-Source AI &amp; Shader Video Upscaler" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="VersionSubtitleText" Text="Open-Source AI &amp; Shader Video Upscaler" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
         </StackPanel>
 

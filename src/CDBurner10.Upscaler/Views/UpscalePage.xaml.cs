@@ -94,7 +94,7 @@ public sealed partial class UpscalePage : Page
                 }
             }
 
-            ShowStatus(InfoBarSeverity.Warning, "Unsupported File", "Drop an .mp4 or .mkv video file.");
+            ShowStatus(InfoBarSeverity.Warning, Loc.T("Unsupported File"), Loc.T("Drop an .mp4 or .mkv video file."));
         }
         catch
         {
@@ -129,7 +129,7 @@ public sealed partial class UpscalePage : Page
         if (string.IsNullOrWhiteSpace(path))
         {
             _sourceInfo = null;
-            SourceInfoText.Text = "Select an .mp4 or .mkv video to inspect resolution, framerate, and audio streams.";
+            SourceInfoText.Text = Loc.T("Select an .mp4 or .mkv video to inspect resolution, framerate, and audio streams.");
             return;
         }
 
@@ -148,14 +148,14 @@ public sealed partial class UpscalePage : Page
 
         try
         {
-            SourceInfoText.Text = "Inspecting video stream with ffprobe...";
+            SourceInfoText.Text = Loc.T("Inspecting video stream with ffprobe...");
             var info = await VideoProbeService.ProbeAsync(path, cts.Token);
             if (cts.IsCancellationRequested || !ReferenceEquals(_probeCts, cts))
                 return null;
 
             _sourceInfo = info;
             UpdateSourceInfoLabel();
-            if (StatusInfoBar.Title == "Cannot Read Video")
+            if (StatusInfoBar.Title == Loc.T("Cannot Read Video"))
                 StatusInfoBar.IsOpen = false;
             return info;
         }
@@ -168,8 +168,8 @@ public sealed partial class UpscalePage : Page
             if (ReferenceEquals(_probeCts, cts))
             {
                 _sourceInfo = null;
-                SourceInfoText.Text = "Could not inspect video file.";
-                ShowStatus(InfoBarSeverity.Error, "Cannot Read Video", ex.Message);
+                SourceInfoText.Text = Loc.T("Could not inspect video file.");
+                ShowStatus(InfoBarSeverity.Error, Loc.T("Cannot Read Video"), ex.Message);
             }
 
             return null;
@@ -188,12 +188,12 @@ public sealed partial class UpscalePage : Page
         int outW = _sourceInfo.Width * scale;
         int outH = _sourceInfo.Height * scale;
         string audio = _sourceInfo.HasAudio
-            ? $"{_sourceInfo.AudioCodec?.ToUpperInvariant() ?? "Audio"} ({_sourceInfo.AudioChannels} ch)"
-            : "No audio";
+            ? $"{_sourceInfo.AudioCodec?.ToUpperInvariant() ?? Loc.T("Audio")} ({Loc.F("{0} ch", _sourceInfo.AudioChannels)})"
+            : Loc.T("No audio");
 
         SourceInfoText.Text =
             $"{_sourceInfo.ResolutionLabel} → {outW}×{outH} ({scale}×) • {_sourceInfo.FpsLabel} • " +
-            $"{FileSizeFormatter.FormatDuration(_sourceInfo.Duration)} (~{_sourceInfo.EstimatedFrames:N0} frames) • " +
+            $"{FileSizeFormatter.FormatDuration(_sourceInfo.Duration)} (~{Loc.F("{0:N0} frames", _sourceInfo.EstimatedFrames)}) • " +
             $"{_sourceInfo.VideoCodec.ToUpperInvariant()} • {audio} • {FileSizeFormatter.Format(_sourceInfo.FileSizeBytes)}";
     }
 
@@ -236,7 +236,7 @@ public sealed partial class UpscalePage : Page
         SpecParamsText.Text = p.ParameterCount;
         SpecEstRuntimeText.Text = p.EstimatedRuntimePer10Min;
         SpecBackendText.Text = p.BackendLabel;
-        SpecUsageText.Text = $"Recommended usage: {p.RecommendedUsage}";
+        SpecUsageText.Text = Loc.F("Recommended usage: {0}", p.RecommendedUsage);
     }
 
     private void UpdateDefaultOutputFolder()
@@ -277,7 +277,7 @@ public sealed partial class UpscalePage : Page
 
         if (string.IsNullOrWhiteSpace(src))
         {
-            OutputPreviewText.Text = $"Output filename pattern: {preset.FilePrefix}_<video>.{fmt}";
+            OutputPreviewText.Text = Loc.F("Output filename pattern: {0}_<video>.{1}", preset.FilePrefix, fmt);
             return;
         }
 
@@ -285,8 +285,8 @@ public sealed partial class UpscalePage : Page
         if (string.IsNullOrWhiteSpace(baseName)) baseName = "video";
         string fileName = $"{preset.FilePrefix}_{baseName}.{fmt}";
         OutputPreviewText.Text = string.IsNullOrWhiteSpace(folder)
-            ? $"Output filename: {fileName}"
-            : $"Output path: {Path.Combine(folder, fileName)}";
+            ? Loc.F("Output filename: {0}", fileName)
+            : Loc.F("Output path: {0}", Path.Combine(folder, fileName));
     }
 
     private async void UpscaleButton_Click(object sender, RoutedEventArgs e)
@@ -296,7 +296,7 @@ public sealed partial class UpscalePage : Page
         await Task.Run(() => UpscalerAppServices.Current.RefreshEngineStatus());
         if (!DvdVideoConverter.IsAvailable)
         {
-            ShowStatus(InfoBarSeverity.Error, "ffmpeg Not Found", DvdVideoConverter.InstallHint);
+            ShowStatus(InfoBarSeverity.Error, Loc.T("ffmpeg Not Found"), DvdVideoConverter.InstallHint);
             return;
         }
 
@@ -305,30 +305,30 @@ public sealed partial class UpscalePage : Page
         {
             ShowStatus(
                 InfoBarSeverity.Error,
-                "libmpv-2.dll Not Found",
-                "libmpv-2.dll is required for GLSL shader presets. Open Settings to configure or download libmpv-2.dll.");
+                Loc.T("libmpv-2.dll Not Found"),
+                Loc.T("libmpv-2.dll is required for GLSL shader presets. Open Settings to configure or download libmpv-2.dll."));
             return;
         }
 
         string sourcePath = SourcePathBox.Text?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
         {
-            ShowStatus(InfoBarSeverity.Warning, "Source Missing",
-                "Select or drop an existing .mp4 or .mkv video file.");
+            ShowStatus(InfoBarSeverity.Warning, Loc.T("Source Missing"),
+                Loc.T("Select or drop an existing .mp4 or .mkv video file."));
             return;
         }
 
         if (!IsSupportedVideoFile(sourcePath))
         {
-            ShowStatus(InfoBarSeverity.Warning, "Unsupported Input", "Input file must be an .mp4 or .mkv video.");
+            ShowStatus(InfoBarSeverity.Warning, Loc.T("Unsupported Input"), Loc.T("Input file must be an .mp4 or .mkv video."));
             return;
         }
 
         string outputFolder = OutputFolderBox.Text?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(outputFolder))
         {
-            ShowStatus(InfoBarSeverity.Warning, "Output Folder Missing",
-                "Select an output folder for the upscaled video.");
+            ShowStatus(InfoBarSeverity.Warning, Loc.T("Output Folder Missing"),
+                Loc.T("Select an output folder for the upscaled video."));
             return;
         }
 
@@ -351,7 +351,7 @@ public sealed partial class UpscalePage : Page
         ProgressCard.Visibility = Visibility.Visible;
         UpscaleProgressBar.Value = 0;
         ProgressPercentText.Text = "0%";
-        ProgressStatusText.Text = $"Upscaling {Path.GetFileName(sourcePath)} with {preset.FilePrefix}...";
+        ProgressStatusText.Text = Loc.F("Upscaling {0} with {1}...", Path.GetFileName(sourcePath), preset.FilePrefix);
         ProgressDetailText.Text = string.Empty;
         EventLogBox.Text = string.Empty;
 
@@ -416,8 +416,8 @@ public sealed partial class UpscalePage : Page
             _lastOutputFile = actualOutput;
             UpscaleProgressBar.Value = 100;
             ProgressPercentText.Text = "100%";
-            ProgressStatusText.Text = "Upscale complete.";
-            ProgressDetailText.Text = $"Saved {Path.GetFileName(actualOutput)}";
+            ProgressStatusText.Text = Loc.T("Upscale complete.");
+            ProgressDetailText.Text = Loc.F("Saved {0}", Path.GetFileName(actualOutput));
 
             long outSize = File.Exists(actualOutput) ? new FileInfo(actualOutput).Length : 0;
             AppendLog(outSize > 0
@@ -426,22 +426,22 @@ public sealed partial class UpscalePage : Page
 
             OpenVideoButton.Visibility = Visibility.Visible;
             ShowInFolderButton.Visibility = Visibility.Visible;
-            ShowStatus(InfoBarSeverity.Success, "Video Upscaled", $"Saved '{Path.GetFileName(actualOutput)}'.");
-            op.Complete($"Saved '{Path.GetFileName(actualOutput)}'.");
+            ShowStatus(InfoBarSeverity.Success, Loc.T("Video Upscaled"), Loc.F("Saved '{0}'.", Path.GetFileName(actualOutput)));
+            op.Complete(Loc.F("Saved '{0}'.", Path.GetFileName(actualOutput)));
         }
         catch (OperationCanceledException)
         {
             op.Cancel();
-            ProgressStatusText.Text = "Upscale cancelled.";
+            ProgressStatusText.Text = Loc.T("Upscale cancelled.");
             AppendLog($"Upscale cancelled by user after {FileSizeFormatter.FormatDuration(watch.Elapsed)}.");
-            ShowStatus(InfoBarSeverity.Warning, "Cancelled", "Video upscaling was cancelled.");
+            ShowStatus(InfoBarSeverity.Warning, Loc.T("Cancelled"), Loc.T("Video upscaling was cancelled."));
         }
         catch (Exception ex)
         {
             op.Fail(ex.Message);
-            ProgressStatusText.Text = "Upscale failed.";
+            ProgressStatusText.Text = Loc.T("Upscale failed.");
             AppendLog($"ERROR after {FileSizeFormatter.FormatDuration(watch.Elapsed)}: {ex.Message}");
-            ShowStatus(InfoBarSeverity.Error, "Upscale Failed", ex.Message);
+            ShowStatus(InfoBarSeverity.Error, Loc.T("Upscale Failed"), ex.Message);
         }
         finally
         {
@@ -467,7 +467,7 @@ public sealed partial class UpscalePage : Page
         }
         catch (Exception ex)
         {
-            ShowStatus(InfoBarSeverity.Error, "Cannot Open Video", ex.Message);
+            ShowStatus(InfoBarSeverity.Error, Loc.T("Cannot Open Video"), ex.Message);
         }
     }
 
@@ -481,7 +481,7 @@ public sealed partial class UpscalePage : Page
         }
         catch (Exception ex)
         {
-            ShowStatus(InfoBarSeverity.Error, "Cannot Open Folder", ex.Message);
+            ShowStatus(InfoBarSeverity.Error, Loc.T("Cannot Open Folder"), ex.Message);
         }
     }
 

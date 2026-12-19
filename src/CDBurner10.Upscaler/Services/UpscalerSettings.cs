@@ -4,11 +4,13 @@ public sealed class UpscalerSettings
 {
     // Appearance
     public string Theme { get; set; } = "Default";
+    public string AppLanguage { get; set; } = string.Empty; // "" = follow Windows UI culture
 
     // Notifications & Tray
     public bool ShowNotifications { get; set; } = true;
     public bool ShowProgressNotifications { get; set; } = true;
     public bool ExitToNotify { get; set; } = false;
+    public bool CheckForUpdates { get; set; } = true;
 
     // Upscaler Engine (libmpv + Shaders + ONNX)
     public int ScaleFactor { get; set; } = 2;

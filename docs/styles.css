@@ -668,6 +668,87 @@ p code, li code {
 /* ==========================================================================
    Gradient Release Notes Card
    ========================================================================== */
+.release-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 1.5rem;
+  align-items: stretch;
+  scroll-margin-top: 5.5rem;
+}
+
+.release-cards-grid .release-card-frame {
+  max-width: none;
+  margin: 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.release-cards-grid .release-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.release-cards-grid .release-card-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.release-cards-grid .release-card-footer {
+  margin-block-start: auto;
+}
+
+.release-card-frame--green {
+  --release-inner-glow:
+    radial-gradient(120% 80% at 88% 0%, light-dark(oklch(72% 0.18 152 / 0.15), oklch(66% 0.19 152 / 0.17)), transparent 58%),
+    radial-gradient(90% 70% at 10% 100%, light-dark(oklch(74% 0.14 185 / 0.12), oklch(65% 0.15 185 / 0.13)), transparent 55%);
+  --release-border-grad: linear-gradient(
+    145deg var(--in-oklch),
+    light-dark(oklch(62% 0.19 152 / 0.58), oklch(72% 0.19 152 / 0.58)),
+    light-dark(oklch(60% 0.16 172 / 0.34), oklch(66% 0.17 172 / 0.36)) 48%,
+    light-dark(oklch(58% 0.14 195 / 0.25), oklch(68% 0.15 195 / 0.28)) 100%
+  );
+  --release-shadow:
+    0 24px 60px -15px light-dark(rgba(15, 23, 42, 0.14), rgba(0, 0, 0, 0.7)),
+    0 0 42px -12px light-dark(oklch(62% 0.19 152 / 0.16), oklch(62% 0.20 152 / 0.22));
+  --release-accent-grad: linear-gradient(135deg var(--in-oklch), oklch(52% 0.18 152), oklch(48% 0.16 168), oklch(46% 0.15 188));
+  --release-pill-bg: linear-gradient(
+    135deg var(--in-oklch),
+    light-dark(oklch(62% 0.18 152 / 0.14), oklch(65% 0.19 152 / 0.22)),
+    light-dark(oklch(58% 0.15 178 / 0.14), oklch(60% 0.17 178 / 0.22))
+  );
+  --release-pill-border: light-dark(oklch(56% 0.17 152 / 0.38), oklch(72% 0.17 152 / 0.44));
+  --release-pill-text: light-dark(oklch(38% 0.16 152), oklch(88% 0.12 152));
+}
+
+.release-card-frame--green .release-badge {
+  background: linear-gradient(145deg var(--in-oklch), oklch(64% 0.19 152 / 0.24), oklch(58% 0.16 180 / 0.22));
+  border-color: oklch(68% 0.18 152 / 0.4);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.25),
+    0 10px 24px -6px oklch(56% 0.19 152 / 0.38);
+}
+
+.release-card-frame--green:hover .release-badge {
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    0 14px 28px -4px oklch(58% 0.2 152 / 0.5);
+}
+
+.release-card-frame--green .release-cta-btn {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 8px 20px -6px oklch(52% 0.18 152 / 0.55);
+}
+
+.release-card-frame--green .release-cta-btn:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 12px 26px -5px oklch(52% 0.18 152 / 0.7);
+}
+
 .release-card-frame {
   width: 100%;
   max-width: 720px;

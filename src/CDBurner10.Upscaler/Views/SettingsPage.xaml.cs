@@ -33,17 +33,22 @@ public sealed partial class SettingsPage : Page
         var s = svc.Current;
 
         SettingsPathSubtitle.Text = svc.IsPortableMode
-            ? $"Portable Mode • Settings stored at: {svc.SettingsFilePath}"
-            : $"Settings stored at: {svc.SettingsFilePath}";
+            ? Loc.F("Portable Mode • Settings stored at: {0}", svc.SettingsFilePath)
+            : Loc.F("Settings stored at: {0}", svc.SettingsFilePath);
 
-        // Theme
+        string appVer = UpdateCheckService.FormatShortVersion(UpdateCheckService.GetCurrentVersion());
+        AboutSummaryText.Text = Loc.F("CDBurner10 Upscaler v{0} (64-bit, GPLv3) • Built with .NET 10 + WinUI 3 • Powered by libmpv GLSL (Anime4K v4 & ArtCNN), ONNX Runtime DirectML, and FFmpeg.", appVer);
+
+        // Theme & Language
         SelectComboByTag(ThemeComboBox, s.Theme);
+        SelectComboByTag(LanguageComboBox, s.AppLanguage);
         ApplyThemeToWindow(s.Theme);
 
         // Notifications & Tray
         ShowNotificationsToggle.IsOn = s.ShowNotifications;
         ShowProgressNotificationsToggle.IsOn = s.ShowProgressNotifications;
         ExitToTrayToggle.IsOn = s.ExitToNotify;
+        CheckUpdatesToggle.IsOn = s.CheckForUpdates;
 
         // libmpv, Shaders & ONNX Engine
         LibMpvStatusText.Text = UpscalerAppServices.Current.LibMpvStatusText;
@@ -79,9 +84,17 @@ public sealed partial class SettingsPage : Page
         s.Theme = GetSelectedTag(ThemeComboBox);
         if (string.IsNullOrWhiteSpace(s.Theme)) s.Theme = "Default";
 
+        string prevLang = s.AppLanguage;
+        s.AppLanguage = GetSelectedTag(LanguageComboBox);
+        if (!string.Equals(prevLang, s.AppLanguage, StringComparison.OrdinalIgnoreCase))
+        {
+            LocalizationService.Current.SetLanguage(s.AppLanguage);
+        }
+
         s.ShowNotifications = ShowNotificationsToggle.IsOn;
         s.ShowProgressNotifications = ShowProgressNotificationsToggle.IsOn;
         s.ExitToNotify = ExitToTrayToggle.IsOn;
+        s.CheckForUpdates = CheckUpdatesToggle.IsOn;
 
         string prevMpvPath = s.CustomLibMpvPath;
         s.CustomLibMpvPath = CustomLibMpvPathBox.Text?.Trim() ?? string.Empty;
@@ -192,7 +205,7 @@ public sealed partial class SettingsPage : Page
         catch (Exception ex)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = "Cannot Open Logs Folder";
+            StatusInfoBar.Title = Loc.T("Cannot Open Logs Folder");
             StatusInfoBar.Message = ex.Message;
             StatusInfoBar.IsOpen = true;
         }
@@ -205,10 +218,10 @@ public sealed partial class SettingsPage : Page
         {
             XamlRoot = XamlRoot,
             RequestedTheme = activeTheme,
-            Title = "Reset Settings",
-            Content = "Reset all CDBurner10 Upscaler preferences back to factory defaults?",
-            PrimaryButtonText = "Reset",
-            CloseButtonText = "Cancel",
+            Title = Loc.T("Reset Settings"),
+            Content = Loc.T("Reset all CDBurner10 Upscaler preferences back to factory defaults?"),
+            PrimaryButtonText = Loc.T("Reset"),
+            CloseButtonText = Loc.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
             CornerRadius = new CornerRadius(8)
         };
@@ -217,13 +230,81 @@ public sealed partial class SettingsPage : Page
             return;
 
         UpscalerAppServices.Current.Settings.ResetToDefaults();
+        LocalizationService.Current.SetLanguage(UpscalerAppServices.Current.Settings.Current.AppLanguage);
         UpscalerAppServices.Current.RefreshEngineStatus();
         LoadSettingsToUi();
 
         StatusInfoBar.Severity = InfoBarSeverity.Informational;
-        StatusInfoBar.Title = "Defaults Restored";
-        StatusInfoBar.Message = "All upscaler settings have been reset to their default values.";
+        StatusInfoBar.Title = Loc.T("Defaults Restored");
+        StatusInfoBar.Message = Loc.T("All upscaler settings have been reset to their default values.");
         StatusInfoBar.IsOpen = true;
+    }
+
+    private async void CheckUpdatesButton_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesButton.IsEnabled = false;
+        try
+        {
+            var result = await UpdateCheckService.CheckForTagPrefixUpdatesAsync("upscaler-v");
+            var activeTheme = (App.MainWindow?.Content as FrameworkElement)?.RequestedTheme ?? ElementTheme.Default;
+
+            if (result is null)
+            {
+                var errDialog = new ContentDialog
+                {
+                    Title = Loc.T("Update Check"),
+                    Content = Loc.T("Could not reach GitHub Releases. Please check your internet connection and try again."),
+                    CloseButtonText = Loc.T("Close"),
+                    XamlRoot = XamlRoot,
+                    RequestedTheme = activeTheme
+                };
+                await errDialog.ShowAsync();
+                return;
+            }
+
+            if (result.IsUpdateAvailable)
+            {
+                bool canAutoUpdate = !UpscalerAppServices.Current.Settings.IsPortableMode &&
+                                     !string.IsNullOrWhiteSpace(result.InstallerDownloadUrl);
+                var updateDialog = new ContentDialog
+                {
+                    Title = Loc.T("Update Available"),
+                    Content = Loc.F("A new version of CDBurner10 Upscaler is available: v{0} (installed: v{1}).", result.LatestVersion, result.CurrentVersion),
+                    PrimaryButtonText = canAutoUpdate ? Loc.T("Update Now") : Loc.T("Download"),
+                    CloseButtonText = Loc.T("Later"),
+                    DefaultButton = ContentDialogButton.Primary,
+                    XamlRoot = XamlRoot,
+                    RequestedTheme = activeTheme
+                };
+                if (await updateDialog.ShowAsync() == ContentDialogResult.Primary)
+                {
+                    if (canAutoUpdate && App.MainWindow is not null)
+                    {
+                        App.MainWindow.ShowUpdateBanner(result);
+                    }
+                    else
+                    {
+                        OpenExternalUrl(result.ReleaseUrl);
+                    }
+                }
+            }
+            else
+            {
+                var okDialog = new ContentDialog
+                {
+                    Title = Loc.T("Up to Date"),
+                    Content = Loc.F("You are running the latest version of CDBurner10 Upscaler (v{0}).", result.CurrentVersion),
+                    CloseButtonText = Loc.T("Close"),
+                    XamlRoot = XamlRoot,
+                    RequestedTheme = activeTheme
+                };
+                await okDialog.ShowAsync();
+            }
+        }
+        finally
+        {
+            CheckUpdatesButton.IsEnabled = true;
+        }
     }
 
     private void GitHubButton_Click(object sender, RoutedEventArgs e) =>
@@ -238,6 +319,7 @@ public sealed partial class SettingsPage : Page
             RequestedTheme = activeTheme,
             CornerRadius = new CornerRadius(8)
         };
+        LocalizationService.Current.TranslateTree(dialog);
         await dialog.ShowAsync();
     }
 

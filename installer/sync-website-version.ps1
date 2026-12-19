@@ -261,8 +261,84 @@ function Get-ReleaseHistoryBlock([string]$targetShortVersion, [string]$repositor
     return "<!-- RELEASE_HISTORY_START -->`r`n$($cardBlocks -join "`r`n")`r`n          <!-- RELEASE_HISTORY_END -->"
 }
 
+function Get-UpscalerReleaseTagsWithDates([string]$repositoryRoot) {
+    $rawRefs = @(& git -C $repositoryRoot for-each-ref --sort=-v:refname --format="%(refname:short)|%(creatordate:short)" "refs/tags/upscaler-v*" 2>$null)
+    $list = [System.Collections.Generic.List[pscustomobject]]::new()
+    foreach ($line in $rawRefs) {
+        if ($line -match '^(upscaler-v(\d+\.\d+\.\d+))\|(\d{4}-\d{2}-\d{2})$') {
+            $list.Add([pscustomobject]@{
+                Tag     = $Matches[1]
+                Version = $Matches[2]
+                IsoDate = $Matches[3]
+            })
+        }
+    }
+    return @($list | Sort-Object { [version]$_.Version } -Descending)
+}
+
+function Get-UpscalerReleaseNotesBlock([string]$repositoryRoot, $upscalerTags) {
+    $latest = if ($upscalerTags.Count -gt 0) { $upscalerTags[0] } else { $null }
+    if ($null -eq $latest) {
+        return "<!-- UPSCALER_RELEASE_NOTES_START -->`r`n<!-- UPSCALER_RELEASE_NOTES_END -->"
+    }
+    $prevTag = if ($upscalerTags.Count -gt 1) { $upscalerTags[1].Tag } else { $null }
+    $isoDate = $latest.IsoDate
+    $parsedDate = [datetime]::ParseExact($isoDate, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
+    $displayDate = $parsedDate.ToString("MMM d, yyyy", [System.Globalization.CultureInfo]::InvariantCulture)
+
+    $range = if ($prevTag) { "$prevTag..$($latest.Tag)" } else { $latest.Tag }
+    $subjects = @(& git -C $repositoryRoot log $range --no-merges --format="%s" -- "src/CDBurner10.Upscaler" "installer/build-upscaler-msi.ps1" "installer/Upscaler.wxs" ".github/workflows/release-upscaler-msi.yml" 2>$null)
+
+    $fixedRegex = '^(?:fix(?:e[ds])?|resolve[ds]?|repair(?:ed)?|prevent(?:s|ed)?|correct(?:s|ed)?|patch(?:ed)?|avoid(?:s|ed)?|handle(?:s|d)?|recover(?:s|ed)?|hotfix)(?:\([^)]*\))?:?\b|\bfix(?:es|ed)?\b|\bfreeze[sd]?\b|\bcrash(?:es|ed)?\b|\bpersist(?:s|ed|ing)?\b'
+    $newRegex = '^(?:feat(?:\([^)]*\))?:|add(?:s|ed|ing)?\b|implement(?:s|ed)?\b|introduce(?:s|d)?\b|create(?:s|d)?\b|support(?:s|ed)?\b|enable(?:s|d)?\b|new\b)'
+
+    $newItems = [System.Collections.Generic.List[string]]::new()
+    $improvedItems = [System.Collections.Generic.List[string]]::new()
+    $fixedItems = [System.Collections.Generic.List[string]]::new()
+
+    foreach ($subject in $subjects) {
+        $clean = $subject.Trim()
+        if ([string]::IsNullOrWhiteSpace($clean) -or $clean -match '^Merge\b') { continue }
+        $category = if ($clean -match $fixedRegex) { 'Fixed' } elseif ($clean -match $newRegex) { 'New' } else { 'Improved' }
+        $clean = $clean -replace '^(?:feat|fix|perf|refactor|docs|style|chore|improve)(?:\([^)]*\))?:\s*', ''
+        if ($clean.Length -gt 1) { $clean = $clean.Substring(0, 1).ToUpperInvariant() + $clean.Substring(1) }
+        switch ($category) {
+            'New'   { $newItems.Add($clean) }
+            'Fixed' { $fixedItems.Add($clean) }
+            default { $improvedItems.Add($clean) }
+        }
+    }
+    if ($newItems.Count -eq 0 -and $improvedItems.Count -eq 0 -and $fixedItems.Count -eq 0) {
+        $improvedItems.Add("Maintenance and stability release for upscaler-v$($latest.Version).")
+    }
+
+    $summaryParts = [System.Collections.Generic.List[string]]::new()
+    if ($newItems.Count -gt 0) { $summaryParts.Add("$($newItems.Count) new") }
+    if ($improvedItems.Count -gt 0) { $summaryParts.Add("$($improvedItems.Count) improved") }
+    if ($fixedItems.Count -gt 0) { $summaryParts.Add("$($fixedItems.Count) fixed") }
+    $sinceLabel = if ($prevTag) { " since $prevTag" } else { "" }
+    $summaryText = "Changes shipped in CDBurner10 Upscaler v$($latest.Version)$sinceLabel ($($summaryParts -join ', '))."
+
+    $cardData = [pscustomobject]@{
+        Version     = $latest.Version
+        IsoDate     = $isoDate
+        DisplayDate = $displayDate
+        SummaryText = $summaryText
+        NewItems    = $newItems
+        Improved    = $improvedItems
+        FixedItems  = $fixedItems
+    }
+
+    $innerHtml = Format-ReleaseCardInnerHtml -cardData $cardData -headingId "upscaler-release-heading" -headingTitle "Upscaler Release Notes" -animateBadge $true -indent "                "
+    $innerHtml = $innerHtml -replace '<span class="release-version-pill">v', '<span class="release-version-pill">upscaler-v'
+    $innerHtml = $innerHtml -replace '<span class="release-balloon">🎈</span>', '<span class="release-balloon">✨</span>'
+    return "<!-- UPSCALER_RELEASE_NOTES_START -->`r`n$innerHtml`r`n                <!-- UPSCALER_RELEASE_NOTES_END -->"
+}
+
 $releaseTags = Get-ReleaseTagsWithDates -repositoryRoot $repoRoot
+$upscalerTags = Get-UpscalerReleaseTagsWithDates -repositoryRoot $repoRoot
 $releaseNotesBlock = Get-ReleaseNotesBlock -targetShortVersion $shortVersion -repositoryRoot $repoRoot -releaseTags $releaseTags
+$upscalerReleaseNotesBlock = Get-UpscalerReleaseNotesBlock -repositoryRoot $repoRoot -upscalerTags $upscalerTags
 $releaseHistoryBlock = Get-ReleaseHistoryBlock -targetShortVersion $shortVersion -repositoryRoot $repoRoot -releaseTags $releaseTags
 
 Get-ChildItem -Path $docsDir -Recurse -Filter "*.html" | ForEach-Object {
@@ -277,10 +353,18 @@ Get-ChildItem -Path $docsDir -Recurse -Filter "*.html" | ForEach-Object {
     $updated = [regex]::Replace($updated, 'CDBurner10-\d+\.\d+\.\d+-win-x64\.msi', "CDBurner10-$shortVersion-win-x64.msi")
     $updated = [regex]::Replace($updated, 'CDBurner10-\d+\.\d+\.\d+-win-x64-portable\.zip', "CDBurner10-$shortVersion-win-x64-portable.zip")
     $updated = [regex]::Replace($updated, '(\.(?:css|js))\?v=\d+\.\d+\.\d+', "`$1?v=$shortVersion")
-    $updated = [regex]::Replace($updated, '\bv\d+\.\d+\.\d+\b', "v$shortVersion")
+    $updated = [regex]::Replace($updated, '(?<!upscaler-)\bv\d+\.\d+\.\d+\b', "v$shortVersion")
+    if ($upscalerTags.Count -gt 0) {
+        $uv = $upscalerTags[0].Version
+        $updated = [regex]::Replace($updated, 'https://github\.com/Stevekk11/CDBurner10/releases/download/upscaler-v\d+\.\d+\.\d+/CDBurner10-Upscaler-\d+\.\d+\.\d+-win-x64\.msi', "https://github.com/Stevekk11/CDBurner10/releases/download/upscaler-v$uv/CDBurner10-Upscaler-$uv-win-x64.msi")
+        $updated = [regex]::Replace($updated, 'https://github\.com/Stevekk11/CDBurner10/releases/tag/upscaler-v\d+\.\d+\.\d+', "https://github.com/Stevekk11/CDBurner10/releases/tag/upscaler-v$uv")
+    }
 
     if ($_.FullName -eq (Join-Path $docsDir "index.html") -and $updated -match '(?s)<!-- RELEASE_NOTES_START -->.*?<!-- RELEASE_NOTES_END -->') {
         $updated = [regex]::Replace($updated, '(?s)<!-- RELEASE_NOTES_START -->.*?<!-- RELEASE_NOTES_END -->', [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $releaseNotesBlock })
+    }
+    if ($_.FullName -eq (Join-Path $docsDir "index.html") -and $updated -match '(?s)<!-- UPSCALER_RELEASE_NOTES_START -->.*?<!-- UPSCALER_RELEASE_NOTES_END -->') {
+        $updated = [regex]::Replace($updated, '(?s)<!-- UPSCALER_RELEASE_NOTES_START -->.*?<!-- UPSCALER_RELEASE_NOTES_END -->', [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $upscalerReleaseNotesBlock })
     }
     if ($_.FullName -eq (Join-Path $docsDir "releases\index.html") -and $updated -match '(?s)<!-- RELEASE_HISTORY_START -->.*?<!-- RELEASE_HISTORY_END -->') {
         $updated = [regex]::Replace($updated, '(?s)<!-- RELEASE_HISTORY_START -->.*?<!-- RELEASE_HISTORY_END -->', [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $releaseHistoryBlock })

@@ -9,7 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 
-namespace CDBurner10.App.Services;
+namespace CDBurner10.WinUI.Services;
 
 /// <summary>
 /// Instant runtime localization service for CDBurner10.
