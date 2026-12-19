@@ -50,7 +50,7 @@ public sealed partial class DropBoxWindow : Window
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
 
-        appWindow.Resize(new SizeInt32(310, 170));
+        WindowSizingHelper.ResizeForDpi(appWindow, hwnd, windowId, 310, 170);
         if (appWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.IsAlwaysOnTop = true;

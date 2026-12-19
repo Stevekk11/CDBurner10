@@ -47,7 +47,9 @@
         <NavigationView
             x:Name="NavView"
             Grid.Row="1"
-            PaneDisplayMode="Left"
+            PaneDisplayMode="Auto"
+            CompactModeThresholdWidth="640"
+            ExpandedModeThresholdWidth="980"
             IsBackButtonVisible="Collapsed"
             IsSettingsVisible="False"
             OpenPaneLength="230"
@@ -206,7 +208,7 @@
                     <FontIcon Glyph="&#xE958;" FontSize="15" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                     <ComboBox
                         x:Name="DriveSelectorComboBox"
-                        MinWidth="240"
+                        MinWidth="180"
                         PlaceholderText="No optical drive detected"
                         SelectionChanged="DriveSelectorComboBox_SelectionChanged" />
                 </StackPanel>

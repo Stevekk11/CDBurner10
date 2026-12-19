@@ -96,7 +96,7 @@ public sealed partial class MainWindow : Window
         var hwnd = WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         _appWindow = AppWindow.GetFromWindowId(windowId);
-        _appWindow.Resize(new SizeInt32(1280, 820));
+        WindowSizingHelper.ResizeForDpi(_appWindow, hwnd, windowId, 1280, 820);
         _appWindow.Closing += MainWindow_AppWindowClosing;
 
         FilePickerHelper.RegisterWindowHandleProvider(() =>

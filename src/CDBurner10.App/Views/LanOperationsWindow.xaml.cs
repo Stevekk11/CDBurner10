@@ -82,7 +82,7 @@ public sealed partial class LanOperationsWindow : Window
         var hwnd = WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
-        appWindow.Resize(new SizeInt32(780, 580));
+        WindowSizingHelper.ResizeForDpi(appWindow, hwnd, windowId, 780, 580);
     }
 
     public void AttachBatch(LanBatchExecution batch)

@@ -67,4 +67,22 @@ public sealed partial class HomePage : Page
         else
             AppServices.Current.NavigateTo("data", path);
     }
+
+    private void RootGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        double width = e.NewSize.Width;
+
+        bool stackHero = width < 780;
+        Grid.SetRow(HeroActionsPanel, stackHero ? 1 : 0);
+        Grid.SetColumn(HeroActionsPanel, stackHero ? 0 : 1);
+        HeroActionsPanel.HorizontalAlignment = stackHero ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        HeroActionsPanel.Margin = stackHero ? new Thickness(0, 12, 0, 0) : new Thickness(0);
+        HeroActionsPanel.Orientation = width < 480 ? Orientation.Vertical : Orientation.Horizontal;
+
+        bool stackUtilities = width < 900;
+        Grid.SetRow(QuickUtilitiesActionsScroll, stackUtilities ? 1 : 0);
+        Grid.SetColumn(QuickUtilitiesActionsScroll, stackUtilities ? 0 : 1);
+        QuickUtilitiesActionsScroll.HorizontalAlignment = stackUtilities ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        QuickUtilitiesActionsScroll.Margin = stackUtilities ? new Thickness(0, 12, 0, 0) : new Thickness(0);
+    }
 }
