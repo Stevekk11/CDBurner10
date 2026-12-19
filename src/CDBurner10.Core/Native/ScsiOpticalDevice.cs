@@ -2410,19 +2410,19 @@ internal static class ScsiOpticalDevice
 
             return discType switch
             {
-                OpticalDiscType.CdR or OpticalDiscType.CdRw =>
+                OpticalDiscType.CdR or OpticalDiscType.CdRw or OpticalDiscType.CdRom =>
                     TryQueryCdAtip(handle),
 
                 OpticalDiscType.DvdPlusR or OpticalDiscType.DvdPlusRw or OpticalDiscType.DvdPlusRDl =>
                     TryQueryDvdPlusAdip(handle) ?? TryQueryDvdMinusPrePit(handle),
 
-                OpticalDiscType.DvdR or OpticalDiscType.DvdRw or OpticalDiscType.DvdRDl =>
+                OpticalDiscType.DvdR or OpticalDiscType.DvdRw or OpticalDiscType.DvdRDl or OpticalDiscType.DvdRom =>
                     TryQueryDvdMinusPrePit(handle) ?? TryQueryDvdPlusAdip(handle),
 
-                OpticalDiscType.BdR or OpticalDiscType.BdRDl or OpticalDiscType.BdRe =>
+                OpticalDiscType.BdR or OpticalDiscType.BdRDl or OpticalDiscType.BdRe or OpticalDiscType.BdRom =>
                     TryQueryBdDiscInfo(handle),
 
-                OpticalDiscType.CdRom or OpticalDiscType.DvdRom or OpticalDiscType.BdRom or OpticalDiscType.HdDvdRom =>
+                OpticalDiscType.HdDvdRom =>
                     null,
 
                 _ => TryQueryDvdPlusAdip(handle)
