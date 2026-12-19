@@ -264,6 +264,8 @@ public sealed partial class SettingsPage : Page
 
             if (result.IsUpdateAvailable)
             {
+                App.MainWindow?.ShowUpdateBanner(result);
+
                 bool canAutoUpdate = !UpscalerAppServices.Current.Settings.IsPortableMode &&
                                      !string.IsNullOrWhiteSpace(result.InstallerDownloadUrl);
                 var updateDialog = new ContentDialog

@@ -196,7 +196,7 @@ public sealed partial class MainWindow : Window
         DispatcherQueue.TryEnqueue(() => ShowUpdateBanner(result));
     }
 
-    private void ShowUpdateBanner(CDBurner10.Core.Utilities.UpdateCheckResult result)
+    internal void ShowUpdateBanner(CDBurner10.Core.Utilities.UpdateCheckResult result)
     {
         bool isPortable = AppServices.Current.Settings.IsPortableMode;
         if (isPortable)

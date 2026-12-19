@@ -323,13 +323,22 @@ public sealed partial class SettingsPage : Page
             if (result.IsUpdateAvailable)
             {
                 AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.UpdateCheckAvailable);
-                bool canDownloadPortable = AppServices.Current.Settings.IsPortableMode &&
-                                           !string.IsNullOrWhiteSpace(result.PortableDownloadUrl);
+                App.MainWindow?.ShowUpdateBanner(result);
+
+                bool isPortable = AppServices.Current.Settings.IsPortableMode;
+                bool canDownloadPortable = isPortable && !string.IsNullOrWhiteSpace(result.PortableDownloadUrl);
+                bool canAutoUpdateMsi = !isPortable && !string.IsNullOrWhiteSpace(result.InstallerDownloadUrl);
+                string primaryText = canDownloadPortable
+                    ? Loc.T("Download ZIP")
+                    : canAutoUpdateMsi
+                        ? Loc.T("Update Now")
+                        : Loc.T("Download");
+
                 var updateDialog = new ContentDialog
                 {
                     Title = Loc.T("Update Available"),
                     Content = Loc.F("A new version of CDBurner10 is available: v{0} (installed: v{1}).", result.LatestVersion, result.CurrentVersion),
-                    PrimaryButtonText = canDownloadPortable ? Loc.T("Download ZIP") : Loc.T("Download"),
+                    PrimaryButtonText = primaryText,
                     CloseButtonText = Loc.T("Later"),
                     DefaultButton = ContentDialogButton.Primary,
                     XamlRoot = XamlRoot,
@@ -340,6 +349,10 @@ public sealed partial class SettingsPage : Page
                     if (canDownloadPortable && App.MainWindow is not null)
                     {
                         _ = App.MainWindow.StartPortableUpdateDownloadAsync(result);
+                    }
+                    else if (canAutoUpdateMsi && App.MainWindow is not null)
+                    {
+                        App.MainWindow.ShowUpdateBanner(result);
                     }
                     else
                     {
