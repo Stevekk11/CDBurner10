@@ -39,7 +39,7 @@ function Get-ReleaseTagsWithDates([string]$repositoryRoot) {
     $rawRefs = @(& git -C $repositoryRoot for-each-ref --sort=-v:refname --format="%(refname:short)|%(creatordate:short)" "refs/tags/v*" 2>$null)
     $list = [System.Collections.Generic.List[pscustomobject]]::new()
     foreach ($line in $rawRefs) {
-        if ($line -match '^(v10\.\d+\.\d+)\|(\d{4}-\d{2}-\d{2})$') {
+        if ($line -match '^(v\d+\.\d+\.\d+)\|(\d{4}-\d{2}-\d{2})$') {
             $list.Add([pscustomobject]@{
                 Tag     = $Matches[1]
                 Version = $Matches[1].TrimStart('v')
