@@ -196,9 +196,4 @@ CDBurner10 includes optional, privacy-first **PostHog** product telemetry that i
   ```
 
 ---
-
-## Code Signing Policy & Privacy
-
-- **Code Signing:** Free code signing for official Windows release binaries and MSI installers is provided by [**SignPath.io**](https://signpath.io/), using a certificate issued by the [**SignPath Foundation**](https://signpath.org/).
-- **Team & Approvers:** Release builds are produced from source via GitHub Actions and reviewed/approved by the project maintainer ([`@Stevekk11`](https://github.com/Stevekk11)).
 - **Privacy & Network Access:** Telemetry is strictly opt-in and off by default (see [Telemetry & Privacy](#telemetry--privacy)). Update checks (when enabled) perform a read-only HTTPS request to the public GitHub Releases API, and optional LAN pairing communicates strictly over your local network.
