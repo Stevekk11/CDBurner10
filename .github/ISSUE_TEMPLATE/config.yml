@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: CDBurner10 Documentation
+    url: https://cdburner10.com/docs/
+    about: Setup guides, CLI reference, burning, ripping, and troubleshooting.

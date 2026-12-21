@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest an improvement or new feature for CDBurner10 or Upscaler
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement!
+        Note: LightScribe won't be implemented, and Blu-ray ripping is out of scope.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: App / Area
+      options:
+        - CDBurner10 (Data / ISO / Bootable)
+        - CDBurner10 (Audio CD / Ripping)
+        - CDBurner10 (Video DVD / DVD to MP4 / Recovery)
+        - CDBurner10 (Blu-ray Video)
+        - CDBurner10 (UI / Localization / Covers / DropBox)
+        - CDBurner10 (LAN Control)
+        - CLI (cdbxpcmd.exe)
+        - CDBurner10 Upscaler
+        - Installer / Auto-updater / Website / Docs
+        - Other
+    validations:
+      required: false
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like to see?
+      description: Describe the feature or improvement clearly.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Why would this help? (optional)
+      description: Share your use case, workflow, or any examples/mockups.
+    validations:
+      required: false

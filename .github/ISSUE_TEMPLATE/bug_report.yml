@@ -1,0 +1,93 @@
+name: Bug report
+description: Report a crash, freeze, or unexpected behavior in CDBurner10 or Upscaler
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug!
+        **Tip:** Upload screenshots or videos directly here in your browser (email replies strip video attachments).
+
+  - type: dropdown
+    id: edition
+    attributes:
+      label: App / Edition
+      options:
+        - CDBurner10 (Installed MSI)
+        - CDBurner10 (Portable ZIP)
+        - CDBurner10 Upscaler
+        - CLI (cdbxpcmd.exe)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Data Disc / ISO / Bootable
+        - Audio CD / Ripping
+        - Video DVD / DVD to MP4 / Recovery
+        - Blu-ray Video
+        - LAN Control
+        - Cover Designer / DropBox / UI
+        - Localization / Translation
+        - Installer / Auto-updater / Portable
+        - Upscaler
+        - Other
+    validations:
+      required: false
+
+  - type: input
+    id: app_version
+    attributes:
+      label: Version
+      placeholder: e.g. v11.2.0
+    validations:
+      required: true
+
+  - type: input
+    id: windows_version
+    attributes:
+      label: Windows version
+      placeholder: e.g. Windows 11 24H2 (x64)
+    validations:
+      required: true
+
+  - type: input
+    id: drive_media
+    attributes:
+      label: Optical drive & media (if applicable)
+      placeholder: e.g. LG WH16NS40, DVD-R / Audio CD-R
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Briefly describe the problem and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See error / freeze / crash
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Stack trace / logs (optional)
+      description: |
+        Paste crash dialog details or logs from **Settings → Open Logs Folder**
+        (`%LOCALAPPDATA%\CDBurner10\Logs\` or `<app folder>\Logs\` in portable mode).
+      render: text
+    validations:
+      required: false
