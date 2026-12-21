@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>CDBurner10 Changelog &amp; Release Notes</title>
+    <link>https://cdburner10.com/releases/</link>
+    <description>Latest CDBurner10 and CDBurner10 Upscaler releases — New, Improved, and Fixed notes for Windows 10 and 11.</description>
+    <language>en-us</language>
+    <lastBuildDate>Mon, 21 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <atom:link href="https://cdburner10.com/releases/feed.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>CDBurner10 v11.2.0</title>
+      <link>https://cdburner10.com/releases/#v11.2.0</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v11.2.0</guid>
+      <pubDate>Mon, 21 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v11.2.0 since v11.1.1 (1 new, 1 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add unhandled exception dialog with GitHub reporting, translations, and bump to 11.2.0&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix DropBox crash when translating MenuFlyout and document DropBox (fixes #10)&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v11.2.0&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 Upscaler v11.1.2</title>
+      <link>https://cdburner10.com/releases/#upscaler-v11.1.2</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#upscaler-v11.1.2</guid>
+      <pubDate>Sat, 19 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10 Upscaler</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 Upscaler v11.1.2 since upscaler-v11.1.1 (1 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Always show update banner across all apps and editions; bump App to 11.1.1 and Upscaler to 11.1.2&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/upscaler-v11.1.2&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v11.1.1</title>
+      <link>https://cdburner10.com/releases/#v11.1.1</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v11.1.1</guid>
+      <pubDate>Sat, 19 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v11.1.1 since v11.1.0 (1 new, 2 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add Upscaler auto-update, 6-language localization, side-by-side green release card, and bump Upscaler to 11.1.1&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Always show update banner across all apps and editions; bump App to 11.1.1 and Upscaler to 11.1.2&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Bump Upscaler to 11.1.0 and keep main app as latest release&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v11.1.1&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 Upscaler v11.1.1</title>
+      <link>https://cdburner10.com/releases/#upscaler-v11.1.1</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#upscaler-v11.1.1</guid>
+      <pubDate>Sat, 19 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10 Upscaler</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 Upscaler v11.1.1 since upscaler-v11.1.0 (1 new).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add Upscaler auto-update, 6-language localization, side-by-side green release card, and bump Upscaler to 11.1.1&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/upscaler-v11.1.1&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 Upscaler v11.1.0</title>
+      <link>https://cdburner10.com/releases/#upscaler-v11.1.0</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#upscaler-v11.1.0</guid>
+      <pubDate>Sat, 19 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10 Upscaler</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 Upscaler v11.1.0 since upscaler-v10.6.3 (2 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Bump Upscaler to 11.1.0 and keep main app as latest release&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Update NuGet packages and add PostHog package reference&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/upscaler-v11.1.0&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v11.1.0</title>
+      <link>https://cdburner10.com/releases/#v11.1.0</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v11.1.0</guid>
+      <pubDate>Sat, 19 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v11.1.0 since v11.0.2 (1 new, 3 improved, 1 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add ATIP/ADIP/MID media identification and manufacturer lookup (#8)&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Unify MSI and portable release and download portable updates to Downloads&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Match all vX.Y.Z release tags when generating website release notes&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Probe ATIP/ADIP/DI on finalized CD-ROM/DVD-ROM/BD-ROM profiles&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix DPI-aware window sizing and responsive home layout (#6)&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v11.1.0&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v11.0.2</title>
+      <link>https://cdburner10.com/releases/#v11.0.2</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v11.0.2</guid>
+      <pubDate>Thu, 17 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v11.0.2 since v10.9.8 (4 new, 12 improved, 1 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add opt-in PostHog telemetry core wrapper, build flag, and unit tests&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add sun/moon dark mode toggle to main website and remove Releases from navbar&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add /releases history page (v10.0.0 to v10.9.8) and View history link&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add v10.9.8 gradient release notes card to website&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Pin all root deploy files to CDBurner10.exe in MSI and bump version to 11.0.2&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Bump version to 11.0.0 🎉&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Auto-scale NavigationView sidebar width to fit localized menu text&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Translate missing Blu-ray Video, Copy Movies &amp;amp; Pictures, and Finalize DVD UI strings across all languages&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Translate Telemetry &amp;amp; Privacy Settings UI strings across all supported languages&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Translate telemetry consent dialog across all supported languages&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Use PostHog EU ingestion endpoint by default&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Document opt-in telemetry, privacy guarantees, and zero-telemetry build&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Wire opt-in telemetry lifecycle, consent prompt, Settings UI, and event call sites&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Update NuGet packages and add PostHog package reference&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Auto-generate release notes card from git commits and update on push&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Move v10.9.8 release notes card above hero screenshot&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix missing WinUI DLLs on MSI upgrade and bump version to 11.0.1&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v11.0.2&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.9.8</title>
+      <link>https://cdburner10.com/releases/#v10.9.8</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.9.8</guid>
+      <pubDate>Wed, 16 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.9.8 since v10.9.7 (2 new, 1 improved, 1 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add SignPath Foundation Code Signing Policy &amp;amp; Privacy section to README and website&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add portable ZIP release packaging and separate -portable GitHub Release&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Update README feature list formatting and note LightScribe won&amp;#39;t be implemented&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Persist selected app theme (Light/Dark/Default) across restarts&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.8&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.9.7</title>
+      <link>https://cdburner10.com/releases/#v10.9.7</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.9.7</guid>
+      <pubDate>Mon, 14 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.9.7 since v10.9.6 (1 improved, 1 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Harden website security headers (A+ Observatory), sync v10.9.6, and trigger website sync on version bumps&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix seamless-branching DVD freezes via MPEG-PS PTS/SCR rebasing, enable read buffer pipe by default&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.7&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.9.6</title>
+      <link>https://cdburner10.com/releases/#v10.9.6</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.9.6</guid>
+      <pubDate>Mon, 14 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.9.6 since v10.9.5 (2 improved, 1 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Split Core/Burning into Burning and Ripping namespaces&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Organize Core/Burning into thematic subfolders&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix infinite DVD loop on aliased Play All titles&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.6&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.9.5</title>
+      <link>https://cdburner10.com/releases/#v10.9.5</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.9.5</guid>
+      <pubDate>Mon, 14 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.9.5 since v10.9.4 (3 new, 7 improved, 1 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add lightweight Read-the-Docs technical documentation subsite and GitHub issues badge&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add GitHub Star badge and stylized arrow callout to website index&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add DVD to MP4 guide page and link across site and sitemap&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Enhance Copy Movies to Copy Movies &amp;amp; Pictures with thumbnail gallery and preview&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Cache-bust CSS/JS assets, add Cloudflare _headers, and size badge SVGs&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Style GitHub star and issues badges as rounded pills with live counts&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Warn users about official site and issue reporting in README&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Deploy website to Cloudflare Pages from sync-website-version.ps1&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Improve Download button contrast with white text on deeper blue gradient&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Migrate website to Cloudflare Pages (cdburner10.com), update to v10.9.4, and polish landing page&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix PowerShell stderr handling for wrangler deploy and ignore .wrangler&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.5&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.9.4</title>
+      <link>https://cdburner10.com/releases/#v10.9.4</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.9.4</guid>
+      <pubDate>Sun, 13 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.9.4 since v10.9.3 (1 new, 1 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add Play All title option to DVD finalizer&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Bump installer version to 10.9.4.0 and document -playall flag&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.4&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.9.3</title>
+      <link>https://cdburner10.com/releases/#v10.9.3</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.9.3</guid>
+      <pubDate>Sun, 13 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.9.3 since v10.9.2 (1 new, 1 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add Finalize DVD tool for unfinalized DVD-R discs&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Update README and CLI docs for Finalize DVD tool&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.3&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.9.2</title>
+      <link>https://cdburner10.com/releases/#v10.9.2</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.9.2</guid>
+      <pubDate>Sun, 13 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.9.2 since v10.9.1 (2 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Log DVD read/walk sector summaries and use 20 MB unfinalized probe sample&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Update README to include Blu-ray authoring support&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.2&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.9.1</title>
+      <link>https://cdburner10.com/releases/#v10.9.1</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.9.1</guid>
+      <pubDate>Sat, 12 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.9.1 since v10.9.0 (1 new).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Implement Video Blu-ray authoring and burning via tsMuxeR&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.1&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.9.0</title>
+      <link>https://cdburner10.com/releases/#v10.9.0</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.9.0</guid>
+      <pubDate>Sat, 12 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.9.0 since v10.8.9 (2 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Map DVD audio streams by StreamId on MPEG-PS walked/piped conversions&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Cap Maximum read speed at 12x for finalized single-layer DVDs&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.9.0&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.8.9</title>
+      <link>https://cdburner10.com/releases/#v10.8.9</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.9</guid>
+      <pubDate>Sun, 06 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.9 since v10.8.8 (1 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Always send Mode Page 0x30 MODE SELECT when unlocking Riplock&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.9&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.8.8</title>
+      <link>https://cdburner10.com/releases/#v10.8.8</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.8</guid>
+      <pubDate>Sat, 05 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.8 since v10.8.7 (2 new, 1 improved, 1 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add green/red Riplock: On/Off status badge while ripping DVD or CD&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add HL-DT-ST Mode Page 0x30 DVD-Video Riplock unlock with default-ON toggle&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Document Riplock disable support for Hitachi/LG drives&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Enable libdvdnav readahead to fix 2 KB single-sector DVD read bottleneck&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.8&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.8.7</title>
+      <link>https://cdburner10.com/releases/#v10.8.7</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.7</guid>
+      <pubDate>Sat, 05 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.7 since v10.8.6 (1 new, 4 improved, 2 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add read speed multiplier indicators across drive info, progress UIs, and logs&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Fail fast on subtitle OCR preflight before DVD walk and avoid double MPEG scan&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Localize dynamic Core/DVD statuses, ListView DataTemplates, modal Opened trees, and remaining missing keys&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Update website to v10.8.6 and auto-sync docs on version bump&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Localize modal dialogs, dropdowns, and remaining UI strings across all 5 languages&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix DVD subtitle StreamId fallback, pack-aligned seek, and localize OCR errors&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix RadioButtons x:String localization and add missing radio key&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.7&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.8.6</title>
+      <link>https://cdburner10.com/releases/#v10.8.6</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.6</guid>
+      <pubDate>Fri, 04 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.6 since v10.8.5 (2 improved, 1 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Bump version to 10.8.6.0 and shorten read buffer checkbox label&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Make 32 MB Drive Read Buffer pipe opt-in via checkbox on DVD to MP4 page&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Complete missing UI translations across all 5 languages and fix LAN mojibake&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.6&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.8.5</title>
+      <link>https://cdburner10.com/releases/#v10.8.5</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.5</guid>
+      <pubDate>Fri, 04 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.5 since v10.8.4 (1 new).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add async drive read buffer and live Buffer % indicator across ripping and DVD-to-MP4&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.5&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.8.4</title>
+      <link>https://cdburner10.com/releases/#v10.8.4</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.4</guid>
+      <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.4 since v10.8.3 (2 new).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add DVD chapter selection dropdown, multi-PGC chapter chaining, and LAN support&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Implement remaining LAN features across all tools and protocol&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.4&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.8.3</title>
+      <link>https://cdburner10.com/releases/#v10.8.3</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.3</guid>
+      <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.3 since v10.8.2 (2 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Move LAN operations into existing sidebar tools and update translations and README&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Removed useless tests&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.3&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.8.2</title>
+      <link>https://cdburner10.com/releases/#v10.8.2</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.2</guid>
+      <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.2 since v10.8.1 (1 new, 1 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Implement in-app MSI auto-update from update notification&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Remove LanFeatureTests that hang in CI&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.2&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>CDBurner10 v10.8.1</title>
+      <link>https://cdburner10.com/releases/#v10.8.1</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.1</guid>
+      <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.1 since v10.8.0 (1 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix crash when opening LAN Control tab and bump version to 10.8.1.0&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.1&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>
