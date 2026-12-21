@@ -45,6 +45,15 @@ Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces agi
 - ⛔ LightScribe (Reason: Obsolete since 2013.)
 - --
 
+## Star History
+
+<a href="https://www.star-history.com/?repos=stevekk11%2Fcdburner10&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=stevekk11/cdburner10&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=stevekk11/cdburner10&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=stevekk11/cdburner10&type=date&legend=top-left" />
+ </picture>
+</a>
 
 ## Features
 
