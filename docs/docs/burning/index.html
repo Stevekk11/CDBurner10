@@ -159,6 +159,16 @@
         <li><strong>Verification &amp; Sleep Prevention:</strong> Sector-by-sector readback compares written LBA ranges against the source stream. <code>SystemPowerHelper</code> holds an execution wake-lock during active burns and erases.</li>
       </ul>
 
+      <h2 id="dropbox">Floating DropBox</h2>
+      <p>
+        Click <strong>DropBox</strong> in the bottom of the main sidebar to toggle a compact, always-on-top staging window (<code>DropBoxWindow</code>) so you can queue items while browsing in File Explorer or other apps without bringing the main CDBurner10 window to the foreground.
+      </p>
+      <ul>
+        <li><strong>Drag &amp; Drop or Paste:</strong> Drop files and folders directly onto the DropBox, or right-click and choose <strong>Paste Files</strong> to add copied items from the clipboard.</li>
+        <li><strong>Smart Routing:</strong> Automatically adds dropped or pasted items to your active <strong>Audio CD</strong> compilation when in Audio mode, or to your active <strong>Data Disc</strong> compilation otherwise, and shows the target compilation and current item/track count.</li>
+        <li><strong>Dismiss Anytime:</strong> Right-click and choose <strong>Close DropBox</strong>, or click <strong>DropBox</strong> in the sidebar again to toggle it off.</li>
+      </ul>
+
       <h2 id="iso-images">ISO Images, Conversion &amp; Erasing</h2>
       <ul>
         <li><strong>Burn &amp; Grab ISO:</strong> <code>ImageBurner</code> writes raw <code>.iso</code> streams directly with automatic <code>ForceOverwrite</code> for <code>DVD+RW</code>, <code>BD-RE</code>, and <code>DVD-RAM</code>. <code>DiscGrabber</code> images discs to <code>.iso</code> with configurable hardware error correction and retry counts (<code>CopyReadRetries</code>).</li>
@@ -251,6 +261,7 @@
       <div class="docs-toc-title">On this page</div>
       <ul>
         <li><a href="#data-discs">Data Discs &amp; Filesystems</a></li>
+        <li><a href="#dropbox">Floating DropBox</a></li>
         <li><a href="#iso-images">ISO Images &amp; Erasing</a></li>
         <li><a href="#audio-cd">Audio CD Burning &amp; Ripping</a></li>
         <li><a href="#dvd-video">DVD-Video Authoring</a></li>

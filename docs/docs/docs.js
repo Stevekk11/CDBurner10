@@ -160,6 +160,7 @@
     { title: 'CLI: --finalize (Unfinalized DVD-R)', path: 'cli/#finalize', section: 'CLI', keywords: 'finalize scanonly playall unfinalized dvd-r dvd-rw lg recorder track 1' },
     { title: 'CLI: Label Variables & Exit Codes', path: 'cli/#label-variables', section: 'CLI', keywords: '$year $month $day $user $date exit codes hresult' },
     { title: 'Optical Burning & Authoring', path: 'burning/', section: 'Burning', keywords: 'imapi2 spti scsi mmc data disc iso9660 udf el torito bootable spanning' },
+    { title: 'Floating DropBox', path: 'burning/#dropbox', section: 'Burning', keywords: 'dropbox floating window drag drop paste files staging data disc audio cd' },
     { title: 'Audio CD Burning & Ripping', path: 'burning/#audio-cd', section: 'Burning', keywords: 'red book cd-da dao-96 sao tao cd-text replaygain crossfade cue m3u wpl nra' },
     { title: 'DVD-Video Authoring', path: 'burning/#dvd-video', section: 'Burning', keywords: 'video_ts pal ntsc mpeg2 subtitles srt ass vobsub pgs udf 1.02' },
     { title: 'Blu-ray Video Authoring (tsMuxeR)', path: 'burning/#bluray-video', section: 'Burning', keywords: 'blu-ray bdmv tsmuxer bd-25 bd-50 bd-re 1080p 1080i 720p iso' },

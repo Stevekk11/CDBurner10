@@ -229,6 +229,7 @@ public sealed class LocalizationService
             {
                 TranslateTreeInternal(item, visited);
             }
+            return;
         }
 
         if (root is MenuFlyoutSubItem subItem)
@@ -276,6 +277,10 @@ public sealed class LocalizationService
         {
             TranslateTreeInternal(ccDep, visited);
         }
+
+        // VisualTreeHelper.GetChildrenCount throws ArgumentException (E_INVALIDARG) for non-UIElement DependencyObjects (e.g. FlyoutBase / MenuFlyout).
+        if (root is not UIElement)
+            return;
 
         int childCount = VisualTreeHelper.GetChildrenCount(root);
         for (int i = 0; i < childCount; i++)
