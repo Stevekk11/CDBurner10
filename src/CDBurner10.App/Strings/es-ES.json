@@ -1722,5 +1722,12 @@
   "{0:N0} frames": "{0:N0} fotogramas",
   "• Neural Inference: ONNX Runtime DirectML GPU + FFmpeg": "• Inferencia neuronal: ONNX Runtime DirectML GPU + FFmpeg",
   "• Presets: Anime4K (A, B, C, A+, B+, C+) & ArtCNN (R16F96, R8F64, C4F32, C4F16)": "• Preajustes: Anime4K (A, B, C, A+, B+, C+) y ArtCNN (R16F96, R8F64, C4F32, C4F16)",
-  "• Shader Engine: libmpv + OpenGL 4.3+ Offscreen Compute FBO": "• Motor de shaders: libmpv + OpenGL 4.3+ Offscreen Compute FBO"
+  "• Shader Engine: libmpv + OpenGL 4.3+ Offscreen Compute FBO": "• Motor de shaders: libmpv + OpenGL 4.3+ Offscreen Compute FBO",
+  "Don't worry — an unexpected error occurred": "No se preocupe — ocurrió un error inesperado",
+  "CDBurner10 ran into an unexpected problem, but we caught it safely so you can keep working. Your files and settings have not been harmed. You can close this message and continue, or report it on GitHub so we can fix it.": "CDBurner10 encontró un problema inesperado, pero lo capturamos de forma segura para que pueda seguir trabajando. Sus archivos y ajustes no han sufrido daños. Puede cerrar este mensaje y continuar, o informarlo en GitHub para que podamos solucionarlo.",
+  "Technical details & stack trace": "Detalles técnicos y seguimiento de pila",
+  "Report on GitHub": "Informar en GitHub",
+  "Copy Details": "Copiar detalles",
+  "Details copied to clipboard.": "Detalles copiados al portapapeles.",
+  "We also copied the full error details to your clipboard in case GitHub shortens a long stack trace.": "También copiamos los detalles completos del error al portapapeles por si GitHub acorta un seguimiento de pila largo."
 }

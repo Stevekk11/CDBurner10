@@ -1722,5 +1722,12 @@
   "{0:N0} frames": "{0:N0} snímok",
   "• Neural Inference: ONNX Runtime DirectML GPU + FFmpeg": "• Neurónová inferencia: ONNX Runtime DirectML GPU + FFmpeg",
   "• Presets: Anime4K (A, B, C, A+, B+, C+) & ArtCNN (R16F96, R8F64, C4F32, C4F16)": "• Predvoľby: Anime4K (A, B, C, A+, B+, C+) a ArtCNN (R16F96, R8F64, C4F32, C4F16)",
-  "• Shader Engine: libmpv + OpenGL 4.3+ Offscreen Compute FBO": "• Shader engine: libmpv + OpenGL 4.3+ offscreen compute FBO"
+  "• Shader Engine: libmpv + OpenGL 4.3+ Offscreen Compute FBO": "• Shader engine: libmpv + OpenGL 4.3+ offscreen compute FBO",
+  "Don't worry — an unexpected error occurred": "Nebojte sa — vyskytla sa neočakávaná chyba",
+  "CDBurner10 ran into an unexpected problem, but we caught it safely so you can keep working. Your files and settings have not been harmed. You can close this message and continue, or report it on GitHub so we can fix it.": "CDBurner10 narazil na neočakávaný problém, ale bezpečne sme ho zachytili, aby ste mohli pokračovať v práci. Vaše súbory ani nastavenia neboli poškodené. Túto správu môžete zavrieť a pokračovať alebo chybu nahlásiť na GitHube, aby sme ju mohli opraviť.",
+  "Technical details & stack trace": "Technické podrobnosti a výpis zásobníka",
+  "Report on GitHub": "Nahlásiť na GitHube",
+  "Copy Details": "Kopírovať podrobnosti",
+  "Details copied to clipboard.": "Podrobnosti skopírované do schránky.",
+  "We also copied the full error details to your clipboard in case GitHub shortens a long stack trace.": "Úplné podrobnosti o chybe tiež skopírujeme do schránky pre prípad, že GitHub dlhý výpis zásobníka skráti."
 }
