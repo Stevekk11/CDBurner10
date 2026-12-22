@@ -336,31 +336,50 @@ public sealed partial class FileBrowserControl : UserControl
             ItemsAddRequested?.Invoke(this, paths);
     }
 
-    private async void FileListView_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
+    public const string InternalFilePathsFormat = "CDBurner10.InternalFilePaths";
+
+    public static bool CanAcceptDrop(DataPackageView dataView) =>
+        dataView.Contains(InternalFilePathsFormat) || dataView.Contains(StandardDataFormats.StorageItems);
+
+    public static async Task<List<string>> ExtractDroppedPathsAsync(DataPackageView dataView)
     {
-        var paths = e.Items.OfType<FileSystemEntryItem>().Select(i => i.FullPath).ToList();
-        if (paths.Count == 0) return;
-
-        e.Data.RequestedOperation = DataPackageOperation.Copy;
-        e.Data.SetText(string.Join("\n", paths));
-
-        var storageItems = new List<IStorageItem>();
-        foreach (var path in paths)
+        if (dataView.Contains(InternalFilePathsFormat))
         {
-            try
+            var raw = await dataView.GetDataAsync(InternalFilePathsFormat);
+            if (raw is string text)
             {
-                if (Directory.Exists(path))
-                    storageItems.Add(await StorageFolder.GetFolderFromPathAsync(path));
-                else if (File.Exists(path))
-                    storageItems.Add(await StorageFile.GetFileFromPathAsync(path));
-            }
-            catch
-            {
-                // Ignore if Storage API rejects path
+                return text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Where(p => !string.IsNullOrEmpty(p))
+                    .ToList();
             }
         }
 
-        if (storageItems.Count > 0)
-            e.Data.SetStorageItems(storageItems);
+        if (dataView.Contains(StandardDataFormats.StorageItems))
+        {
+            var items = await dataView.GetStorageItemsAsync();
+            return items.Select(i => i.Path)
+                .Where(p => !string.IsNullOrEmpty(p))
+                .ToList();
+        }
+
+        return [];
+    }
+
+    private void FileListView_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
+    {
+        var paths = e.Items.OfType<FileSystemEntryItem>()
+            .Select(i => i.FullPath)
+            .Where(p => !string.IsNullOrEmpty(p))
+            .ToList();
+        if (paths.Count == 0)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        e.Data.RequestedOperation = DataPackageOperation.Copy;
+        var payload = string.Join("\n", paths);
+        e.Data.SetData(InternalFilePathsFormat, payload);
+        e.Data.SetText(payload);
     }
 }

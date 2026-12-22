@@ -139,7 +139,7 @@ public sealed partial class AudioCompilationPage : Page
 
     private void TrackList_DragOver(object sender, DragEventArgs e)
     {
-        if (e.DataView.Contains(StandardDataFormats.StorageItems))
+        if (FileBrowserControl.CanAcceptDrop(e.DataView))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
             e.DragUIOverride.Caption = "Add to Audio CD";
@@ -149,9 +149,19 @@ public sealed partial class AudioCompilationPage : Page
 
     private async void TrackList_Drop(object sender, DragEventArgs e)
     {
-        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        var items = await e.DataView.GetStorageItemsAsync();
-        var paths = items.Select(i => i.Path).Where(p => !string.IsNullOrEmpty(p)).ToList();
+        if (!FileBrowserControl.CanAcceptDrop(e.DataView)) return;
+
+        List<string> paths;
+        var deferral = e.GetDeferral();
+        try
+        {
+            paths = await FileBrowserControl.ExtractDroppedPathsAsync(e.DataView);
+        }
+        finally
+        {
+            deferral.Complete();
+        }
+
         if (paths.Count > 0)
             await AddPathsAndReportErrorsAsync(paths);
     }

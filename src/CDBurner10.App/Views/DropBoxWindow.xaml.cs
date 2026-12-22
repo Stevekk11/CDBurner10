@@ -1,3 +1,4 @@
+using CDBurner10.App.Controls;
 using CDBurner10.App.Services;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
@@ -68,7 +69,7 @@ public sealed partial class DropBoxWindow : Window
 
     private void DropZone_DragOver(object sender, DragEventArgs e)
     {
-        if (e.DataView.Contains(StandardDataFormats.StorageItems))
+        if (FileBrowserControl.CanAcceptDrop(e.DataView))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
             e.DragUIOverride.Caption = Loc.T("Add to compilation");
@@ -85,10 +86,19 @@ public sealed partial class DropBoxWindow : Window
     private async void DropZone_Drop(object sender, DragEventArgs e)
     {
         DropBorder.Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
-        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        if (!FileBrowserControl.CanAcceptDrop(e.DataView)) return;
 
-        var items = await e.DataView.GetStorageItemsAsync();
-        var paths = items.Select(i => i.Path).Where(p => !string.IsNullOrEmpty(p)).ToList();
+        List<string> paths;
+        var deferral = e.GetDeferral();
+        try
+        {
+            paths = await FileBrowserControl.ExtractDroppedPathsAsync(e.DataView);
+        }
+        finally
+        {
+            deferral.Complete();
+        }
+
         if (paths.Count > 0)
         {
             StatusText.Text = Loc.F("Added {0} item(s)", paths.Count);
