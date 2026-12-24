@@ -63,7 +63,7 @@ jobs:
           if ($before -and $before -ne "0000000000000000000000000000000000000000") {
             git cat-file -e $before 2>$null
             if ($LASTEXITCODE -eq 0) {
-              $changedDocs = @(git diff --name-only $before "${{ github.sha }}" -- docs/)
+              $changedDocs = @(git diff --name-only $before "${{ github.sha }}" -- docs/ installer/build-game-wasm.ps1 installer/optical-order-wasm-bridge.cpp installer/optical-order/)
               $docsChangedInPush = $changedDocs.Count -gt 0
             }
           }

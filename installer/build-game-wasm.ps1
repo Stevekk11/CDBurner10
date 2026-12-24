@@ -71,42 +71,8 @@ try {
 
     $combinedCpp = Join-Path $buildTemp "optical_order_wasm.cpp"
     $objFile = Join-Path $buildTemp "optical_order_wasm.o"
-    $exportsFile = Join-Path $buildTemp "exports.txt"
 
     [System.IO.File]::WriteAllText($combinedCpp, $combinedSource, $utf8NoBom)
-
-    $exportedFunctions = @(
-        "_sim_init",
-        "_sim_get_drive_count",
-        "_sim_get_drive_name",
-        "_sim_get_drive_blurb",
-        "_sim_get_drive_quirk",
-        "_sim_get_drive_max_rpm",
-        "_sim_get_drive_has_burn_proof",
-        "_sim_get_tip_count",
-        "_sim_get_tip",
-        "_sim_get_disaster_count",
-        "_sim_get_disaster",
-        "_sim_select_drive",
-        "_sim_set_throttle",
-        "_sim_set_brake",
-        "_sim_set_seek_storm",
-        "_sim_set_auto_cav",
-        "_sim_set_anti_vib",
-        "_sim_set_auto_demo",
-        "_sim_shift_zone",
-        "_sim_eject",
-        "_sim_seek_blip",
-        "_sim_scratch",
-        "_sim_underrun",
-        "_sim_set_mic",
-        "_sim_set_volume",
-        "_sim_render",
-        "_sim_get_telemetry",
-        "_malloc",
-        "_free"
-    )
-    [System.IO.File]::WriteAllText($exportsFile, ($exportedFunctions -join ","), $utf8NoBom)
 
     if (-not (Test-Path -LiteralPath $OutDir)) {
         New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
@@ -126,7 +92,7 @@ try {
         '-sEXPORT_ES6' `
         '-sENVIRONMENT=web,worker' `
         '-sALLOW_MEMORY_GROWTH' `
-        "-sEXPORTED_FUNCTIONS=@$exportsFile" `
+        '-sEXPORTED_FUNCTIONS=_malloc,_free' `
         '-sEXPORTED_RUNTIME_METHODS=HEAPF32,HEAPF64,HEAP32,UTF8ToString'
     if ($LASTEXITCODE -ne 0) {
         throw "em++ link step failed with exit code $LASTEXITCODE."
