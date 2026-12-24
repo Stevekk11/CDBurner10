@@ -26,3 +26,5 @@ native/upscaler/libmpv-2.dll
 Thumbs.db
 .DS_Store
 .wrangler/
+docs/game/optical-order.js
+docs/game/optical-order.wasm

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script src="../theme.js?v=11.2.0"></script>
+  <title>Optical Order — Interactive Optical Drive Simulator | CDBurner10</title>
+  <meta name="description" content="Play Optical Order right in your browser: 16 physically simulated CD, DVD, and Blu-ray drives synthesized live at 96 kHz in WebAssembly. Spin up, seek, scratch, eject, and test BURN-Proof.">
+  <link rel="canonical" href="https://cdburner10.com/game/">
+  <link rel="icon" href="../assets/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="../styles.css?v=11.2.0">
+  <link rel="stylesheet" href="game.css?v=11.2.0">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="CDBurner10">
+  <meta property="og:title" content="Optical Order — Interactive Optical Drive Simulator">
+  <meta property="og:description" content="Spin, seek, scratch, eject, and burn 16 classic optical drives synthesized live in WebAssembly.">
+  <meta property="og:url" content="https://cdburner10.com/game/">
+  <meta property="og:image" content="https://cdburner10.com/assets/og-preview.png">
+</head>
+<body class="game-body">
+  <header class="site-header">
+    <div class="container nav-bar game-topbar">
+      <a class="btn btn-secondary btn-sm game-back-btn" href="../" id="back-to-site-btn">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        <span>Back to CDBurner10</span>
+      </a>
+      <div class="game-topbar-title">
+        <strong>Optical Order</strong>
+        <span class="game-topbar-sub">96 kHz WebAssembly Optical Drive Simulator</span>
+      </div>
+      <div class="game-topbar-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="audio-toggle-btn">Start Audio</button>
+        <button type="button" class="theme-toggle-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle color theme">
+          <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container game-main">
+    <section class="game-stage" aria-label="Optical drive simulator">
+      <div class="game-bay-card">
+        <div class="game-bay-header">
+          <div>
+            <h1 class="game-drive-name" id="drive-name">Loading Optical Order…</h1>
+            <p class="game-drive-blurb" id="drive-blurb">Initializing WebAssembly 96 kHz physical drive simulator.</p>
+          </div>
+          <div class="game-status-badges" id="status-badges" aria-live="polite">
+            <span class="game-pill" id="tray-pill">Tray Closed</span>
+            <span class="game-pill game-pill--accent" id="alert-pill" hidden></span>
+          </div>
+        </div>
+
+        <div class="game-bay-visual">
+          <div class="disc-bay" id="disc-bay">
+            <div class="disc-platter" id="disc-platter" aria-hidden="true">
+              <svg viewBox="0 0 200 200" width="176" height="176" class="disc-svg">
+                <defs>
+                  <radialGradient id="discGrad" cx="42%" cy="38%" r="65%">
+                    <stop offset="0%" stop-color="#e0f2fe"/>
+                    <stop offset="32%" stop-color="#93c5fd"/>
+                    <stop offset="62%" stop-color="#a5b4fc"/>
+                    <stop offset="100%" stop-color="#38bdf8"/>
+                  </radialGradient>
+                </defs>
+                <circle cx="100" cy="100" r="94" fill="url(#discGrad)" stroke="currentColor" stroke-opacity="0.28" stroke-width="3"/>
+                <path d="M100 100 L176 46 A94 94 0 0 1 190 124 Z" fill="#ffffff" fill-opacity="0.26"/>
+                <path d="M100 100 L24 154 A94 94 0 0 1 10 76 Z" fill="#ffffff" fill-opacity="0.2"/>
+                <circle cx="100" cy="100" r="34" fill="none" stroke="#0f172a" stroke-opacity="0.22" stroke-width="2"/>
+                <circle cx="100" cy="100" r="18" fill="var(--bg-elevated)" stroke="currentColor" stroke-opacity="0.4" stroke-width="2.5"/>
+                <line x1="100" y1="6" x2="100" y2="28" stroke="#0f172a" stroke-opacity="0.35" stroke-width="3" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="disc-readout">
+              <div class="rpm-readout"><span id="rpm-val">0</span> <small>RPM</small></div>
+              <div class="speed-readout"><span id="speed-val">0.0x</span> · <span id="mb-val">0.00 MB/s</span></div>
+              <div class="meta-readout">Zone <strong id="zone-val">IDLE</strong> · Track <strong id="track-val">00/99</strong></div>
+              <div class="meta-readout">Coasters <strong id="coasters-val">0</strong> · BURN-Proof Saves <strong id="saved-val">0</strong></div>
+            </div>
+          </div>
+
+          <div class="game-meters">
+            <div class="meter-row">
+              <span class="meter-label">Spindle RPM</span>
+              <div class="meter-track"><div class="meter-fill meter-fill--rpm" id="rpm-bar"></div></div>
+            </div>
+            <div class="meter-row">
+              <span class="meter-label">Burn Buffer</span>
+              <div class="meter-track"><div class="meter-fill meter-fill--buf" id="buf-bar"></div></div>
+              <span class="meter-num" id="buf-val">100%</span>
+            </div>
+            <div class="meter-row">
+              <span class="meter-label">Wobble / Vib</span>
+              <div class="meter-track"><div class="meter-fill meter-fill--wobble" id="wobble-bar"></div></div>
+            </div>
+            <div class="meter-row">
+              <span class="meter-label">Laser Track</span>
+              <div class="meter-track"><div class="meter-fill meter-fill--track" id="track-bar"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="game-notice" id="game-notice" role="status" aria-live="polite">
+          Click <strong>Start Audio</strong> (or press any drive control key) to power on the live 96 kHz synthesizer.
+        </div>
+
+        <div class="game-tip-box">
+          <span id="tip-text">Tip: Hold W or click Spin Up to rev the spindle into 48x jet mode.</span>
+          <button type="button" class="game-mini-btn" id="next-tip-btn">Next Tip (H)</button>
+        </div>
+      </div>
+
+      <div class="game-controls-card">
+        <div class="control-group">
+          <h2 class="control-heading">Primary Controls (Hold or Press)</h2>
+          <div class="control-row">
+            <button type="button" class="ctrl-btn ctrl-btn--primary" id="btn-spin" data-hold="spin">Spin Up <kbd>W</kbd></button>
+            <button type="button" class="ctrl-btn" id="btn-brake" data-hold="brake">Brake <kbd>S</kbd></button>
+            <button type="button" class="ctrl-btn" id="btn-storm" data-hold="storm">Seek Storm <kbd>V</kbd></button>
+            <button type="button" class="ctrl-btn" id="btn-blip">Seek Blip <kbd>Space</kbd></button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <h2 class="control-heading">Drive Chaos &amp; Mechanics</h2>
+          <div class="control-row">
+            <button type="button" class="ctrl-btn" id="btn-eject">Eject / Load <kbd>E</kbd></button>
+            <button type="button" class="ctrl-btn ctrl-btn--warn" id="btn-scratch">Scratch Disc <kbd>B</kbd></button>
+            <button type="button" class="ctrl-btn ctrl-btn--warn" id="btn-underrun">Drain Buffer <kbd>U</kbd></button>
+            <button type="button" class="ctrl-btn" id="btn-auto" aria-pressed="false">Auto-Demo <kbd>A</kbd></button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <h2 class="control-heading">Mode, Zones &amp; Mic</h2>
+          <div class="control-row">
+            <button type="button" class="ctrl-btn" id="btn-cav" aria-pressed="true">Mode: CAV <kbd>G</kbd></button>
+            <button type="button" class="ctrl-btn" id="btn-zdown">Zone − <kbd>Z</kbd></button>
+            <button type="button" class="ctrl-btn" id="btn-zup">Zone + <kbd>X</kbd></button>
+            <button type="button" class="ctrl-btn" id="btn-antivib" aria-pressed="true">BURN-Proof: ON <kbd>T</kbd></button>
+            <button type="button" class="ctrl-btn" id="btn-mic">Mic: Desk <kbd>C</kbd></button>
+          </div>
+        </div>
+
+        <div class="control-group control-group--inline">
+          <label class="volume-label" for="volume-slider">
+            <span>Volume <kbd>−</kbd>/<kbd>+</kbd></span>
+            <strong id="volume-val">80%</strong>
+          </label>
+          <input type="range" id="volume-slider" min="0" max="150" value="80" step="5">
+          <div class="speed-latches" aria-label="Hold target speed presets">
+            <span class="latches-label">Speed Latch:</span>
+            <button type="button" class="latch-btn" data-digit="0">0</button>
+            <button type="button" class="latch-btn" data-digit="2">2</button>
+            <button type="button" class="latch-btn" data-digit="5">5</button>
+            <button type="button" class="latch-btn" data-digit="7">7</button>
+            <button type="button" class="latch-btn" data-digit="9">9</button>
+          </div>
+        </div>
+      </div>
+
+      <section class="game-drives-card" aria-labelledby="drives-heading">
+        <div class="drives-header">
+          <h2 id="drives-heading" class="control-heading">16 Simulated Optical Drives (<kbd>←</kbd> <kbd>→</kbd>)</h2>
+          <a href="https://github.com/Meenic/firing-order" target="_blank" rel="noopener" class="release-changelog-link">Adapted from Firing Order (MIT) &rarr;</a>
+        </div>
+        <div class="drives-grid" id="drives-grid" role="listbox" aria-label="Optical drives"></div>
+      </section>
+    </section>
+  </main>
+
+  <script type="module" src="game.js?v=11.2.0"></script>
+</body>
+</html>

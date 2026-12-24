@@ -86,6 +86,15 @@ jobs:
           git commit -m "Update website release notes for v$shortVer"
           git push origin HEAD:"${{ github.ref_name }}"
 
+      - name: Setup Emscripten SDK
+        if: steps.gate.outputs.skip != 'true' && steps.sync.outputs.should_deploy == 'true'
+        uses: mymindstorm/setup-emsdk@v14
+
+      - name: Build Optical Order WASM module
+        if: steps.gate.outputs.skip != 'true' && steps.sync.outputs.should_deploy == 'true'
+        shell: pwsh
+        run: ./installer/build-game-wasm.ps1 -OutDir docs/game
+
       - name: Deploy website to Cloudflare Pages
         if: steps.gate.outputs.skip != 'true' && steps.sync.outputs.should_deploy == 'true'
         shell: pwsh

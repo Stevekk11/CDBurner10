@@ -161,6 +161,15 @@ jobs:
             Write-Host "Website docs/ already match v${{ steps.version.outputs.short_version }}."
           }
 
+      - name: Setup Emscripten SDK
+        if: steps.version.outputs.should_release == 'true'
+        uses: mymindstorm/setup-emsdk@v14
+
+      - name: Build Optical Order WASM module
+        if: steps.version.outputs.should_release == 'true'
+        shell: pwsh
+        run: ./installer/build-game-wasm.ps1 -OutDir docs/game
+
       - name: Deploy website to Cloudflare Pages
         if: steps.version.outputs.should_release == 'true'
         shell: pwsh
