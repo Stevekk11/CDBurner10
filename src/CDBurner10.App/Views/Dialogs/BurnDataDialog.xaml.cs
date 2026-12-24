@@ -190,6 +190,8 @@ public sealed partial class BurnDataDialog : ContentDialog
         });
 
         var mediaCategory = AppServices.Current.GetMediaCategoryForDrive(drive);
+        var mediaType = AppServices.Current.GetMediaTypeForDrive(drive);
+        var driveManufacturer = AppServices.GetDriveManufacturer(drive);
         var fileSystem = TelemetryMappers.MapFileSystem(burner.FileSystemType);
 
         try
@@ -207,7 +209,9 @@ public sealed partial class BurnDataDialog : ContentDialog
                 mediaCategory,
                 fileSystem,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                isVerifyEnabled: options.VerifyData);
+                isVerifyEnabled: options.VerifyData,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
 
             if (ShutdownCheckBox.IsChecked == true && !_cts.IsCancellationRequested)
             {
@@ -225,7 +229,9 @@ public sealed partial class BurnDataDialog : ContentDialog
                 fileSystem,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 isVerifyEnabled: options.VerifyData,
-                errorCategory: TelemetryErrorCategory.Cancelled);
+                errorCategory: TelemetryErrorCategory.Cancelled,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             AppendLog(Loc.T("Burn cancelled by user."));
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
             StatusInfoBar.Title = Loc.T("Burn Cancelled");
@@ -242,7 +248,9 @@ public sealed partial class BurnDataDialog : ContentDialog
                 fileSystem,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 isVerifyEnabled: options.VerifyData,
-                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             AppendLog($"{Loc.T("ERROR")}: {ex.Message}");
             StatusInfoBar.Severity = InfoBarSeverity.Error;
             StatusInfoBar.Title = Loc.T("Burn Failed");

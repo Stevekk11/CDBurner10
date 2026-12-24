@@ -603,6 +603,8 @@ public sealed partial class CopyDiscPage : Page
 
         var telemetryOp = toHardDisc ? TelemetryOperation.GrabDiscImage : TelemetryOperation.CopyDisc;
         var telemetryMedia = TelemetryMappers.MapMediaCategory(sourceMediaType);
+        var telemetryMediaType = TelemetryMappers.MapMediaType(sourceMediaType);
+        var driveManufacturer = AppServices.GetDriveManufacturer(sourceDrive);
 
         try
         {
@@ -722,7 +724,9 @@ public sealed partial class CopyDiscPage : Page
                     TelemetryOutcome.Succeeded,
                     telemetryMedia,
                     wantsMpg ? TelemetryFileSystem.VideoDvd : TelemetryFileSystem.None,
-                    durationSeconds: (int)sw.Elapsed.TotalSeconds);
+                    durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                    mediaType: telemetryMediaType,
+                    driveManufacturer: driveManufacturer);
             }
             else
             {
@@ -811,7 +815,9 @@ public sealed partial class CopyDiscPage : Page
                     telemetryOp,
                     TelemetryOutcome.Succeeded,
                     telemetryMedia,
-                    durationSeconds: (int)sw.Elapsed.TotalSeconds);
+                    durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                    mediaType: telemetryMediaType,
+                    driveManufacturer: driveManufacturer);
             }
         }
         catch (OperationCanceledException)
@@ -822,7 +828,9 @@ public sealed partial class CopyDiscPage : Page
                 TelemetryOutcome.Cancelled,
                 telemetryMedia,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryErrorCategory.Cancelled);
+                errorCategory: TelemetryErrorCategory.Cancelled,
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
             AppendLog($"Operation cancelled by user after {FormatHelper.FormatDuration(sw.Elapsed)}.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "Disc copy operation was cancelled.");
         }
@@ -834,7 +842,9 @@ public sealed partial class CopyDiscPage : Page
                 TelemetryOutcome.Failed,
                 telemetryMedia,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
             AppendLog($"ERROR after {FormatHelper.FormatDuration(sw.Elapsed)}: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Copy Failed", ex.Message);
         }

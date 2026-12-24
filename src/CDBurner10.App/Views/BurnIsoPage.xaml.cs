@@ -236,6 +236,8 @@ public sealed partial class BurnIsoPage : Page
         });
 
         var mediaCategory = AppServices.Current.GetMediaCategoryForDrive(drive);
+        var mediaType = AppServices.Current.GetMediaTypeForDrive(drive);
+        var driveManufacturer = AppServices.GetDriveManufacturer(drive);
 
         try
         {
@@ -248,7 +250,9 @@ public sealed partial class BurnIsoPage : Page
                 TelemetryOutcome.Succeeded,
                 mediaCategory,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                isVerifyEnabled: options.VerifyData);
+                isVerifyEnabled: options.VerifyData,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
 
             if (ShutdownCheckBox.IsChecked == true && !_cts.IsCancellationRequested)
             {
@@ -265,7 +269,9 @@ public sealed partial class BurnIsoPage : Page
                 mediaCategory,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 isVerifyEnabled: options.VerifyData,
-                errorCategory: TelemetryErrorCategory.Cancelled);
+                errorCategory: TelemetryErrorCategory.Cancelled,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             AppendLog("Burn cancelled by user.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "Image burn was cancelled.");
         }
@@ -278,7 +284,9 @@ public sealed partial class BurnIsoPage : Page
                 mediaCategory,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 isVerifyEnabled: options.VerifyData,
-                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             AppendLog($"ERROR: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Burn Failed", ex.Message);
         }

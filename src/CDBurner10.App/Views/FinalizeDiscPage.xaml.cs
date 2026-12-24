@@ -232,6 +232,8 @@ public sealed partial class FinalizeDiscPage : Page
             op.Report(p);
         });
 
+        var mediaType = AppServices.Current.GetMediaTypeForDrive(drive);
+        var driveManufacturer = AppServices.GetDriveManufacturer(drive);
         var sw = Stopwatch.StartNew();
         try
         {
@@ -252,7 +254,9 @@ public sealed partial class FinalizeDiscPage : Page
                 TelemetryOutcome.Succeeded,
                 TelemetryMediaCategory.Dvd,
                 TelemetryFileSystem.VideoDvd,
-                durationSeconds: (int)sw.Elapsed.TotalSeconds);
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             await AppServices.Current.RefreshDrivesAsync();
         }
         catch (OperationCanceledException)
@@ -264,7 +268,9 @@ public sealed partial class FinalizeDiscPage : Page
                 TelemetryMediaCategory.Dvd,
                 TelemetryFileSystem.VideoDvd,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryErrorCategory.Cancelled);
+                errorCategory: TelemetryErrorCategory.Cancelled,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
         }
         catch (Exception ex)
         {
@@ -275,7 +281,9 @@ public sealed partial class FinalizeDiscPage : Page
                 TelemetryMediaCategory.Dvd,
                 TelemetryFileSystem.VideoDvd,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             ShowStatus(InfoBarSeverity.Error, "Finalization Failed", ex.Message);
         }
         finally

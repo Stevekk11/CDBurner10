@@ -45,6 +45,65 @@ public enum TelemetryMediaCategory
     ImageFile
 }
 
+public enum TelemetryMediaType
+{
+    None,
+    CdRom,
+    CdR,
+    CdRw,
+    DvdRom,
+    DvdR,
+    DvdRw,
+    DvdRDl,
+    DvdPlusR,
+    DvdPlusRw,
+    DvdPlusRDl,
+    DvdRam,
+    BdRom,
+    BdR,
+    BdRDl,
+    BdRe,
+    HdDvdRom,
+    HdDvdR,
+    HdDvdRDl,
+    HdDvdRw
+}
+
+public enum TelemetryDriveManufacturer
+{
+    None,
+    Asus,
+    HitachiLg,
+    Panasonic,
+    Pioneer,
+    LiteOn,
+    ToshibaSamsung,
+    PhilipsLiteOn,
+    SonyOptiarc,
+    Sony,
+    Nec,
+    Plextor,
+    Teac,
+    Samsung,
+    Toshiba,
+    Philips,
+    Hp,
+    Dell,
+    Lenovo,
+    Apple,
+    Benq,
+    Buffalo,
+    Verbatim,
+    Aopen,
+    Ricoh,
+    Yamaha,
+    Mitsumi,
+    Memorex,
+    Msi,
+    Virtual,
+    Other
+}
+
 public enum TelemetryFileSystem
 {
     None,
@@ -108,7 +167,9 @@ public sealed record TelemetryOperationRecord(
     int DurationSeconds = 0,
     bool IsVerifyEnabled = false,
     bool IsLanExecution = false,
-    TelemetryErrorCategory ErrorCategory = TelemetryErrorCategory.None);
+    TelemetryErrorCategory ErrorCategory = TelemetryErrorCategory.None,
+    TelemetryMediaType MediaType = TelemetryMediaType.None,
+    TelemetryDriveManufacturer DriveManufacturer = TelemetryDriveManufacturer.None);
 
 public interface ITelemetryService : IDisposable
 {

@@ -285,6 +285,8 @@ public sealed partial class VideoDvdPage : Page
         });
 
         var telemetryMedia = targetDrive is null ? TelemetryMediaCategory.ImageFile : TelemetryMediaCategory.Dvd;
+        var telemetryMediaType = targetDrive is null ? TelemetryMediaType.None : AppServices.Current.GetMediaTypeForDrive(targetDrive);
+        var driveManufacturer = AppServices.GetDriveManufacturer(targetDrive);
         bool isVerify = targetDrive is not null && VerifyCheckBox.IsChecked == true;
 
         try
@@ -300,7 +302,9 @@ public sealed partial class VideoDvdPage : Page
                 telemetryMedia,
                 TelemetryFileSystem.VideoDvd,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                isVerifyEnabled: isVerify);
+                isVerifyEnabled: isVerify,
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
 
             if (allowShutdown && !_cts.IsCancellationRequested)
             {
@@ -318,7 +322,9 @@ public sealed partial class VideoDvdPage : Page
                 TelemetryFileSystem.VideoDvd,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 isVerifyEnabled: isVerify,
-                errorCategory: TelemetryErrorCategory.Cancelled);
+                errorCategory: TelemetryErrorCategory.Cancelled,
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
             AppendLog("Operation cancelled by user.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "DVD-Video operation was cancelled.");
         }
@@ -332,7 +338,9 @@ public sealed partial class VideoDvdPage : Page
                 TelemetryFileSystem.VideoDvd,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 isVerifyEnabled: isVerify,
-                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
             AppendLog($"ERROR: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Operation Failed", ex.Message);
         }

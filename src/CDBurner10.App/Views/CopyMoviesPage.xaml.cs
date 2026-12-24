@@ -728,7 +728,10 @@ public sealed partial class CopyMoviesPage : Page
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Copy Movies & Pictures"),
             Loc.F("Copying {0} file(s) to {1}...", selectedItems.Count, destFolder));
-        var telemetryMedia = AppServices.Current.GetMediaCategoryForDrive(SourceDriveComboBox.SelectedItem as DriveModel);
+        var sourceDrive = SourceDriveComboBox.SelectedItem as DriveModel;
+        var telemetryMedia = AppServices.Current.GetMediaCategoryForDrive(sourceDrive);
+        var telemetryMediaType = AppServices.Current.GetMediaTypeForDrive(sourceDrive);
+        var driveManufacturer = AppServices.GetDriveManufacturer(sourceDrive);
         var telemetryFs = convertLegacyToMp4 ? TelemetryFileSystem.Mp4 : TelemetryFileSystem.None;
         var sw = Stopwatch.StartNew();
 
@@ -786,7 +789,9 @@ public sealed partial class CopyMoviesPage : Page
                     TelemetryOutcome.Succeeded,
                     telemetryMedia,
                     telemetryFs,
-                    durationSeconds: (int)sw.Elapsed.TotalSeconds);
+                    durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                    mediaType: telemetryMediaType,
+                    driveManufacturer: driveManufacturer);
             }
             else
             {
@@ -800,7 +805,9 @@ public sealed partial class CopyMoviesPage : Page
                     telemetryMedia,
                     telemetryFs,
                     durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                    errorCategory: allFailed ? TelemetryErrorCategory.IoOrMedia : TelemetryErrorCategory.None);
+                    errorCategory: allFailed ? TelemetryErrorCategory.IoOrMedia : TelemetryErrorCategory.None,
+                    mediaType: telemetryMediaType,
+                    driveManufacturer: driveManufacturer);
             }
         }
         catch (OperationCanceledException)
@@ -817,7 +824,9 @@ public sealed partial class CopyMoviesPage : Page
                 telemetryMedia,
                 telemetryFs,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryErrorCategory.Cancelled);
+                errorCategory: TelemetryErrorCategory.Cancelled,
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
         }
         catch (Exception ex)
         {
@@ -833,7 +842,9 @@ public sealed partial class CopyMoviesPage : Page
                 telemetryMedia,
                 telemetryFs,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
         }
         finally
         {

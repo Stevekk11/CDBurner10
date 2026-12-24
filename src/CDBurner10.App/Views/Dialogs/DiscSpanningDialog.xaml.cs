@@ -110,6 +110,8 @@ public sealed partial class DiscSpanningDialog : ContentDialog
             Loc.T("Disc Spanning — Burn"),
             Loc.F("Burning '{0}' to {1}...", disc.VolumeName, drive.DisplayName));
         var mediaCategory = AppServices.Current.GetMediaCategoryForDrive(drive);
+        var mediaType = AppServices.Current.GetMediaTypeForDrive(drive);
+        var driveManufacturer = AppServices.GetDriveManufacturer(drive);
         var fileSystem = TelemetryMappers.MapFileSystem(disc.FileSystemType);
         var sw = Stopwatch.StartNew();
 
@@ -136,7 +138,9 @@ public sealed partial class DiscSpanningDialog : ContentDialog
                 TelemetryOutcome.Succeeded,
                 mediaCategory,
                 fileSystem,
-                durationSeconds: (int)sw.Elapsed.TotalSeconds);
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
         }
         catch (OperationCanceledException)
         {
@@ -147,7 +151,9 @@ public sealed partial class DiscSpanningDialog : ContentDialog
                 mediaCategory,
                 fileSystem,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryErrorCategory.Cancelled);
+                errorCategory: TelemetryErrorCategory.Cancelled,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
         }
         catch (Exception ex)
         {
@@ -158,7 +164,9 @@ public sealed partial class DiscSpanningDialog : ContentDialog
                 mediaCategory,
                 fileSystem,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             ShowStatus(InfoBarSeverity.Error, "Burn Failed", ex.Message);
         }
         finally

@@ -165,6 +165,8 @@ public sealed partial class EraseDiscPage : Page
         });
 
         var mediaCategory = TelemetryMappers.MapMediaCategory(_currentDisc.DiscType);
+        var mediaType = TelemetryMappers.MapMediaType(_currentDisc.DiscType);
+        var driveManufacturer = AppServices.GetDriveManufacturer(drive);
         var sw = Stopwatch.StartNew();
 
         try
@@ -176,7 +178,9 @@ public sealed partial class EraseDiscPage : Page
                 TelemetryOperation.EraseDisc,
                 TelemetryOutcome.Succeeded,
                 mediaCategory,
-                durationSeconds: (int)sw.Elapsed.TotalSeconds);
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
         }
         catch (OperationCanceledException)
         {
@@ -186,7 +190,9 @@ public sealed partial class EraseDiscPage : Page
                 TelemetryOutcome.Cancelled,
                 mediaCategory,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryErrorCategory.Cancelled);
+                errorCategory: TelemetryErrorCategory.Cancelled,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "Erase operation was cancelled.");
         }
         catch (Exception ex)
@@ -197,7 +203,9 @@ public sealed partial class EraseDiscPage : Page
                 TelemetryOutcome.Failed,
                 mediaCategory,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             ShowStatus(InfoBarSeverity.Error, "Erase Failed", ex.Message);
         }
         finally

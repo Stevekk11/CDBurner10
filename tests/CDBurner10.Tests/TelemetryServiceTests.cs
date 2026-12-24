@@ -122,6 +122,40 @@ public sealed class TelemetryServiceTests
         Assert.Equal(TelemetryMediaCategory.Dvd, TelemetryMappers.MapMediaCategory(OpticalDiscType.DvdPlusRDl));
         Assert.Equal(TelemetryMediaCategory.BluRay, TelemetryMappers.MapMediaCategory(OpticalDiscType.BdRe));
 
+        Assert.Equal(TelemetryMediaType.None, TelemetryMappers.MapMediaType(OpticalDiscType.None));
+        Assert.Equal(TelemetryMediaType.CdRom, TelemetryMappers.MapMediaType(OpticalDiscType.CdRom));
+        Assert.Equal(TelemetryMediaType.CdR, TelemetryMappers.MapMediaType(OpticalDiscType.CdR));
+        Assert.Equal(TelemetryMediaType.CdRw, TelemetryMappers.MapMediaType(OpticalDiscType.CdRw));
+        Assert.Equal(TelemetryMediaType.DvdRom, TelemetryMappers.MapMediaType(OpticalDiscType.DvdRom));
+        Assert.Equal(TelemetryMediaType.DvdR, TelemetryMappers.MapMediaType(OpticalDiscType.DvdR));
+        Assert.Equal(TelemetryMediaType.DvdRw, TelemetryMappers.MapMediaType(OpticalDiscType.DvdRw));
+        Assert.Equal(TelemetryMediaType.DvdRDl, TelemetryMappers.MapMediaType(OpticalDiscType.DvdRDl));
+        Assert.Equal(TelemetryMediaType.DvdPlusR, TelemetryMappers.MapMediaType(OpticalDiscType.DvdPlusR));
+        Assert.Equal(TelemetryMediaType.DvdPlusRw, TelemetryMappers.MapMediaType(OpticalDiscType.DvdPlusRw));
+        Assert.Equal(TelemetryMediaType.DvdPlusRDl, TelemetryMappers.MapMediaType(OpticalDiscType.DvdPlusRDl));
+        Assert.Equal(TelemetryMediaType.DvdRam, TelemetryMappers.MapMediaType(OpticalDiscType.DvdRam));
+        Assert.Equal(TelemetryMediaType.BdRom, TelemetryMappers.MapMediaType(OpticalDiscType.BdRom));
+        Assert.Equal(TelemetryMediaType.BdR, TelemetryMappers.MapMediaType(OpticalDiscType.BdR));
+        Assert.Equal(TelemetryMediaType.BdRDl, TelemetryMappers.MapMediaType(OpticalDiscType.BdRDl));
+        Assert.Equal(TelemetryMediaType.BdRe, TelemetryMappers.MapMediaType(OpticalDiscType.BdRe));
+        Assert.Equal("dvd_plus_r_dl", TelemetryMappers.ToSnakeCase(TelemetryMediaType.DvdPlusRDl));
+        Assert.Equal("bd_re", TelemetryMappers.ToSnakeCase(TelemetryMediaType.BdRe));
+        Assert.Equal("cd_r", TelemetryMappers.ToSnakeCase(TelemetryMediaType.CdR));
+
+        Assert.Equal(TelemetryDriveManufacturer.None, TelemetryMappers.MapDriveManufacturer(null, null));
+        Assert.Equal(TelemetryDriveManufacturer.Asus, TelemetryMappers.MapDriveManufacturer("ASUS", "BW-16D1HT"));
+        Assert.Equal(TelemetryDriveManufacturer.HitachiLg, TelemetryMappers.MapDriveManufacturer("HL-DT-ST", "BD-RE WH16NS60"));
+        Assert.Equal(TelemetryDriveManufacturer.Panasonic, TelemetryMappers.MapDriveManufacturer("MATSHITA", "BD-MLT UJ260AF"));
+        Assert.Equal(TelemetryDriveManufacturer.Pioneer, TelemetryMappers.MapDriveManufacturer("PIONEER", "BD-RW BDR-212U"));
+        Assert.Equal(TelemetryDriveManufacturer.LiteOn, TelemetryMappers.MapDriveManufacturer("ATAPI", "iHAS124 F"));
+        Assert.Equal(TelemetryDriveManufacturer.ToshibaSamsung, TelemetryMappers.MapDriveManufacturer("TSSTcorp", "CDDVDW SH-224DB"));
+        Assert.Equal(TelemetryDriveManufacturer.PhilipsLiteOn, TelemetryMappers.MapDriveManufacturer("PLDS", "DVD-RW DU8A5SH"));
+        Assert.Equal(TelemetryDriveManufacturer.Virtual, TelemetryMappers.MapDriveManufacturer("Msft", "Virtual DVD-ROM"));
+        Assert.Equal(TelemetryDriveManufacturer.Other, TelemetryMappers.MapDriveManufacturer("ACME-SECRET-SERIAL-12345", "MODEL-XYZ"));
+        Assert.Equal("hitachi_lg", TelemetryMappers.ToSnakeCase(TelemetryDriveManufacturer.HitachiLg));
+        Assert.Equal("panasonic", TelemetryMappers.ToSnakeCase(TelemetryDriveManufacturer.Panasonic));
+        Assert.Equal("other", TelemetryMappers.ToSnakeCase(TelemetryDriveManufacturer.Other));
+
         Assert.Equal(TelemetryFileSystem.Iso9660Joliet, TelemetryMappers.MapFileSystem(DataFileSystem.IsoJoliet));
         Assert.Equal(TelemetryFileSystem.Udf, TelemetryMappers.MapFileSystem(DataFileSystem.Udf));
 
@@ -237,7 +271,9 @@ public sealed class TelemetryServiceTests
             DurationSeconds: 42,
             IsVerifyEnabled: true,
             IsLanExecution: false,
-            ErrorCategory: TelemetryErrorCategory.IoOrMedia));
+            ErrorCategory: TelemetryErrorCategory.IoOrMedia,
+            MediaType: TelemetryMediaType.DvdPlusR,
+            DriveManufacturer: TelemetryDriveManufacturer.HitachiLg));
 
         service.TrackFeatureAction(TelemetryFeatureAction.CoverExportedPng, "10.8.4");
 
@@ -277,6 +313,8 @@ public sealed class TelemetryServiceTests
         Assert.Equal("burn_video_dvd", p1.GetProperty("operation").GetString());
         Assert.Equal("failed", p1.GetProperty("outcome").GetString());
         Assert.Equal("dvd", p1.GetProperty("media_category").GetString());
+        Assert.Equal("dvd_plus_r", p1.GetProperty("media_type").GetString());
+        Assert.Equal("hitachi_lg", p1.GetProperty("drive_manufacturer").GetString());
         Assert.Equal("video_dvd", p1.GetProperty("file_system").GetString());
         Assert.Equal("mpeg2", p1.GetProperty("encoder").GetString());
         Assert.Equal(42, p1.GetProperty("duration_seconds").GetInt32());

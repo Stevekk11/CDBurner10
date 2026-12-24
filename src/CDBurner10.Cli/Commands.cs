@@ -85,21 +85,23 @@ internal static class Commands
         var service = new DiscEraserService();
         var progress = new Progress<EraseProgress>(p => Console.WriteLine("{0}%", p.Percent));
         var mediaCategory = TelemetryMappers.MapMediaCategory(disc.DiscType);
+        var mediaType = TelemetryMappers.MapMediaType(disc.DiscType);
+        var driveManufacturer = TelemetryMappers.MapDriveManufacturer(drive.Vendor, drive.Product);
         var sw = Stopwatch.StartNew();
         try
         {
             service.EraseAsync(drive, fullErase: false, ejectAfterErase: false, progress).GetAwaiter().GetResult();
-            Program.TrackOperation(TelemetryOperation.EraseDisc, TelemetryOutcome.Succeeded, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds);
+            Program.TrackOperation(TelemetryOperation.EraseDisc, TelemetryOutcome.Succeeded, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds, mediaType: mediaType, driveManufacturer: driveManufacturer);
             Console.WriteLine("Finished erasing the disc.");
         }
         catch (OperationCanceledException)
         {
-            Program.TrackOperation(TelemetryOperation.EraseDisc, TelemetryOutcome.Cancelled, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled);
+            Program.TrackOperation(TelemetryOperation.EraseDisc, TelemetryOutcome.Cancelled, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled, mediaType: mediaType, driveManufacturer: driveManufacturer);
             throw;
         }
         catch (Exception ex)
         {
-            Program.TrackOperation(TelemetryOperation.EraseDisc, TelemetryOutcome.Failed, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+            Program.TrackOperation(TelemetryOperation.EraseDisc, TelemetryOutcome.Failed, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer);
             throw;
         }
     }
@@ -134,21 +136,24 @@ internal static class Commands
         });
 
         using var _ = SystemPowerHelper.PreventSleep("Burning ISO image");
-        var mediaCategory = TelemetryMappers.MapMediaCategory(drive.GetDiscInfo(refresh: false).DiscType);
+        var discType = drive.GetDiscInfo(refresh: false).DiscType;
+        var mediaCategory = TelemetryMappers.MapMediaCategory(discType);
+        var mediaType = TelemetryMappers.MapMediaType(discType);
+        var driveManufacturer = TelemetryMappers.MapDriveManufacturer(drive.Vendor, drive.Product);
         var sw = Stopwatch.StartNew();
         try
         {
             burner.BurnAsync(burnOptions, progress).GetAwaiter().GetResult();
-            Program.TrackOperation(TelemetryOperation.BurnIso, TelemetryOutcome.Succeeded, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds);
+            Program.TrackOperation(TelemetryOperation.BurnIso, TelemetryOutcome.Succeeded, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds, mediaType: mediaType, driveManufacturer: driveManufacturer);
         }
         catch (OperationCanceledException)
         {
-            Program.TrackOperation(TelemetryOperation.BurnIso, TelemetryOutcome.Cancelled, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled);
+            Program.TrackOperation(TelemetryOperation.BurnIso, TelemetryOutcome.Cancelled, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled, mediaType: mediaType, driveManufacturer: driveManufacturer);
             throw;
         }
         catch (Exception ex)
         {
-            Program.TrackOperation(TelemetryOperation.BurnIso, TelemetryOutcome.Failed, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+            Program.TrackOperation(TelemetryOperation.BurnIso, TelemetryOutcome.Failed, mediaCategory, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer);
             throw;
         }
     }
@@ -299,22 +304,25 @@ internal static class Commands
             burner.FileCount, FileSizeFormatter.Format(burner.TotalSizeBytes));
         using var __ = SystemPowerHelper.PreventSleep("Burning data disc");
         var fs = TelemetryMappers.MapFileSystem(burner.FileSystemType);
-        var mediaCategory = TelemetryMappers.MapMediaCategory(drive!.GetDiscInfo(refresh: false).DiscType);
+        var discType = drive!.GetDiscInfo(refresh: false).DiscType;
+        var mediaCategory = TelemetryMappers.MapMediaCategory(discType);
+        var mediaType = TelemetryMappers.MapMediaType(discType);
+        var driveManufacturer = TelemetryMappers.MapDriveManufacturer(drive.Vendor, drive.Product);
         var sw = Stopwatch.StartNew();
         try
         {
             burner.BurnAsync(burnOptions, progress).GetAwaiter().GetResult();
-            Program.TrackOperation(TelemetryOperation.BurnData, TelemetryOutcome.Succeeded, mediaCategory, fs, durationSeconds: (int)sw.Elapsed.TotalSeconds, isVerifyEnabled: burnOptions.VerifyData);
+            Program.TrackOperation(TelemetryOperation.BurnData, TelemetryOutcome.Succeeded, mediaCategory, fs, durationSeconds: (int)sw.Elapsed.TotalSeconds, isVerifyEnabled: burnOptions.VerifyData, mediaType: mediaType, driveManufacturer: driveManufacturer);
             Console.WriteLine("Burning data disc completed.");
         }
         catch (OperationCanceledException)
         {
-            Program.TrackOperation(TelemetryOperation.BurnData, TelemetryOutcome.Cancelled, mediaCategory, fs, durationSeconds: (int)sw.Elapsed.TotalSeconds, isVerifyEnabled: burnOptions.VerifyData, errorCategory: TelemetryErrorCategory.Cancelled);
+            Program.TrackOperation(TelemetryOperation.BurnData, TelemetryOutcome.Cancelled, mediaCategory, fs, durationSeconds: (int)sw.Elapsed.TotalSeconds, isVerifyEnabled: burnOptions.VerifyData, errorCategory: TelemetryErrorCategory.Cancelled, mediaType: mediaType, driveManufacturer: driveManufacturer);
             throw;
         }
         catch (Exception ex)
         {
-            Program.TrackOperation(TelemetryOperation.BurnData, TelemetryOutcome.Failed, mediaCategory, fs, durationSeconds: (int)sw.Elapsed.TotalSeconds, isVerifyEnabled: burnOptions.VerifyData, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+            Program.TrackOperation(TelemetryOperation.BurnData, TelemetryOutcome.Failed, mediaCategory, fs, durationSeconds: (int)sw.Elapsed.TotalSeconds, isVerifyEnabled: burnOptions.VerifyData, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer);
             throw;
         }
     }
@@ -364,21 +372,23 @@ internal static class Commands
         {
             if (p.Phase == BurnPhase.Burning) Console.WriteLine("{0}%", p.Percent);
         });
+        var mediaType = TelemetryMappers.MapMediaType(drive.GetDiscInfo(refresh: false).DiscType);
+        var driveManufacturer = TelemetryMappers.MapDriveManufacturer(drive.Vendor, drive.Product);
         var sw = Stopwatch.StartNew();
         try
         {
             burner.BurnAsync(compilation, burnOptions, progress).GetAwaiter().GetResult();
-            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Succeeded, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds);
+            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Succeeded, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, mediaType: mediaType, driveManufacturer: driveManufacturer);
             Console.WriteLine("Audio disc burned successfully.");
         }
         catch (OperationCanceledException)
         {
-            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Cancelled, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled);
+            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Cancelled, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled, mediaType: mediaType, driveManufacturer: driveManufacturer);
             throw;
         }
         catch (Exception ex)
         {
-            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Failed, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Failed, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer);
             throw;
         }
     }
@@ -458,21 +468,23 @@ internal static class Commands
 
         Console.WriteLine("Starting to write disc using folder \"{0}\"", videoDir);
         using var __ = SystemPowerHelper.PreventSleep("Burning Video DVD");
+        var mediaType = TelemetryMappers.MapMediaType(drive!.GetDiscInfo(refresh: false).DiscType);
+        var driveManufacturer = TelemetryMappers.MapDriveManufacturer(drive.Vendor, drive.Product);
         var sw = Stopwatch.StartNew();
         try
         {
             burner.BurnAsync(burnOptions, progress).GetAwaiter().GetResult();
-            Program.TrackOperation(TelemetryOperation.BurnVideoDvd, TelemetryOutcome.Succeeded, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds);
+            Program.TrackOperation(TelemetryOperation.BurnVideoDvd, TelemetryOutcome.Succeeded, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds, mediaType: mediaType, driveManufacturer: driveManufacturer);
             Console.WriteLine("Burning video disc completed.");
         }
         catch (OperationCanceledException)
         {
-            Program.TrackOperation(TelemetryOperation.BurnVideoDvd, TelemetryOutcome.Cancelled, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled);
+            Program.TrackOperation(TelemetryOperation.BurnVideoDvd, TelemetryOutcome.Cancelled, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled, mediaType: mediaType, driveManufacturer: driveManufacturer);
             throw;
         }
         catch (Exception ex)
         {
-            Program.TrackOperation(TelemetryOperation.BurnVideoDvd, TelemetryOutcome.Failed, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+            Program.TrackOperation(TelemetryOperation.BurnVideoDvd, TelemetryOutcome.Failed, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer);
             throw;
         }
     }
@@ -548,9 +560,37 @@ internal static class Commands
         bool deinterlace = !options.Flags.Contains("-no-deinterlace");
         var encoder = options.Flags.Contains("-sw") ? DvdVideoEncoder.Software : DvdVideoEncoder.Auto;
 
-        var mediaCategory = DvdVideoConverter.TryExtractDriveLetter(source, out _)
+        bool isOpticalSource = DvdVideoConverter.TryExtractDriveLetter(source, out char opticalDriveLetter);
+        var mediaCategory = isOpticalSource
             ? TelemetryMediaCategory.Dvd
             : TelemetryMediaCategory.ImageFile;
+        var mediaType = TelemetryMediaType.None;
+        var driveManufacturer = TelemetryDriveManufacturer.None;
+        if (isOpticalSource)
+        {
+            try
+            {
+                BurningEngine.Initialize();
+                try
+                {
+                    var matchingDrive = BurningEngine.Drives
+                        .FirstOrDefault(d => d.Letter.Equals(opticalDriveLetter.ToString(), StringComparison.OrdinalIgnoreCase));
+                    if (matchingDrive is not null)
+                    {
+                        mediaType = TelemetryMappers.MapMediaType(matchingDrive.GetDiscInfo(refresh: false).DiscType);
+                        driveManufacturer = TelemetryMappers.MapDriveManufacturer(matchingDrive.Vendor, matchingDrive.Product);
+                    }
+                }
+                finally
+                {
+                    BurningEngine.Uninitialize();
+                }
+            }
+            catch
+            {
+                // Telemetry probe must never block DVD-to-MP4 conversion.
+            }
+        }
         var telemetryEncoder = TelemetryEncoder.None;
         var sw = Stopwatch.StartNew();
 
@@ -593,19 +633,19 @@ internal static class Commands
             Console.WriteLine("Converting to \"{0}\"...", destination);
             using var _ = SystemPowerHelper.PreventSleep("Converting DVD to MP4");
             DvdVideoConverter.ConvertAsync(source, destination, info, mp4Options, progress).GetAwaiter().GetResult();
-            Program.TrackOperation(TelemetryOperation.DvdToMp4, TelemetryOutcome.Succeeded, mediaCategory, TelemetryFileSystem.Mp4, telemetryEncoder, durationSeconds: (int)sw.Elapsed.TotalSeconds);
+            Program.TrackOperation(TelemetryOperation.DvdToMp4, TelemetryOutcome.Succeeded, mediaCategory, TelemetryFileSystem.Mp4, telemetryEncoder, durationSeconds: (int)sw.Elapsed.TotalSeconds, mediaType: mediaType, driveManufacturer: driveManufacturer);
             Console.WriteLine("DVD to MP4 conversion completed.");
             return 0;
         }
         catch (OperationCanceledException)
         {
-            Program.TrackOperation(TelemetryOperation.DvdToMp4, TelemetryOutcome.Cancelled, mediaCategory, TelemetryFileSystem.Mp4, telemetryEncoder, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled);
+            Program.TrackOperation(TelemetryOperation.DvdToMp4, TelemetryOutcome.Cancelled, mediaCategory, TelemetryFileSystem.Mp4, telemetryEncoder, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled, mediaType: mediaType, driveManufacturer: driveManufacturer);
             Console.WriteLine("DVD to MP4 conversion cancelled.");
             return -1;
         }
         catch (Exception ex)
         {
-            Program.TrackOperation(TelemetryOperation.DvdToMp4, TelemetryOutcome.Failed, mediaCategory, TelemetryFileSystem.Mp4, telemetryEncoder, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+            Program.TrackOperation(TelemetryOperation.DvdToMp4, TelemetryOutcome.Failed, mediaCategory, TelemetryFileSystem.Mp4, telemetryEncoder, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer);
             Console.WriteLine("DVD to MP4 conversion failed: " + ex.Message);
             return -1;
         }
@@ -664,6 +704,8 @@ internal static class Commands
             }
         });
 
+        var mediaType = TelemetryMappers.MapMediaType(drive.GetDiscInfo(refresh: false).DiscType);
+        var driveManufacturer = TelemetryMappers.MapDriveManufacturer(drive.Vendor, drive.Product);
         var sw = Stopwatch.StartNew();
         try
         {
@@ -678,20 +720,20 @@ internal static class Commands
                 analysis,
                 progress).GetAwaiter().GetResult();
 
-            Program.TrackOperation(TelemetryOperation.FinalizeDvd, TelemetryOutcome.Succeeded, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds);
+            Program.TrackOperation(TelemetryOperation.FinalizeDvd, TelemetryOutcome.Succeeded, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds, mediaType: mediaType, driveManufacturer: driveManufacturer);
             Console.WriteLine("Finalized '{0}' ({1} title(s), {2} files, status={3}) in {4:0.1}s.",
                 result.VolumeLabel, result.TitlesFinalized, result.FilesMapped, result.DiscStatusAfter, result.Elapsed.TotalSeconds);
             return 0;
         }
         catch (OperationCanceledException)
         {
-            Program.TrackOperation(TelemetryOperation.FinalizeDvd, TelemetryOutcome.Cancelled, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled);
+            Program.TrackOperation(TelemetryOperation.FinalizeDvd, TelemetryOutcome.Cancelled, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled, mediaType: mediaType, driveManufacturer: driveManufacturer);
             Console.WriteLine("DVD finalization cancelled.");
             return -1;
         }
         catch (Exception ex)
         {
-            Program.TrackOperation(TelemetryOperation.FinalizeDvd, TelemetryOutcome.Failed, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+            Program.TrackOperation(TelemetryOperation.FinalizeDvd, TelemetryOutcome.Failed, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer);
             Console.WriteLine("DVD finalization failed: " + ex.Message);
             return -1;
         }

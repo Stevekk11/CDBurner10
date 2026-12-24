@@ -674,6 +674,8 @@ public sealed partial class VideoFromFilePanel : UserControl
         var telemetryMedia = targetDrive is null
             ? TelemetryMediaCategory.ImageFile
             : (_bluRay ? TelemetryMediaCategory.BluRay : TelemetryMediaCategory.Dvd);
+        var telemetryMediaType = targetDrive is null ? TelemetryMediaType.None : AppServices.Current.GetMediaTypeForDrive(targetDrive);
+        var driveManufacturer = AppServices.GetDriveManufacturer(targetDrive);
         var telemetryFs = _bluRay ? TelemetryFileSystem.BluRayBdmv : TelemetryFileSystem.VideoDvd;
         bool isVerify = targetDrive is not null && VerifyToggle.IsOn;
 
@@ -696,7 +698,9 @@ public sealed partial class VideoFromFilePanel : UserControl
                 telemetryMedia,
                 telemetryFs,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                isVerifyEnabled: isVerify);
+                isVerifyEnabled: isVerify,
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
         }
         catch (OperationCanceledException)
         {
@@ -708,7 +712,9 @@ public sealed partial class VideoFromFilePanel : UserControl
                 telemetryFs,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 isVerifyEnabled: isVerify,
-                errorCategory: TelemetryErrorCategory.Cancelled);
+                errorCategory: TelemetryErrorCategory.Cancelled,
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
             AppendLog("Operation cancelled by user.");
             string cancelMsg = _bluRay
                 ? "Video Blu-ray authoring operation was cancelled."
@@ -725,7 +731,9 @@ public sealed partial class VideoFromFilePanel : UserControl
                 telemetryFs,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 isVerifyEnabled: isVerify,
-                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
             AppendLog($"ERROR: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Operation Failed", ex.Message);
         }

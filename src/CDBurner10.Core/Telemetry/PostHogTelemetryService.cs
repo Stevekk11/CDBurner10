@@ -112,6 +112,8 @@ public sealed class PostHogTelemetryService : ITelemetryService
             ["operation"] = TelemetryMappers.ToSnakeCase(record.Operation),
             ["outcome"] = TelemetryMappers.ToSnakeCase(record.Outcome),
             ["media_category"] = TelemetryMappers.ToSnakeCase(record.MediaCategory),
+            ["media_type"] = TelemetryMappers.ToSnakeCase(record.MediaType),
+            ["drive_manufacturer"] = TelemetryMappers.ToSnakeCase(record.DriveManufacturer),
             ["file_system"] = TelemetryMappers.ToSnakeCase(record.FileSystem),
             ["encoder"] = TelemetryMappers.ToSnakeCase(record.Encoder),
             ["duration_seconds"] = Math.Max(0, record.DurationSeconds),

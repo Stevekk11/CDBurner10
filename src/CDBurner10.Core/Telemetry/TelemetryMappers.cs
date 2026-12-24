@@ -60,6 +60,67 @@ public static class TelemetryMappers
         _ => "none"
     };
 
+    public static string ToSnakeCase(TelemetryMediaType mediaType) => mediaType switch
+    {
+        TelemetryMediaType.None => "none",
+        TelemetryMediaType.CdRom => "cd_rom",
+        TelemetryMediaType.CdR => "cd_r",
+        TelemetryMediaType.CdRw => "cd_rw",
+        TelemetryMediaType.DvdRom => "dvd_rom",
+        TelemetryMediaType.DvdR => "dvd_r",
+        TelemetryMediaType.DvdRw => "dvd_rw",
+        TelemetryMediaType.DvdRDl => "dvd_r_dl",
+        TelemetryMediaType.DvdPlusR => "dvd_plus_r",
+        TelemetryMediaType.DvdPlusRw => "dvd_plus_rw",
+        TelemetryMediaType.DvdPlusRDl => "dvd_plus_r_dl",
+        TelemetryMediaType.DvdRam => "dvd_ram",
+        TelemetryMediaType.BdRom => "bd_rom",
+        TelemetryMediaType.BdR => "bd_r",
+        TelemetryMediaType.BdRDl => "bd_r_dl",
+        TelemetryMediaType.BdRe => "bd_re",
+        TelemetryMediaType.HdDvdRom => "hd_dvd_rom",
+        TelemetryMediaType.HdDvdR => "hd_dvd_r",
+        TelemetryMediaType.HdDvdRDl => "hd_dvd_r_dl",
+        TelemetryMediaType.HdDvdRw => "hd_dvd_rw",
+        _ => "none"
+    };
+
+    public static string ToSnakeCase(TelemetryDriveManufacturer manufacturer) => manufacturer switch
+    {
+        TelemetryDriveManufacturer.None => "none",
+        TelemetryDriveManufacturer.Asus => "asus",
+        TelemetryDriveManufacturer.HitachiLg => "hitachi_lg",
+        TelemetryDriveManufacturer.Panasonic => "panasonic",
+        TelemetryDriveManufacturer.Pioneer => "pioneer",
+        TelemetryDriveManufacturer.LiteOn => "lite_on",
+        TelemetryDriveManufacturer.ToshibaSamsung => "toshiba_samsung",
+        TelemetryDriveManufacturer.PhilipsLiteOn => "philips_lite_on",
+        TelemetryDriveManufacturer.SonyOptiarc => "sony_optiarc",
+        TelemetryDriveManufacturer.Sony => "sony",
+        TelemetryDriveManufacturer.Nec => "nec",
+        TelemetryDriveManufacturer.Plextor => "plextor",
+        TelemetryDriveManufacturer.Teac => "teac",
+        TelemetryDriveManufacturer.Samsung => "samsung",
+        TelemetryDriveManufacturer.Toshiba => "toshiba",
+        TelemetryDriveManufacturer.Philips => "philips",
+        TelemetryDriveManufacturer.Hp => "hp",
+        TelemetryDriveManufacturer.Dell => "dell",
+        TelemetryDriveManufacturer.Lenovo => "lenovo",
+        TelemetryDriveManufacturer.Apple => "apple",
+        TelemetryDriveManufacturer.Benq => "benq",
+        TelemetryDriveManufacturer.Buffalo => "buffalo",
+        TelemetryDriveManufacturer.Verbatim => "verbatim",
+        TelemetryDriveManufacturer.Aopen => "aopen",
+        TelemetryDriveManufacturer.Ricoh => "ricoh",
+        TelemetryDriveManufacturer.Yamaha => "yamaha",
+        TelemetryDriveManufacturer.Mitsumi => "mitsumi",
+        TelemetryDriveManufacturer.Memorex => "memorex",
+        TelemetryDriveManufacturer.Msi => "msi",
+        TelemetryDriveManufacturer.Virtual => "virtual",
+        TelemetryDriveManufacturer.Other => "other",
+        _ => "other"
+    };
+
     public static string ToSnakeCase(TelemetryFileSystem fileSystem) => fileSystem switch
     {
         TelemetryFileSystem.None => "none",
@@ -128,6 +189,218 @@ public static class TelemetryMappers
         }
 
         return TelemetryMediaCategory.Dvd;
+    }
+
+    public static TelemetryMediaType MapMediaType(OpticalDiscType discType)
+    {
+        if (discType == OpticalDiscType.None)
+            return TelemetryMediaType.None;
+
+        if ((discType & OpticalDiscType.BdRe) != 0) return TelemetryMediaType.BdRe;
+        if ((discType & OpticalDiscType.BdRDl) != 0) return TelemetryMediaType.BdRDl;
+        if ((discType & OpticalDiscType.BdR) != 0) return TelemetryMediaType.BdR;
+        if ((discType & OpticalDiscType.BdRom) != 0) return TelemetryMediaType.BdRom;
+        if ((discType & OpticalDiscType.HdDvdRw) != 0) return TelemetryMediaType.HdDvdRw;
+        if ((discType & OpticalDiscType.HdDvdRDl) != 0) return TelemetryMediaType.HdDvdRDl;
+        if ((discType & OpticalDiscType.HdDvdR) != 0) return TelemetryMediaType.HdDvdR;
+        if ((discType & OpticalDiscType.HdDvdRom) != 0) return TelemetryMediaType.HdDvdRom;
+        if ((discType & OpticalDiscType.DvdRam) != 0) return TelemetryMediaType.DvdRam;
+        if ((discType & OpticalDiscType.DvdPlusRDl) != 0) return TelemetryMediaType.DvdPlusRDl;
+        if ((discType & OpticalDiscType.DvdPlusRw) != 0) return TelemetryMediaType.DvdPlusRw;
+        if ((discType & OpticalDiscType.DvdPlusR) != 0) return TelemetryMediaType.DvdPlusR;
+        if ((discType & OpticalDiscType.DvdRDl) != 0) return TelemetryMediaType.DvdRDl;
+        if ((discType & OpticalDiscType.DvdRw) != 0) return TelemetryMediaType.DvdRw;
+        if ((discType & OpticalDiscType.DvdR) != 0) return TelemetryMediaType.DvdR;
+        if ((discType & OpticalDiscType.DvdRom) != 0) return TelemetryMediaType.DvdRom;
+        if ((discType & OpticalDiscType.CdRw) != 0) return TelemetryMediaType.CdRw;
+        if ((discType & OpticalDiscType.CdR) != 0) return TelemetryMediaType.CdR;
+        if ((discType & OpticalDiscType.CdRom) != 0) return TelemetryMediaType.CdRom;
+
+        return TelemetryMediaType.None;
+    }
+
+    /// <summary>
+    /// Maps a SCSI optical drive VendorId (and optionally ProductId when VendorId is generic like "ATAPI")
+    /// to a strictly allowlisted manufacturer enum. Never emits raw model numbers, firmware, or serials.
+    /// </summary>
+    public static TelemetryDriveManufacturer MapDriveManufacturer(string? vendor, string? product = null)
+    {
+        bool hasVendor = !string.IsNullOrWhiteSpace(vendor);
+        bool hasProduct = !string.IsNullOrWhiteSpace(product);
+        if (!hasVendor && !hasProduct)
+            return TelemetryDriveManufacturer.None;
+
+        if (hasVendor)
+        {
+            var matched = MatchManufacturerToken(vendor!.Trim());
+            if (matched != TelemetryDriveManufacturer.Other)
+                return matched;
+        }
+
+        if (hasProduct)
+        {
+            var matched = MatchManufacturerFromProduct(product!.Trim());
+            if (matched != TelemetryDriveManufacturer.Other)
+                return matched;
+        }
+
+        return TelemetryDriveManufacturer.Other;
+    }
+
+    private static TelemetryDriveManufacturer MatchManufacturerToken(string raw)
+    {
+        var upper = raw.ToUpperInvariant();
+
+        if (upper.Contains("HL-DT-ST", StringComparison.Ordinal) ||
+            upper.Contains("HLDTST", StringComparison.Ordinal) ||
+            upper.Contains("HITACHI-LG", StringComparison.Ordinal) ||
+            upper.Contains("HITACHI", StringComparison.Ordinal) ||
+            upper == "LG" || upper.StartsWith("LG ", StringComparison.Ordinal) || upper.StartsWith("LG-", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.HitachiLg;
+
+        if (upper.Contains("ASUS", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Asus;
+
+        if (upper.Contains("MATSHITA", StringComparison.Ordinal) ||
+            upper.Contains("MATSUSHITA", StringComparison.Ordinal) ||
+            upper.Contains("PANASONIC", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Panasonic;
+
+        if (upper.Contains("PIONEER", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Pioneer;
+
+        if (upper.Contains("TSST", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.ToshibaSamsung;
+
+        if (upper.Contains("PLDS", StringComparison.Ordinal) ||
+            upper.Contains("PBDS", StringComparison.Ordinal) ||
+            upper.Contains("PHILIPS & LITE-ON", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.PhilipsLiteOn;
+
+        if (upper.Contains("LITE-ON", StringComparison.Ordinal) ||
+            upper.Contains("LITEON", StringComparison.Ordinal) ||
+            upper.Contains("SLIMTYPE", StringComparison.Ordinal) ||
+            upper.Contains("JLMS", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.LiteOn;
+
+        if (upper.Contains("OPTIARC", StringComparison.Ordinal) ||
+            (upper.Contains("SONY", StringComparison.Ordinal) && upper.Contains("NEC", StringComparison.Ordinal)))
+            return TelemetryDriveManufacturer.SonyOptiarc;
+
+        if (upper.Contains("SONY", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Sony;
+
+        if (upper == "NEC" || upper.StartsWith("NEC ", StringComparison.Ordinal) || upper.StartsWith("NEC_", StringComparison.Ordinal) || upper.Contains("_NEC", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Nec;
+
+        if (upper.Contains("PLEXTOR", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Plextor;
+
+        if (upper.Contains("TEAC", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Teac;
+
+        if (upper.Contains("SAMSUNG", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Samsung;
+
+        if (upper.Contains("TOSHIBA", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Toshiba;
+
+        if (upper.Contains("PHILIPS", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Philips;
+
+        if (upper == "HP" || upper.StartsWith("HP ", StringComparison.Ordinal) || upper.StartsWith("HP-", StringComparison.Ordinal) || upper.Contains("HEWLETT", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Hp;
+
+        if (upper.Contains("DELL", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Dell;
+
+        if (upper.Contains("LENOVO", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Lenovo;
+
+        if (upper.Contains("APPLE", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Apple;
+
+        if (upper.Contains("BENQ", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Benq;
+
+        if (upper.Contains("BUFFALO", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Buffalo;
+
+        if (upper.Contains("VERBATIM", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Verbatim;
+
+        if (upper.Contains("AOPEN", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Aopen;
+
+        if (upper.Contains("RICOH", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Ricoh;
+
+        if (upper.Contains("YAMAHA", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Yamaha;
+
+        if (upper.Contains("MITSUMI", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Mitsumi;
+
+        if (upper.Contains("MEMOREX", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Memorex;
+
+        if (upper == "MSI" || upper.StartsWith("MSI ", StringComparison.Ordinal) || upper.StartsWith("MSI-", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Msi;
+
+        if (upper.Contains("MSFT", StringComparison.Ordinal) ||
+            upper.Contains("MICROSOFT", StringComparison.Ordinal) ||
+            upper.Contains("VIRTUAL", StringComparison.Ordinal) ||
+            upper.Contains("ELBY", StringComparison.Ordinal) ||
+            upper.Contains("DTSOFT", StringComparison.Ordinal) ||
+            upper.Contains("MAGICISO", StringComparison.Ordinal) ||
+            upper.Contains("POWERISO", StringComparison.Ordinal) ||
+            upper.Contains("VBOX", StringComparison.Ordinal) ||
+            upper.Contains("VMWARE", StringComparison.Ordinal) ||
+            upper.Contains("QEMU", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Virtual;
+
+        return TelemetryDriveManufacturer.Other;
+    }
+
+    private static TelemetryDriveManufacturer MatchManufacturerFromProduct(string product)
+    {
+        var direct = MatchManufacturerToken(product);
+        if (direct != TelemetryDriveManufacturer.Other)
+            return direct;
+
+        var upper = product.ToUpperInvariant();
+        if (upper.Contains("IHAS", StringComparison.Ordinal) ||
+            upper.Contains("IHBS", StringComparison.Ordinal) ||
+            upper.Contains("IHES", StringComparison.Ordinal) ||
+            upper.Contains("DH-", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.LiteOn;
+
+        if (upper.StartsWith("DRW-", StringComparison.Ordinal) ||
+            upper.StartsWith("BW-", StringComparison.Ordinal) ||
+            upper.StartsWith("BC-", StringComparison.Ordinal) ||
+            upper.StartsWith("SDRW-", StringComparison.Ordinal) ||
+            upper.StartsWith("SBW-", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Asus;
+
+        if (upper.StartsWith("BDR-", StringComparison.Ordinal) ||
+            upper.StartsWith("DVR-", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Pioneer;
+
+        if (upper.StartsWith("UJ-", StringComparison.Ordinal) ||
+            upper.StartsWith("UJDA", StringComparison.Ordinal) ||
+            upper.StartsWith("UJ8", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.Panasonic;
+
+        if (upper.Contains("WH16", StringComparison.Ordinal) ||
+            upper.Contains("BH16", StringComparison.Ordinal) ||
+            upper.Contains("GH24", StringComparison.Ordinal) ||
+            upper.Contains("GSA-", StringComparison.Ordinal) ||
+            upper.Contains("BP50", StringComparison.Ordinal) ||
+            upper.Contains("BP60", StringComparison.Ordinal) ||
+            upper.Contains("GP65", StringComparison.Ordinal))
+            return TelemetryDriveManufacturer.HitachiLg;
+
+        return TelemetryDriveManufacturer.Other;
     }
 
     public static TelemetryFileSystem MapFileSystem(DataFileSystem fileSystem) => fileSystem switch

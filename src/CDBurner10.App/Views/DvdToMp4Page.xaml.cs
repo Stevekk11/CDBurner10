@@ -923,7 +923,10 @@ public sealed partial class DvdToMp4Page : Page
             }
         });
 
+        var opticalDrive = IsOpticalMode ? SourceDriveComboBox.SelectedItem as DriveModel : null;
         var telemetryMedia = IsOpticalMode ? TelemetryMediaCategory.Dvd : TelemetryMediaCategory.ImageFile;
+        var telemetryMediaType = opticalDrive is null ? TelemetryMediaType.None : AppServices.Current.GetMediaTypeForDrive(opticalDrive);
+        var driveManufacturer = AppServices.GetDriveManufacturer(opticalDrive);
         var telemetryEncoder = TelemetryMappers.MapEncoder(encoderPref, resolvedEncoder);
 
         try
@@ -960,7 +963,9 @@ public sealed partial class DvdToMp4Page : Page
                 telemetryMedia,
                 TelemetryFileSystem.Mp4,
                 telemetryEncoder,
-                durationSeconds: (int)convertWatch.Elapsed.TotalSeconds);
+                durationSeconds: (int)convertWatch.Elapsed.TotalSeconds,
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
         }
         catch (OperationCanceledException)
         {
@@ -972,7 +977,9 @@ public sealed partial class DvdToMp4Page : Page
                 TelemetryFileSystem.Mp4,
                 telemetryEncoder,
                 durationSeconds: (int)convertWatch.Elapsed.TotalSeconds,
-                errorCategory: TelemetryErrorCategory.Cancelled);
+                errorCategory: TelemetryErrorCategory.Cancelled,
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
             ProgressStatusText.Text = Loc.T("Conversion cancelled.");
             AppendLog($"Conversion cancelled by user after {FormatHelper.FormatDuration(convertWatch.Elapsed)}.");
             ShowStatus(InfoBarSeverity.Warning, "Cancelled", "DVD to MP4 conversion was cancelled.");
@@ -987,7 +994,9 @@ public sealed partial class DvdToMp4Page : Page
                 TelemetryFileSystem.Mp4,
                 telemetryEncoder,
                 durationSeconds: (int)convertWatch.Elapsed.TotalSeconds,
-                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
+                mediaType: telemetryMediaType,
+                driveManufacturer: driveManufacturer);
             ProgressStatusText.Text = Loc.T("Conversion failed.");
             AppendLog($"ERROR after {FormatHelper.FormatDuration(convertWatch.Elapsed)}: {ex.Message}");
             ShowStatus(InfoBarSeverity.Error, "Conversion Failed", ex.Message);

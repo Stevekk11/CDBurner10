@@ -216,6 +216,8 @@ public sealed partial class RipAudioCdDialog : ContentDialog
             Loc.T("Rip Audio CD"),
             Loc.F("Ripping {0} track(s) from {1}...", selected.Count, drive.DisplayName));
         var sw = Stopwatch.StartNew();
+        var mediaType = AppServices.Current.GetMediaTypeForDrive(drive);
+        var driveManufacturer = AppServices.GetDriveManufacturer(drive);
 
         try
         {
@@ -287,7 +289,9 @@ public sealed partial class RipAudioCdDialog : ContentDialog
                     TelemetryMediaCategory.Cd,
                     TelemetryFileSystem.AudioCd,
                     durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                    errorCategory: TelemetryErrorCategory.IoOrMedia);
+                    errorCategory: TelemetryErrorCategory.IoOrMedia,
+                    mediaType: mediaType,
+                    driveManufacturer: driveManufacturer);
                 return null;
             }
 
@@ -301,7 +305,9 @@ public sealed partial class RipAudioCdDialog : ContentDialog
                 TelemetryOutcome.Succeeded,
                 TelemetryMediaCategory.Cd,
                 TelemetryFileSystem.AudioCd,
-                durationSeconds: (int)sw.Elapsed.TotalSeconds);
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             return new RipBatchOutcome(ripped, totalPaddedSectors, paddedTracks, skippedTracks);
         }
         catch (OperationCanceledException)
@@ -313,7 +319,9 @@ public sealed partial class RipAudioCdDialog : ContentDialog
                 TelemetryMediaCategory.Cd,
                 TelemetryFileSystem.AudioCd,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryErrorCategory.Cancelled);
+                errorCategory: TelemetryErrorCategory.Cancelled,
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             if (string.IsNullOrWhiteSpace(exportFolder))
             {
                 foreach (var tempFile in ripped)
@@ -338,7 +346,9 @@ public sealed partial class RipAudioCdDialog : ContentDialog
                 TelemetryMediaCategory.Cd,
                 TelemetryFileSystem.AudioCd,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
-                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
+                mediaType: mediaType,
+                driveManufacturer: driveManufacturer);
             StatusInfoBar.Severity = InfoBarSeverity.Error;
             StatusInfoBar.Title = Loc.T("Rip Failed");
             StatusInfoBar.Message = ex.Message;

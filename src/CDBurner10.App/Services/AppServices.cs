@@ -89,7 +89,9 @@ public sealed partial class AppServices : ObservableObject, IDisposable
         TelemetryEncoder encoder = TelemetryEncoder.None,
         int durationSeconds = 0,
         bool isVerifyEnabled = false,
-        TelemetryErrorCategory errorCategory = TelemetryErrorCategory.None)
+        TelemetryErrorCategory errorCategory = TelemetryErrorCategory.None,
+        TelemetryMediaType mediaType = TelemetryMediaType.None,
+        TelemetryDriveManufacturer driveManufacturer = TelemetryDriveManufacturer.None)
     {
         Telemetry.TrackOperationCompleted(new TelemetryOperationRecord(
             AppLaunchSource.Gui,
@@ -101,7 +103,9 @@ public sealed partial class AppServices : ObservableObject, IDisposable
             durationSeconds,
             isVerifyEnabled,
             IsLanExecution: false,
-            errorCategory));
+            errorCategory,
+            mediaType,
+            driveManufacturer));
     }
 
     public TelemetryMediaCategory GetMediaCategoryForDrive(DriveModel? drive)
@@ -114,6 +118,22 @@ public sealed partial class AppServices : ObservableObject, IDisposable
 
         return TelemetryMappers.MapMediaCategory(SelectedDriveDiscInfo.DiscType);
     }
+
+    public TelemetryMediaType GetMediaTypeForDrive(DriveModel? drive)
+    {
+        if (drive is null || !SelectedDriveDiscInfo.HasDisc)
+            return TelemetryMediaType.None;
+
+        if (!string.Equals(drive.Letter, SelectedDrive?.Letter, StringComparison.OrdinalIgnoreCase))
+            return TelemetryMediaType.None;
+
+        return TelemetryMappers.MapMediaType(SelectedDriveDiscInfo.DiscType);
+    }
+
+    public static TelemetryDriveManufacturer GetDriveManufacturer(DriveModel? drive) =>
+        drive is null
+            ? TelemetryDriveManufacturer.None
+            : TelemetryMappers.MapDriveManufacturer(drive.Vendor, drive.Product);
 
     private void TrackLanBatchCompleted(LanBatchExecution batch)
     {
