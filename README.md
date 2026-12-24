@@ -2,7 +2,7 @@
 
 **A free, 100% open-source 64-bit CD, DVD, and Blu-ray burning, ripping, and DVD archiving suite for Windows 10 and Windows 11.**
 
-Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces aging 32-bit disc utilities with a fast, modern native app — with zero adware, zero closed-source DLLs, and drop-in compatibility for classic CDBurnerXP projects and scripts.
+Built from the ground up on **.NET 10** and **WinUI 3**, CDBurner10 replaces aging 32-bit disc utilities with a fast, modern native app with zero adware, zero closed-source DLLs, and drop-in compatibility for classic CDBurnerXP projects and scripts.
 
 **Report issues** if you encounter any problems or have suggestions for improvement. Please do not report issues on unofficial sites or forums.
 
