@@ -5,8 +5,16 @@
     <link>https://cdburner10.com/releases/</link>
     <description>Latest CDBurner10 and CDBurner10 Upscaler releases — New, Improved, and Fixed notes for Windows 10 and 11.</description>
     <language>en-us</language>
-    <lastBuildDate>Mon, 21 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Sat, 26 Dec 2026 00:00:00 GMT</lastBuildDate>
     <atom:link href="https://cdburner10.com/releases/feed.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>CDBurner10 v11.3.0</title>
+      <link>https://cdburner10.com/releases/#v11.3.0</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v11.3.0</guid>
+      <pubDate>Sat, 26 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v11.3.0 since v11.2.0 (2 new, 6 improved, 3 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add interactive WebAssembly Optical Order game (/game/) built on deploy&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add Already embracing discs badge using max downloads across last 5 releases&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Bump version to 11.3&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Apply /game/ CSP header to directory URL as well as /game/*&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Unify and restyle footer links across all website and docs pages&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Remove code signing mentions from website&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Improved PostHog&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Enhance /releases changelog SEO, add Upscaler history, RSS feed, and /changelog redirect&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix Emscripten exported functions flag in build-game-wasm.ps1&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix formatting in README description&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix drag-and-drop freeze by populating drag data synchronously (refs #11)&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v11.3.0&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
     <item>
       <title>CDBurner10 v11.2.0</title>
       <link>https://cdburner10.com/releases/#v11.2.0</link>
@@ -198,14 +206,6 @@
       <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
       <category>CDBurner10</category>
       <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.2 since v10.8.1 (1 new, 1 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Implement in-app MSI auto-update from update notification&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Remove LanFeatureTests that hang in CI&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.2&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
-    </item>
-    <item>
-      <title>CDBurner10 v10.8.1</title>
-      <link>https://cdburner10.com/releases/#v10.8.1</link>
-      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.1</guid>
-      <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
-      <category>CDBurner10</category>
-      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.1 since v10.8.0 (1 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix crash when opening LAN Control tab and bump version to 10.8.1.0&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.1&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
     </item>
   </channel>
 </rss>
