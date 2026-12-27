@@ -13,7 +13,7 @@
       <guid isPermaLink="true">https://cdburner10.com/releases/#v11.4.0</guid>
       <pubDate>Sun, 27 Dec 2026 00:00:00 GMT</pubDate>
       <category>CDBurner10</category>
-      <description>&lt;p&gt;Changes shipped in CDBurner10 v11.4.0 since v11.3.0 (2 new, 1 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add audio_mode and failure_stage telemetry, repeated Audio CD failure banner with GitHub bug report, and bump to 11.4.0&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add ISO Editor (GUI, CLI --edit-iso, UDF via DiscUtils, atomic in-place save) (refs #12)&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Update readme Privacy section&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v11.4.0&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v11.4.0 since v11.3.0 (2 new).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add audio_mode and failure_stage telemetry, repeated Audio CD failure banner with GitHub bug report, and bump to 11.4.0&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add ISO Editor (GUI, CLI --edit-iso, UDF via DiscUtils, atomic in-place save) (refs #12)&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v11.4.0&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
     </item>
     <item>
       <title>CDBurner10 v11.3.0</title>
