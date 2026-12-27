@@ -194,6 +194,7 @@ dotnet publish src/CDBurner10.Upscaler/CDBurner10.Upscaler.csproj -c Release -p:
 
 ## Telemetry & Privacy
 
+### Thanks to it, I can investigate burning and ripping failures in the app from other users. It helps me a lot😊.
 CDBurner10 includes optional, privacy-first **PostHog** product telemetry that is **strictly opt-in and disabled by default** (`TelemetryEnabled: false` in `settings.json`):
 
 - **Consent & Control:** On first launch, a neutral prompt asks whether you want to **Allow** or **Decline** anonymous reports. You can toggle telemetry on or off anytime in **Settings → Telemetry & Privacy**, or click **Reset Anonymous ID** to rotate your random ID without linking old and new IDs. Opting out stops capture immediately and clears the stored ID.
