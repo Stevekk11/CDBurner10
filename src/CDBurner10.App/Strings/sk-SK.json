@@ -1777,5 +1777,8 @@
   "Boot Image Updated": "Spúšťací obraz aktualizovaný",
   "Using '{0}' on next save.": "Pri ďalšom uložení sa použije '{0}'.",
   "Boot Image Error": "Chyba spúšťacieho obrazu",
-  "All Files": "Všetky súbory"
+  "All Files": "Všetky súbory",
+  "Having repeated burn issues?": "Opakované problémy s napaľovaním?",
+  "Audio CD burning has failed {0} times in a row. You can report this bug on GitHub with the error details and stack trace included.": "Napaľovanie Audio CD zlyhalo {0}× po sebe. Túto chybu môžete nahlásiť na GitHube vrátane podrobností a výpisu zásobníka.",
+  "Report Bug on GitHub": "Nahlásiť chybu na GitHube"
 }

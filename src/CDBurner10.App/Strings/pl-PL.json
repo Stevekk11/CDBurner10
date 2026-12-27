@@ -1777,5 +1777,8 @@
   "Boot Image Updated": "Zaktualizowano obraz rozruchowy",
   "Using '{0}' on next save.": "Plik '{0}' zostanie użyty przy następnym zapisie.",
   "Boot Image Error": "Błąd obrazu rozruchowego",
-  "All Files": "Wszystkie pliki"
+  "All Files": "Wszystkie pliki",
+  "Having repeated burn issues?": "Powtarzające się problemy z nagrywaniem?",
+  "Audio CD burning has failed {0} times in a row. You can report this bug on GitHub with the error details and stack trace included.": "Nagrywanie płyty Audio CD nie powiodło się {0} razy z rzędu. Możesz zgłosić ten błąd w serwisie GitHub wraz ze szczegółami błędu i śladem stosu.",
+  "Report Bug on GitHub": "Zgłoś błąd na GitHubie"
 }

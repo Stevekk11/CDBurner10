@@ -14,6 +14,19 @@
         <StackPanel Spacing="14" Padding="0,4,12,4">
             <InfoBar x:Name="StatusInfoBar" IsOpen="False" IsClosable="False" />
 
+            <InfoBar
+                x:Name="RepeatedFailureInfoBar"
+                IsOpen="False"
+                IsClosable="False"
+                Severity="Error"
+                Title="Having repeated burn issues?">
+                <InfoBar.ActionButton>
+                    <Button
+                        Content="Report Bug on GitHub"
+                        Click="ReportBugButton_Click" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
             <!-- Phase 1: Audio Burn Options -->
             <StackPanel x:Name="OptionsPanel" Spacing="12">
                 <TextBlock

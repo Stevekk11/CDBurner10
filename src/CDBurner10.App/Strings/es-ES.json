@@ -1777,5 +1777,8 @@
   "Boot Image Updated": "Imagen de arranque actualizada",
   "Using '{0}' on next save.": "Se usará '{0}' en el próximo guardado.",
   "Boot Image Error": "Error de imagen de arranque",
-  "All Files": "Todos los archivos"
+  "All Files": "Todos los archivos",
+  "Having repeated burn issues?": "¿Problemas repetidos al grabar?",
+  "Audio CD burning has failed {0} times in a row. You can report this bug on GitHub with the error details and stack trace included.": "La grabación del CD de audio ha fallado {0} veces seguidas. Puede informar de este error en GitHub con los detalles y el seguimiento de pila incluidos.",
+  "Report Bug on GitHub": "Informar error en GitHub"
 }

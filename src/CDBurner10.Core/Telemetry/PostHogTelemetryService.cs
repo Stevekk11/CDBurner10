@@ -120,6 +120,8 @@ public sealed class PostHogTelemetryService : ITelemetryService
             ["is_verify_enabled"] = record.IsVerifyEnabled,
             ["is_lan_execution"] = record.IsLanExecution,
             ["error_category"] = TelemetryMappers.ToSnakeCase(record.ErrorCategory),
+            ["audio_mode"] = TelemetryMappers.ToSnakeCase(record.AudioMode),
+            ["failure_stage"] = TelemetryMappers.ToSnakeCase(record.FailureStage),
             ["$ip"] = null!,
             ["$geoip_disable"] = true
         };

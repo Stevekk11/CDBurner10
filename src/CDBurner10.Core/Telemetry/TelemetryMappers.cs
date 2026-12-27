@@ -146,6 +146,36 @@ public static class TelemetryMappers
         _ => "none"
     };
 
+    public static string ToSnakeCase(TelemetryAudioMode audioMode) => audioMode switch
+    {
+        TelemetryAudioMode.None => "none",
+        TelemetryAudioMode.Tao => "tao",
+        TelemetryAudioMode.Dao => "dao",
+        TelemetryAudioMode.CustomGaps => "custom_gaps",
+        TelemetryAudioMode.Crossfade => "crossfade",
+        _ => "none"
+    };
+
+    public static string ToSnakeCase(TelemetryFailureStage stage) => stage switch
+    {
+        TelemetryFailureStage.None => "none",
+        TelemetryFailureStage.Prepare => "prepare",
+        TelemetryFailureStage.Dao => "dao",
+        TelemetryFailureStage.DaoFallbackTao => "dao_fallback_tao",
+        TelemetryFailureStage.Tao => "tao",
+        TelemetryFailureStage.CloseSession => "close_session",
+        _ => "none"
+    };
+
+    public static TelemetryAudioMode MapAudioMode(AudioGapMode mode) => mode switch
+    {
+        AudioGapMode.TaoPause => TelemetryAudioMode.Tao,
+        AudioGapMode.DaoGapless => TelemetryAudioMode.Dao,
+        AudioGapMode.CustomGaps => TelemetryAudioMode.CustomGaps,
+        AudioGapMode.Crossfade => TelemetryAudioMode.Crossfade,
+        _ => TelemetryAudioMode.None
+    };
+
     public static string ToSnakeCase(TelemetryErrorCategory category) => category switch
     {
         TelemetryErrorCategory.None => "none",

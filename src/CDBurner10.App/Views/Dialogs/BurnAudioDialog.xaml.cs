@@ -5,8 +5,10 @@ using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Native;
 using CDBurner10.Core.Telemetry;
+using CDBurner10.Core.Utilities;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace CDBurner10.App.Views.Dialogs;
 
@@ -61,6 +63,56 @@ public sealed partial class BurnAudioDialog : ContentDialog
 
         PopulateSpeeds();
         UpdateGapInputs();
+        UpdateRepeatedFailureBanner();
+    }
+
+    private void UpdateRepeatedFailureBanner()
+    {
+        int failures = AppServices.Current.ConsecutiveAudioBurnFailures;
+        if (failures >= 3)
+        {
+            RepeatedFailureInfoBar.Title = Loc.T("Having repeated burn issues?");
+            RepeatedFailureInfoBar.Message = Loc.F(
+                "Audio CD burning has failed {0} times in a row. You can report this bug on GitHub with the error details and stack trace included.",
+                failures);
+            RepeatedFailureInfoBar.IsOpen = true;
+        }
+        else
+        {
+            RepeatedFailureInfoBar.IsOpen = false;
+        }
+    }
+
+    private void ReportBugButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ex = AppServices.Current.LastAudioBurnException;
+        if (ex is null) return;
+
+        string appVer = AppServices.AppVersionString;
+        string osVer = TelemetryMappers.GetSafeOsVersion();
+        bool isPortable = AppServices.Current.Settings.IsPortableMode;
+        string? context = AppServices.Current.LastAudioBurnContext;
+
+        string details = CrashReportBuilder.FormatExceptionDetails(ex, appVer, osVer, isPortable);
+        if (!string.IsNullOrWhiteSpace(context))
+            details = context + Environment.NewLine + Environment.NewLine + details;
+
+        try
+        {
+            var dp = new DataPackage();
+            dp.SetText(details);
+            Clipboard.SetContent(dp);
+        }
+        catch { }
+
+        string url = CrashReportBuilder.BuildGitHubIssueUrl(
+            ex,
+            appVer,
+            osVer,
+            isPortable,
+            titlePrefix: "[Bug]",
+            contextNote: context);
+        SettingsPage.OpenExternalUrl(url);
     }
 
     private void PopulateSpeeds()
@@ -179,10 +231,13 @@ public sealed partial class BurnAudioDialog : ContentDialog
 
         var mediaType = AppServices.Current.GetMediaTypeForDrive(drive);
         var driveManufacturer = AppServices.GetDriveManufacturer(drive);
+        var audioMode = TelemetryMappers.MapAudioMode(gapMode);
 
         try
         {
             await _burner.BurnAsync(_compilation, options, progress, _cts.Token);
+            AppServices.Current.ResetAudioBurnFailures();
+            UpdateRepeatedFailureBanner();
             AppendLog(Loc.T("Audio CD burned successfully."));
             StatusInfoBar.Severity = InfoBarSeverity.Success;
             StatusInfoBar.Title = Loc.T("Audio CD Burned");
@@ -196,7 +251,9 @@ public sealed partial class BurnAudioDialog : ContentDialog
                 TelemetryFileSystem.AudioCd,
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 mediaType: mediaType,
-                driveManufacturer: driveManufacturer);
+                driveManufacturer: driveManufacturer,
+                audioMode: audioMode,
+                failureStage: TelemetryFailureStage.None);
 
             if (ShutdownCheckBox.IsChecked == true && !_cts.IsCancellationRequested)
             {
@@ -215,7 +272,9 @@ public sealed partial class BurnAudioDialog : ContentDialog
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 errorCategory: TelemetryErrorCategory.Cancelled,
                 mediaType: mediaType,
-                driveManufacturer: driveManufacturer);
+                driveManufacturer: driveManufacturer,
+                audioMode: audioMode,
+                failureStage: _burner.LastFailureStage);
             AppendLog(Loc.T("Burn cancelled by user."));
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
             StatusInfoBar.Title = Loc.T("Cancelled");
@@ -225,6 +284,10 @@ public sealed partial class BurnAudioDialog : ContentDialog
         catch (Exception ex)
         {
             op.Fail(ex.Message);
+            var stage = _burner.LastFailureStage;
+            string contextNote = $"Audio CD burn failed repeatedly (mode: {TelemetryMappers.ToSnakeCase(audioMode)}, stage: {TelemetryMappers.ToSnakeCase(stage)}, media: {TelemetryMappers.ToSnakeCase(mediaType)}, drive: {TelemetryMappers.ToSnakeCase(driveManufacturer)}, cd_text: {options.EnableCdText}, finalize: {options.FinalizeDisc}).";
+            AppServices.Current.RecordAudioBurnFailure(ex, contextNote);
+            UpdateRepeatedFailureBanner();
             AppServices.Current.TrackOperationCompleted(
                 TelemetryOperation.BurnAudio,
                 TelemetryOutcome.Failed,
@@ -233,7 +296,9 @@ public sealed partial class BurnAudioDialog : ContentDialog
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex),
                 mediaType: mediaType,
-                driveManufacturer: driveManufacturer);
+                driveManufacturer: driveManufacturer,
+                audioMode: audioMode,
+                failureStage: stage);
             AppendLog($"{Loc.T("ERROR")}: {ex.Message}");
             StatusInfoBar.Severity = InfoBarSeverity.Error;
             StatusInfoBar.Title = Loc.T("Burn Failed");

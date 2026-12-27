@@ -127,6 +127,25 @@ public enum TelemetryEncoder
     Mpeg2
 }
 
+public enum TelemetryAudioMode
+{
+    None,
+    Tao,
+    Dao,
+    CustomGaps,
+    Crossfade
+}
+
+public enum TelemetryFailureStage
+{
+    None,
+    Prepare,
+    Dao,
+    DaoFallbackTao,
+    Tao,
+    CloseSession
+}
+
 public enum TelemetryErrorCategory
 {
     None,
@@ -170,7 +189,9 @@ public sealed record TelemetryOperationRecord(
     bool IsLanExecution = false,
     TelemetryErrorCategory ErrorCategory = TelemetryErrorCategory.None,
     TelemetryMediaType MediaType = TelemetryMediaType.None,
-    TelemetryDriveManufacturer DriveManufacturer = TelemetryDriveManufacturer.None);
+    TelemetryDriveManufacturer DriveManufacturer = TelemetryDriveManufacturer.None,
+    TelemetryAudioMode AudioMode = TelemetryAudioMode.None,
+    TelemetryFailureStage FailureStage = TelemetryFailureStage.None);
 
 public interface ITelemetryService : IDisposable
 {

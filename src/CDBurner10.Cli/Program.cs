@@ -21,7 +21,9 @@ internal static class Program
         bool isVerifyEnabled = false,
         TelemetryErrorCategory errorCategory = TelemetryErrorCategory.None,
         TelemetryMediaType mediaType = TelemetryMediaType.None,
-        TelemetryDriveManufacturer driveManufacturer = TelemetryDriveManufacturer.None)
+        TelemetryDriveManufacturer driveManufacturer = TelemetryDriveManufacturer.None,
+        TelemetryAudioMode audioMode = TelemetryAudioMode.None,
+        TelemetryFailureStage failureStage = TelemetryFailureStage.None)
     {
         _telemetry?.TrackOperationCompleted(new TelemetryOperationRecord(
             AppLaunchSource.Cli,
@@ -35,7 +37,9 @@ internal static class Program
             IsLanExecution: false,
             errorCategory,
             mediaType,
-            driveManufacturer));
+            driveManufacturer,
+            audioMode,
+            failureStage));
     }
 
     private static int Main(string[] args)

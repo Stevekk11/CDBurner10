@@ -81,6 +81,24 @@ public sealed partial class AppServices : ObservableObject, IDisposable
     public void TrackFeatureAction(TelemetryFeatureAction action) =>
         Telemetry.TrackFeatureAction(action, AppVersionString);
 
+    public int ConsecutiveAudioBurnFailures { get; private set; }
+    public Exception? LastAudioBurnException { get; private set; }
+    public string? LastAudioBurnContext { get; private set; }
+
+    public void RecordAudioBurnFailure(Exception exception, string contextNote)
+    {
+        ConsecutiveAudioBurnFailures++;
+        LastAudioBurnException = exception;
+        LastAudioBurnContext = contextNote;
+    }
+
+    public void ResetAudioBurnFailures()
+    {
+        ConsecutiveAudioBurnFailures = 0;
+        LastAudioBurnException = null;
+        LastAudioBurnContext = null;
+    }
+
     public void TrackOperationCompleted(
         TelemetryOperation operation,
         TelemetryOutcome outcome,
@@ -91,7 +109,9 @@ public sealed partial class AppServices : ObservableObject, IDisposable
         bool isVerifyEnabled = false,
         TelemetryErrorCategory errorCategory = TelemetryErrorCategory.None,
         TelemetryMediaType mediaType = TelemetryMediaType.None,
-        TelemetryDriveManufacturer driveManufacturer = TelemetryDriveManufacturer.None)
+        TelemetryDriveManufacturer driveManufacturer = TelemetryDriveManufacturer.None,
+        TelemetryAudioMode audioMode = TelemetryAudioMode.None,
+        TelemetryFailureStage failureStage = TelemetryFailureStage.None)
     {
         Telemetry.TrackOperationCompleted(new TelemetryOperationRecord(
             AppLaunchSource.Gui,
@@ -105,7 +125,9 @@ public sealed partial class AppServices : ObservableObject, IDisposable
             IsLanExecution: false,
             errorCategory,
             mediaType,
-            driveManufacturer));
+            driveManufacturer,
+            audioMode,
+            failureStage));
     }
 
     public TelemetryMediaCategory GetMediaCategoryForDrive(DriveModel? drive)

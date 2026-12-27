@@ -34,10 +34,11 @@ public static class CrashReportBuilder
         return sb.ToString();
     }
 
-    public static string BuildGitHubIssueTitle(Exception exception)
+    public static string BuildGitHubIssueTitle(Exception exception, string titlePrefix = "Crash")
     {
         ArgumentNullException.ThrowIfNull(exception);
 
+        string prefix = string.IsNullOrWhiteSpace(titlePrefix) ? "Crash" : titlePrefix.Trim();
         string typeName = exception.GetType().Name;
         string rawMessage = (exception.Message ?? string.Empty)
             .Replace('\r', ' ')
@@ -49,9 +50,10 @@ public static class CrashReportBuilder
         if (rawMessage.Length > maxMsgLen)
             rawMessage = rawMessage[..maxMsgLen].TrimEnd() + "...";
 
+        string sep = prefix.EndsWith(']') ? " " : ": ";
         return string.IsNullOrEmpty(rawMessage)
-            ? $"Crash: {typeName}"
-            : $"Crash: {typeName}: {rawMessage}";
+            ? $"{prefix}{sep}{typeName}"
+            : $"{prefix}{sep}{typeName}: {rawMessage}";
     }
 
     public static string BuildGitHubIssueUrl(
@@ -60,12 +62,18 @@ public static class CrashReportBuilder
         string osVersion,
         bool isPortable,
         int maxUrlLength = 7500,
-        DateTimeOffset? timestampUtc = null)
+        DateTimeOffset? timestampUtc = null,
+        string titlePrefix = "Crash",
+        string? contextNote = null)
     {
         ArgumentNullException.ThrowIfNull(exception);
 
-        string title = BuildGitHubIssueTitle(exception);
+        string title = BuildGitHubIssueTitle(exception, titlePrefix);
         string details = FormatExceptionDetails(exception, appVersion, osVersion, isPortable, timestampUtc);
+        if (!string.IsNullOrWhiteSpace(contextNote))
+        {
+            details = contextNote.Trim() + Environment.NewLine + Environment.NewLine + details;
+        }
 
         string BuildBody(string content) =>
             $"### Description\n" +

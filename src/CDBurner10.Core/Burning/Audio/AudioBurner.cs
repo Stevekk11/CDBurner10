@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using CDBurner10.Core.Audio;
 using CDBurner10.Core.Native;
 using CDBurner10.Core.Settings;
+using CDBurner10.Core.Telemetry;
 using CDBurner10.Core.Utilities;
 
 namespace CDBurner10.Core.Burning;
@@ -35,6 +36,7 @@ public sealed class AudioBurner
     private bool _isCancelled;
 
     public bool IsCancelled => _isCancelled;
+    public TelemetryFailureStage LastFailureStage { get; private set; } = TelemetryFailureStage.None;
 
     public Task BurnAsync(
         AudioCompilation compilation,
@@ -45,6 +47,7 @@ public sealed class AudioBurner
         return Task.Run(() =>
         {
             _isCancelled = false;
+            LastFailureStage = TelemetryFailureStage.Prepare;
             using var reg = ct.Register(Cancel);
 
             if (compilation.Tracks.Count == 0)
@@ -83,6 +86,7 @@ public sealed class AudioBurner
 
                         try
                         {
+                            LastFailureStage = TelemetryFailureStage.Dao;
                             ScsiOpticalDevice.BurnAudioDao(
                                 options.Drive.Letter,
                                 daoTracks,
@@ -97,11 +101,13 @@ public sealed class AudioBurner
                         catch (IOException) when (!ct.IsCancellationRequested)
                         {
                             // Fallback to IMAPI2 TAO if drive does not support SAO cue sheet
+                            LastFailureStage = TelemetryFailureStage.DaoFallbackTao;
                             BurnTaoImapi2(preparedPaths, options, progress, ct);
                         }
                     }
                     else
                     {
+                        LastFailureStage = TelemetryFailureStage.Tao;
                         BurnTaoImapi2(preparedPaths, options, progress, ct);
                     }
 
@@ -111,6 +117,7 @@ public sealed class AudioBurner
                     }
                 }
 
+                LastFailureStage = TelemetryFailureStage.None;
                 progress?.Report(new BurnProgress(
                     _isCancelled ? BurnPhase.Cancelled : BurnPhase.Completed,
                     100,
@@ -243,6 +250,7 @@ public sealed class AudioBurner
                     }
                 }
 
+                LastFailureStage = TelemetryFailureStage.CloseSession;
                 progress?.Report(new BurnProgress(BurnPhase.ClosingSession, 99, 100, Message: "Closing audio session..."));
                 tao.ReleaseMedia();
                 mediaPrepared = false;

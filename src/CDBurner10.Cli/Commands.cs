@@ -375,21 +375,22 @@ internal static class Commands
         });
         var mediaType = TelemetryMappers.MapMediaType(drive.GetDiscInfo(refresh: false).DiscType);
         var driveManufacturer = TelemetryMappers.MapDriveManufacturer(drive.Vendor, drive.Product);
+        var audioMode = TelemetryMappers.MapAudioMode(burnOptions.GapMode);
         var sw = Stopwatch.StartNew();
         try
         {
             burner.BurnAsync(compilation, burnOptions, progress).GetAwaiter().GetResult();
-            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Succeeded, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, mediaType: mediaType, driveManufacturer: driveManufacturer);
+            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Succeeded, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, mediaType: mediaType, driveManufacturer: driveManufacturer, audioMode: audioMode, failureStage: TelemetryFailureStage.None);
             Console.WriteLine("Audio disc burned successfully.");
         }
         catch (OperationCanceledException)
         {
-            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Cancelled, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled, mediaType: mediaType, driveManufacturer: driveManufacturer);
+            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Cancelled, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled, mediaType: mediaType, driveManufacturer: driveManufacturer, audioMode: audioMode, failureStage: burner.LastFailureStage);
             throw;
         }
         catch (Exception ex)
         {
-            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Failed, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer);
+            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Failed, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer, audioMode: audioMode, failureStage: burner.LastFailureStage);
             throw;
         }
     }

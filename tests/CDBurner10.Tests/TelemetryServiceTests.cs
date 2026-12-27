@@ -116,6 +116,25 @@ public sealed class TelemetryServiceTests
         Assert.Equal("iso9660_joliet", TelemetryMappers.ToSnakeCase(TelemetryFileSystem.Iso9660Joliet));
         Assert.Equal("cpu_libx264", TelemetryMappers.ToSnakeCase(TelemetryEncoder.CpuLibx264));
         Assert.Equal("legacy_dxp_imported", TelemetryMappers.ToSnakeCase(TelemetryFeatureAction.LegacyDxpImported));
+        Assert.Equal("tao", TelemetryMappers.ToSnakeCase(TelemetryAudioMode.Tao));
+        Assert.Equal("dao", TelemetryMappers.ToSnakeCase(TelemetryAudioMode.Dao));
+        Assert.Equal("custom_gaps", TelemetryMappers.ToSnakeCase(TelemetryAudioMode.CustomGaps));
+        Assert.Equal("crossfade", TelemetryMappers.ToSnakeCase(TelemetryAudioMode.Crossfade));
+        Assert.Equal(TelemetryAudioMode.Dao, TelemetryMappers.MapAudioMode(AudioGapMode.DaoGapless));
+        Assert.Equal("prepare", TelemetryMappers.ToSnakeCase(TelemetryFailureStage.Prepare));
+        Assert.Equal("dao_fallback_tao", TelemetryMappers.ToSnakeCase(TelemetryFailureStage.DaoFallbackTao));
+        Assert.Equal("close_session", TelemetryMappers.ToSnakeCase(TelemetryFailureStage.CloseSession));
+
+        var bugUrl = CDBurner10.Core.Utilities.CrashReportBuilder.BuildGitHubIssueUrl(
+            new IOException("Write failed"),
+            "11.3.0",
+            "10.0.22631",
+            isPortable: false,
+            titlePrefix: "[Bug]",
+            contextNote: "Audio CD burn failed repeatedly (mode: dao, stage: dao_fallback_tao).");
+        var decodedUrl = Uri.UnescapeDataString(bugUrl);
+        Assert.Contains("title=[Bug] IOException: Write failed", decodedUrl);
+        Assert.Contains("stage: dao_fallback_tao", decodedUrl);
 
         Assert.Equal(TelemetryMediaCategory.None, TelemetryMappers.MapMediaCategory(OpticalDiscType.None));
         Assert.Equal(TelemetryMediaCategory.Cd, TelemetryMappers.MapMediaCategory(OpticalDiscType.CdR));
@@ -273,7 +292,9 @@ public sealed class TelemetryServiceTests
             IsLanExecution: false,
             ErrorCategory: TelemetryErrorCategory.IoOrMedia,
             MediaType: TelemetryMediaType.DvdPlusR,
-            DriveManufacturer: TelemetryDriveManufacturer.HitachiLg));
+            DriveManufacturer: TelemetryDriveManufacturer.HitachiLg,
+            AudioMode: TelemetryAudioMode.Dao,
+            FailureStage: TelemetryFailureStage.DaoFallbackTao));
 
         service.TrackFeatureAction(TelemetryFeatureAction.CoverExportedPng, "10.8.4");
 
@@ -313,6 +334,8 @@ public sealed class TelemetryServiceTests
         Assert.Equal("burn_video_dvd", p1.GetProperty("operation").GetString());
         Assert.Equal("failed", p1.GetProperty("outcome").GetString());
         Assert.Equal("dvd", p1.GetProperty("media_category").GetString());
+        Assert.Equal("dao", p1.GetProperty("audio_mode").GetString());
+        Assert.Equal("dao_fallback_tao", p1.GetProperty("failure_stage").GetString());
         Assert.Equal("dvd_plus_r", p1.GetProperty("media_type").GetString());
         Assert.Equal("hitachi_lg", p1.GetProperty("drive_manufacturer").GetString());
         Assert.Equal("video_dvd", p1.GetProperty("file_system").GetString());
