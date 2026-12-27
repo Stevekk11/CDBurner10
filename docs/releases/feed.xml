@@ -5,8 +5,16 @@
     <link>https://cdburner10.com/releases/</link>
     <description>Latest CDBurner10 and CDBurner10 Upscaler releases — New, Improved, and Fixed notes for Windows 10 and 11.</description>
     <language>en-us</language>
-    <lastBuildDate>Sat, 26 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Sun, 27 Dec 2026 00:00:00 GMT</lastBuildDate>
     <atom:link href="https://cdburner10.com/releases/feed.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>CDBurner10 v11.4.0</title>
+      <link>https://cdburner10.com/releases/#v11.4.0</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v11.4.0</guid>
+      <pubDate>Sun, 27 Dec 2026 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v11.4.0 since v11.3.0 (2 new, 1 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add audio_mode and failure_stage telemetry, repeated Audio CD failure banner with GitHub bug report, and bump to 11.4.0&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add ISO Editor (GUI, CLI --edit-iso, UDF via DiscUtils, atomic in-place save) (refs #12)&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Update readme Privacy section&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v11.4.0&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
     <item>
       <title>CDBurner10 v11.3.0</title>
       <link>https://cdburner10.com/releases/#v11.3.0</link>
@@ -198,14 +206,6 @@
       <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
       <category>CDBurner10</category>
       <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.3 since v10.8.2 (2 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Move LAN operations into existing sidebar tools and update translations and README&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Removed useless tests&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.3&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
-    </item>
-    <item>
-      <title>CDBurner10 v10.8.2</title>
-      <link>https://cdburner10.com/releases/#v10.8.2</link>
-      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.2</guid>
-      <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
-      <category>CDBurner10</category>
-      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.2 since v10.8.1 (1 new, 1 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Implement in-app MSI auto-update from update notification&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Remove LanFeatureTests that hang in CI&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.2&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
     </item>
   </channel>
 </rss>
