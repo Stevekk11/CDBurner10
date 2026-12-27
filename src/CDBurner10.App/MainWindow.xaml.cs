@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
         ["copy"] = typeof(CopyDiscPage),
         ["erase"] = typeof(EraseDiscPage),
         ["convert"] = typeof(ConvertIsoPage),
+        ["isoeditor"] = typeof(IsoEditorPage),
         ["mp4"] = typeof(DvdToMp4Page),
         ["movies"] = typeof(CopyMoviesPage),
         ["finalize"] = typeof(FinalizeDiscPage),

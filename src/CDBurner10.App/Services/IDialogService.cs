@@ -1,4 +1,5 @@
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Iso;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -32,6 +33,9 @@ public interface IDialogService
     Task<bool> ShowCdTextAndGapsDialogAsync(XamlRoot xamlRoot, AudioCompilation compilation, AudioTrackItem? selectedTrack);
     Task<IReadOnlyList<string>?> ShowSplitCueDialogAsync(XamlRoot xamlRoot);
     Task<IReadOnlyList<string>?> ShowRipAudioCdDialogAsync(XamlRoot xamlRoot, DriveModel? drive);
+
+    // ISO Editor Dialogs
+    Task<bool> ShowIsoBootRecordDialogAsync(XamlRoot xamlRoot, IsoEditorSession session);
 
 #if ENABLE_TELEMETRY
     Task<bool> ShowTelemetryConsentDialogAsync(XamlRoot xamlRoot);
@@ -150,6 +154,9 @@ public class DefaultDialogService : IDialogService
 
     public virtual Task<IReadOnlyList<string>?> ShowRipAudioCdDialogAsync(XamlRoot xamlRoot, DriveModel? drive) =>
         Task.FromResult<IReadOnlyList<string>?>(null);
+
+    public virtual Task<bool> ShowIsoBootRecordDialogAsync(XamlRoot xamlRoot, IsoEditorSession session) =>
+        Task.FromResult(false);
 
 #if ENABLE_TELEMETRY
     public virtual Task<bool> ShowTelemetryConsentDialogAsync(XamlRoot xamlRoot) =>

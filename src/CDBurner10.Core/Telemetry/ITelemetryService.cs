@@ -16,6 +16,7 @@ public enum TelemetryOperation
     SplitCue,
     BurnIso,
     ConvertImageToIso,
+    EditIso,
     GrabDiscImage,
     CopyDisc,
     BurnVideoDvd,

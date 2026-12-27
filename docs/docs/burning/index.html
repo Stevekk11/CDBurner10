@@ -169,6 +169,17 @@
         <li><strong>Dismiss Anytime:</strong> Right-click and choose <strong>Close DropBox</strong>, or click <strong>DropBox</strong> in the sidebar again to toggle it off.</li>
       </ul>
 
+      <h2 id="iso-editor">ISO Editor</h2>
+      <p>
+        Open <strong>Tools &rarr; ISO Editor</strong> (or <strong>Quick Utilities &rarr; ISO Editor</strong> on the Home page) to inspect, extract, and modify existing <code>.iso</code> images or build new ones without extracting unchanged files to temporary folders.
+      </p>
+      <ul>
+        <li><strong>Filesystem Support:</strong> Reads ISO9660, Joliet Unicode, Rock Ridge indicators, and UDF-only images (via <code>LTRData.DiscUtils.Udf</code>), plus multi-entry El Torito boot catalogs (BIOS + UEFI).</li>
+        <li><strong>In-Place &amp; Save As:</strong> Add files/folders (including drag &amp; drop), create folders, rename, remove, edit metadata and boot images, extract items or boot records, and save atomically in place or as a new <code>.iso</code>.</li>
+        <li><strong>Multi-Boot Safety Warning:</strong> Windows IMAPI2FS writes one boot image per saved ISO; when opening a dual BIOS + UEFI image, the editor lists and extracts all entries and warns before saving.</li>
+        <li><strong>CLI Support:</strong> Use <code>cdbxpcmd --edit-iso -iso:image.iso</code> with <code>-list</code>, <code>-extract:</code>, <code>-extract-boot:</code>, <code>-file[dir]:</code>, <code>-folder[dir]:</code>, <code>-mkdir:</code>, <code>-remove:</code>, <code>-rename:old=new</code>, <code>-name:</code>, <code>-boot:</code>, <code>-remove-boot</code>, and optional <code>-out:</code>.</li>
+      </ul>
+
       <h2 id="iso-images">ISO Images, Conversion &amp; Erasing</h2>
       <ul>
         <li><strong>Burn &amp; Grab ISO:</strong> <code>ImageBurner</code> writes raw <code>.iso</code> streams directly with automatic <code>ForceOverwrite</code> for <code>DVD+RW</code>, <code>BD-RE</code>, and <code>DVD-RAM</code>. <code>DiscGrabber</code> images discs to <code>.iso</code> with configurable hardware error correction and retry counts (<code>CopyReadRetries</code>).</li>
@@ -269,6 +280,7 @@
       <ul>
         <li><a href="#data-discs">Data Discs &amp; Filesystems</a></li>
         <li><a href="#dropbox">Floating DropBox</a></li>
+        <li><a href="#iso-editor">ISO Editor</a></li>
         <li><a href="#iso-images">ISO Images &amp; Erasing</a></li>
         <li><a href="#audio-cd">Audio CD Burning &amp; Ripping</a></li>
         <li><a href="#dvd-video">DVD-Video Authoring</a></li>

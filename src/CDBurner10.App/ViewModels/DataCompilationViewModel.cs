@@ -29,6 +29,7 @@ public sealed class DiscListItem
     public string ModifiedDisplay => Item.ModificationDate.ToString("yyyy-MM-dd HH:mm");
     public string SourcePath => Item switch
     {
+        VirtualFile vf when vf.IsVirtualBacked => Loc.T("ISO Image"),
         VirtualFile vf => vf.SourcePath,
         VirtualFolder vd => vd.SourcePath,
         _ => string.Empty

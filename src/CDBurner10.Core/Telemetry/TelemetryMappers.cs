@@ -28,6 +28,7 @@ public static class TelemetryMappers
         TelemetryOperation.SplitCue => "split_cue",
         TelemetryOperation.BurnIso => "burn_iso",
         TelemetryOperation.ConvertImageToIso => "convert_image_to_iso",
+        TelemetryOperation.EditIso => "edit_iso",
         TelemetryOperation.GrabDiscImage => "grab_disc_image",
         TelemetryOperation.CopyDisc => "copy_disc",
         TelemetryOperation.BurnVideoDvd => "burn_video_dvd",

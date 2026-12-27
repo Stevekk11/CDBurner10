@@ -505,7 +505,7 @@ public sealed class GenericDataBurner
         finally
         {
             _activeFormat = null;
-            foreach (var s in openedStreams) Imapi2Interop.SafeRelease(s);
+            ReleaseOpenedStreams(openedStreams);
             Imapi2Interop.SafeRelease(imageStream);
             Imapi2Interop.SafeRelease(result);
             Imapi2Interop.SafeRelease(fsi);
@@ -557,7 +557,7 @@ public sealed class GenericDataBurner
             }
             finally
             {
-                foreach (var s in openedStreams) Imapi2Interop.SafeRelease(s);
+                ReleaseOpenedStreams(openedStreams);
                 Imapi2Interop.SafeRelease(imageStream);
                 Imapi2Interop.SafeRelease(result);
                 Imapi2Interop.SafeRelease(fsi);
@@ -652,18 +652,45 @@ public sealed class GenericDataBurner
         return cleaned.Length > maxLength ? cleaned[..maxLength] : cleaned;
     }
 
+    private static void ReleaseOpenedStreams(List<IStream> openedStreams)
+    {
+        foreach (var s in openedStreams)
+        {
+            if (s is IDisposable d)
+                d.Dispose();
+            else
+                Imapi2Interop.SafeRelease(s);
+        }
+        openedStreams.Clear();
+    }
+
     private void ApplyBootImage(IFileSystemImage fsi, List<IStream> openedStreams)
     {
-        if (!BootImage.Enabled || string.IsNullOrWhiteSpace(BootImage.FileName) || !File.Exists(BootImage.FileName))
+        if (!BootImage.Enabled)
             return;
 
-        Imapi2Interop.SHCreateStreamOnFileEx(
-            BootImage.FileName,
-            Imapi2Interop.StgmRead | Imapi2Interop.StgmShareDenyWrite,
-            0,
-            false,
-            null,
-            out var bootStream);
+        IStream bootStream;
+        if (BootImage.OpenReadStream is not null)
+        {
+            bootStream = new CDBurner10.Core.Iso.ManagedReadOnlyIStream(
+                BootImage.OpenReadStream(),
+                string.IsNullOrWhiteSpace(BootImage.FileName) ? "boot.img" : BootImage.FileName);
+        }
+        else if (!string.IsNullOrWhiteSpace(BootImage.FileName) && File.Exists(BootImage.FileName))
+        {
+            Imapi2Interop.SHCreateStreamOnFileEx(
+                BootImage.FileName,
+                Imapi2Interop.StgmRead | Imapi2Interop.StgmShareDenyWrite,
+                0,
+                false,
+                null,
+                out bootStream);
+        }
+        else
+        {
+            return;
+        }
+
         openedStreams.Add(bootStream);
 
         var boot = Imapi2Interop.CreateBootOptions();
@@ -683,17 +710,29 @@ public sealed class GenericDataBurner
 
         foreach (var file in files)
         {
-            if (file.IsImported || string.IsNullOrWhiteSpace(file.SourcePath) || !File.Exists(file.SourcePath))
+            if (file.IsImported)
+                continue;
+
+            bool hasVirtualStream = file.OpenReadStream is not null;
+            if (!hasVirtualStream && (string.IsNullOrWhiteSpace(file.SourcePath) || !File.Exists(file.SourcePath)))
                 continue;
 
             string safeName = file.Name.Length > FileNameMaxLength ? file.Name[..FileNameMaxLength] : file.Name;
-            Imapi2Interop.SHCreateStreamOnFileEx(
-                file.SourcePath,
-                Imapi2Interop.StgmRead | Imapi2Interop.StgmShareDenyWrite,
-                0,
-                false,
-                null,
-                out var stream);
+            IStream stream;
+            if (hasVirtualStream)
+            {
+                stream = new CDBurner10.Core.Iso.ManagedReadOnlyIStream(file.OpenReadStream!(), safeName);
+            }
+            else
+            {
+                Imapi2Interop.SHCreateStreamOnFileEx(
+                    file.SourcePath,
+                    Imapi2Interop.StgmRead | Imapi2Interop.StgmShareDenyWrite,
+                    0,
+                    false,
+                    null,
+                    out stream);
+            }
             openedStreams.Add(stream);
 
             try
@@ -720,6 +759,11 @@ public sealed class GenericDataBurner
                 {
                     item.CreationTime = CustomFileDateTime;
                     item.LastModifiedTime = CustomFileDateTime;
+                }
+                else if (hasVirtualStream && file.ModificationDate != default)
+                {
+                    item.CreationTime = file.ModificationDate;
+                    item.LastModifiedTime = file.ModificationDate;
                 }
             }
             catch { }

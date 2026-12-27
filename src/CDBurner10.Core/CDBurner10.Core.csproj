@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <PackageReference Include="libse" Version="5.4.0" />
+    <PackageReference Include="LTRData.DiscUtils.Udf" Version="1.0.93" />
     <PackageReference Include="NAudio" Version="3.4.0-preview.2" />
     <PackageReference Include="PostHog" Version="2.33.1" Condition="'$(EnableTelemetry)' == 'true'" />
     <PackageReference Include="SkiaSharp" Version="4.159.0" />

@@ -1,0 +1,70 @@
+<ContentDialog
+    x:Class="CDBurner10.App.Views.Dialogs.IsoBootRecordDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="El Torito Boot Record"
+    CloseButtonText="Close"
+    DefaultButton="Close">
+    <ScrollViewer MaxHeight="520" MinWidth="480">
+        <StackPanel Spacing="12" Padding="0,4,10,4">
+            <InfoBar x:Name="StatusInfoBar" IsOpen="False" IsClosable="True" />
+
+            <InfoBar
+                x:Name="MultiBootInfoBar"
+                IsOpen="False"
+                IsClosable="False"
+                Severity="Warning"
+                Title="Multiple Boot Entries Detected" />
+
+            <StackPanel Spacing="6">
+                <TextBlock Text="Detected Boot Entries" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock
+                    x:Name="NoBootEntriesText"
+                    Text="No bootable El Torito records in this ISO image."
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ListView
+                    x:Name="BootEntriesList"
+                    MaxHeight="180"
+                    SelectionMode="Single"
+                    SelectionChanged="BootEntriesList_SelectionChanged">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Padding="4,4" Spacing="2">
+                                <TextBlock Text="{Binding Header}" FontWeight="SemiBold" FontSize="13" />
+                                <TextBlock Text="{Binding Details}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+
+                <Button
+                    x:Name="ExtractBootButton"
+                    Content="Extract Selected Boot Image..."
+                    IsEnabled="False"
+                    Click="ExtractBootButton_Click" />
+            </StackPanel>
+
+            <MenuFlyoutSeparator />
+
+            <StackPanel Spacing="8">
+                <TextBlock Text="Active Output Boot Image" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock
+                    x:Name="ActiveBootSummaryText"
+                    TextWrapping="Wrap"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button
+                        Content="Set / Replace Boot Image..."
+                        Click="ReplaceBootButton_Click" />
+                    <Button
+                        x:Name="RemoveBootButton"
+                        Content="Remove Boot Image"
+                        Click="RemoveBootButton_Click" />
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

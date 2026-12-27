@@ -14,7 +14,8 @@ internal enum CliCommand
     BurnIso,
     WaitForDisc,
     DvdToMp4,
-    Finalize
+    Finalize,
+    EditIso
 }
 
 internal readonly record struct FileFolderArgument(string SourcePath, string TargetPath)

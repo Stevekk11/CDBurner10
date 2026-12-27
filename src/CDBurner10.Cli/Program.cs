@@ -73,6 +73,11 @@ internal static class Program
                 return Commands.DvdToMp4(options);
             }
 
+            if (options.Command == CliCommand.EditIso)
+            {
+                return Commands.EditIso(options);
+            }
+
             try
             {
                 BurningEngine.Initialize();

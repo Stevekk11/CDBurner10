@@ -39,6 +39,10 @@ public sealed class BootImageOptions
     public int Platform { get; set; } = 0; // 0 = 80x86, 1 = PowerPC, 2 = Mac
     public int LoadSegment { get; set; } = 0x7C0;
     public int SectorsToLoad { get; set; } = 1;
+    /// <summary>
+    /// Optional factory for reading boot image bytes directly from an open ISO image.
+    /// </summary>
+    public Func<Stream>? OpenReadStream { get; set; }
 
     public BootImageOptions Clone() => new()
     {
@@ -47,7 +51,8 @@ public sealed class BootImageOptions
         EmulationType = EmulationType,
         Platform = Platform,
         LoadSegment = LoadSegment,
-        SectorsToLoad = SectorsToLoad
+        SectorsToLoad = SectorsToLoad,
+        OpenReadStream = OpenReadStream
     };
 }
 

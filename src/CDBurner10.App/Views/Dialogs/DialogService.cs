@@ -1,5 +1,6 @@
 using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Iso;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -114,6 +115,13 @@ public sealed class DialogService : DefaultDialogService
         return await dialog.ShowAsync() == ContentDialogResult.Primary && dialog.RippedFiles.Count > 0
             ? dialog.RippedFiles
             : null;
+    }
+
+    public override async Task<bool> ShowIsoBootRecordDialogAsync(XamlRoot xamlRoot, IsoEditorSession session)
+    {
+        var dialog = Prepare(new IsoBootRecordDialog(session), xamlRoot);
+        await dialog.ShowAsync();
+        return dialog.Changed;
     }
 
     public async Task ShowAboutDialogAsync(XamlRoot xamlRoot)

@@ -25,8 +25,19 @@ public sealed class VirtualFile : VirtualItem
 {
     public string SourcePath { get; set; } = string.Empty;
     public long FileSizeBytes { get; set; }
+    /// <summary>
+    /// Optional factory for reading file bytes from a virtual source (e.g., an open ISO image)
+    /// without unpacking the file to disk first.
+    /// </summary>
+    public Func<Stream>? OpenReadStream { get; set; }
+    public bool IsVirtualBacked => OpenReadStream is not null;
     public override bool IsFolder => false;
     public override long SizeBytes => FileSizeBytes;
+
+    public Stream OpenRead() =>
+        OpenReadStream is not null
+            ? OpenReadStream()
+            : File.OpenRead(SourcePath);
 
     public VirtualFile() { }
 

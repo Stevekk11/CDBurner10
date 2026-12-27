@@ -4,6 +4,7 @@ using CDBurner10.Core.Audio;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Ripping;
 using CDBurner10.Core.Dvd;
+using CDBurner10.Core.Iso;
 using CDBurner10.Core.Native;
 using CDBurner10.Core.Telemetry;
 using CDBurner10.Core.Utilities;
@@ -736,6 +737,270 @@ internal static class Commands
             Program.TrackOperation(TelemetryOperation.FinalizeDvd, TelemetryOutcome.Failed, TelemetryMediaCategory.Dvd, TelemetryFileSystem.VideoDvd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer);
             Console.WriteLine("DVD finalization failed: " + ex.Message);
             return -1;
+        }
+    }
+
+    public static int EditIso(CommandLineOptions options)
+    {
+        if (!options.Arguments.TryGetValue("-iso", out var isoPath) || string.IsNullOrWhiteSpace(isoPath))
+        {
+            Console.WriteLine("Error: -iso:<path> is required.");
+            return -1;
+        }
+
+        if (!File.Exists(isoPath))
+        {
+            Console.WriteLine("Error: ISO file not found: {0}", isoPath);
+            return -1;
+        }
+
+        var sw = Stopwatch.StartNew();
+        using var session = new IsoEditorSession();
+        var telemetryFs = TelemetryFileSystem.None;
+
+        try
+        {
+            session.Open(isoPath);
+            telemetryFs = TelemetryMappers.MapFileSystem(session.Burner.FileSystemType);
+
+            if (session.HasMultipleBootEntries)
+            {
+                Console.WriteLine("Warning: This ISO has multiple El Torito boot entries ({0}). Saving will only keep the primary boot entry.",
+                    session.BootCatalog!.BootableCount);
+            }
+
+            if (options.Flags.Contains("-list"))
+            {
+                Console.WriteLine("Volume: {0}", session.Burner.VolumeName);
+                Console.WriteLine("File systems: {0}", session.VolumeInfo?.FileSystemsDisplay ?? "ISO9660");
+                Console.WriteLine("Files: {0}, Folders: {1}, Total: {2}",
+                    session.Burner.FileCount, session.Burner.FolderCount, FileSizeFormatter.Format(session.Burner.TotalSizeBytes));
+                if (session.BootCatalog is not null)
+                {
+                    foreach (var entry in session.BootCatalog.Entries)
+                    {
+                        Console.WriteLine("Boot #{0}: {1}, {2}, {3}{4}",
+                            entry.Index + 1,
+                            entry.PlatformDisplay,
+                            entry.EmulationDisplay,
+                            FileSizeFormatter.Format(entry.SizeBytes),
+                            entry.IsDefault ? " [Default]" : string.Empty);
+                    }
+                }
+                PrintVirtualFolder(session.RootFolder, "");
+            }
+
+            if (options.Arguments.TryGetValue("-extract-boot", out var bootOutPath) && !string.IsNullOrWhiteSpace(bootOutPath))
+            {
+                var primary = session.BootCatalog?.PrimaryEntry;
+                if (primary is null)
+                {
+                    Console.WriteLine("Error: This ISO does not contain an El Torito boot image.");
+                    return -1;
+                }
+                session.ExtractBootImageAsync(primary, bootOutPath).GetAwaiter().GetResult();
+                Console.WriteLine("Extracted boot image to: {0}", bootOutPath);
+            }
+
+            if (options.Arguments.TryGetValue("-extract", out var extractVirtual) && !string.IsNullOrWhiteSpace(extractVirtual))
+            {
+                if (!options.Arguments.TryGetValue("-dest", out var destPath) || string.IsNullOrWhiteSpace(destPath))
+                {
+                    Console.WriteLine("Error: -dest:<path> is required with -extract:<virtualPath>.");
+                    return -1;
+                }
+
+                var item = session.FindItemByVirtualPath(extractVirtual);
+                if (item is null)
+                {
+                    Console.WriteLine("Error: Item not found in ISO: {0}", extractVirtual);
+                    return -1;
+                }
+
+                if (item is VirtualFile vf)
+                    session.ExtractFileAsync(vf, destPath).GetAwaiter().GetResult();
+                else if (item is VirtualFolder vd)
+                    session.ExtractFolderAsync(vd, destPath).GetAwaiter().GetResult();
+
+                Console.WriteLine("Extracted '{0}' to '{1}'.", extractVirtual, destPath);
+            }
+
+            bool modified = false;
+
+            if (options.Arguments.TryGetValue("-udf", out var udfArg))
+            {
+                session.Burner.SetFileSystemType(DataFileSystem.Udf);
+                session.Burner.UdfVersion = udfArg switch
+                {
+                    "2.6" => UdfVersion.V2_60,
+                    "2.5" => UdfVersion.V2_50,
+                    "2.01" => UdfVersion.V2_01,
+                    "2.0" => UdfVersion.V2_00,
+                    "1.5" => UdfVersion.V1_50,
+                    _ => UdfVersion.V1_02
+                };
+                session.MarkDirty();
+                modified = true;
+                telemetryFs = TelemetryFileSystem.Udf;
+            }
+            else if (options.Arguments.TryGetValue("-format", out var formatArg) &&
+                     formatArg.Equals("iso", StringComparison.OrdinalIgnoreCase))
+            {
+                session.Burner.SetFileSystemType(DataFileSystem.IsoJoliet);
+                session.MarkDirty();
+                modified = true;
+                telemetryFs = TelemetryFileSystem.Iso9660Joliet;
+            }
+
+            if (options.Arguments.TryGetValue("-name", out var newLabel) && !string.IsNullOrWhiteSpace(newLabel))
+            {
+                session.Burner.VolumeName = newLabel.Trim();
+                session.MarkDirty();
+                modified = true;
+            }
+
+            if (options.Arguments.TryGetValue("-mkdir", out var mkdirPath) && !string.IsNullOrWhiteSpace(mkdirPath))
+            {
+                session.Burner.NewFolder(mkdirPath);
+                session.MarkDirty();
+                modified = true;
+            }
+
+            if (options.Arguments.TryGetValue("-remove", out var removeArg) && !string.IsNullOrWhiteSpace(removeArg))
+            {
+                foreach (var path in removeArg.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    var item = session.FindItemByVirtualPath(path);
+                    if (item is not null)
+                    {
+                        session.RemoveItems([item]);
+                        modified = true;
+                    }
+                    else
+                    {
+                        Console.WriteLine("Warning: Item not found for removal: {0}", path);
+                    }
+                }
+            }
+
+            if (options.Arguments.TryGetValue("-rename", out var renameArg) && !string.IsNullOrWhiteSpace(renameArg))
+            {
+                int eq = renameArg.IndexOf('=');
+                if (eq <= 0 || eq == renameArg.Length - 1)
+                {
+                    Console.WriteLine("Error: -rename expects <virtualPath>=<newName>.");
+                    return -1;
+                }
+                var oldPath = renameArg[..eq].Trim();
+                var newName = renameArg[(eq + 1)..].Trim();
+                var item = session.FindItemByVirtualPath(oldPath);
+                if (item is null)
+                {
+                    Console.WriteLine("Error: Item not found for rename: {0}", oldPath);
+                    return -1;
+                }
+                session.RenameItem(item, newName);
+                modified = true;
+            }
+
+            foreach (var entry in options.FilesAndFolders)
+            {
+                var target = string.IsNullOrWhiteSpace(entry.TargetPath)
+                    ? session.RootFolder
+                    : session.Burner.NewFolder(entry.TargetPath);
+
+                if (entry.IsFile)
+                {
+                    session.AddFile(entry.SourcePath, target);
+                    modified = true;
+                }
+                else if (entry.IsDir)
+                {
+                    var errors = session.AddDirectory(entry.SourcePath, target);
+                    foreach (var err in errors)
+                        Console.WriteLine("Warning: Skipping {0} ({1}).", err.FilePath, err.Message);
+                    modified = true;
+                }
+                else
+                {
+                    Console.WriteLine("Warning: Source not found: {0}", entry.SourcePath);
+                }
+            }
+
+            if (options.Flags.Contains("-remove-boot"))
+            {
+                session.ClearBootImage();
+                modified = true;
+            }
+            else if (options.Arguments.TryGetValue("-boot", out var bootPath) && !string.IsNullOrWhiteSpace(bootPath))
+            {
+                session.SetBootImageFromFile(bootPath);
+                modified = true;
+            }
+
+            bool hasExplicitOut = options.Arguments.TryGetValue("-out", out var outPath) && !string.IsNullOrWhiteSpace(outPath);
+            if (modified || hasExplicitOut)
+            {
+                string saveTarget = hasExplicitOut ? outPath! : isoPath;
+                int lastPct = -1;
+                var progress = new Progress<BurnProgress>(p =>
+                {
+                    if (p.Percent != lastPct || p.Phase == BurnPhase.Completed)
+                    {
+                        lastPct = p.Percent;
+                        Console.WriteLine("{0}% - {1}", p.Percent, p.Message);
+                    }
+                });
+
+                session.SaveAsync(saveTarget, progress).GetAwaiter().GetResult();
+                Console.WriteLine("Saved ISO image to: {0}", saveTarget);
+            }
+
+            Program.TrackOperation(
+                TelemetryOperation.EditIso,
+                TelemetryOutcome.Succeeded,
+                TelemetryMediaCategory.ImageFile,
+                telemetryFs,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds);
+            return 0;
+        }
+        catch (OperationCanceledException)
+        {
+            Program.TrackOperation(
+                TelemetryOperation.EditIso,
+                TelemetryOutcome.Cancelled,
+                TelemetryMediaCategory.ImageFile,
+                telemetryFs,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryErrorCategory.Cancelled);
+            Console.WriteLine("ISO edit cancelled.");
+            return -1;
+        }
+        catch (Exception ex)
+        {
+            Program.TrackOperation(
+                TelemetryOperation.EditIso,
+                TelemetryOutcome.Failed,
+                TelemetryMediaCategory.ImageFile,
+                telemetryFs,
+                durationSeconds: (int)sw.Elapsed.TotalSeconds,
+                errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex));
+            Console.WriteLine("ISO edit failed: " + ex.Message);
+            return -1;
+        }
+    }
+
+    private static void PrintVirtualFolder(VirtualFolder folder, string prefix)
+    {
+        foreach (var sub in folder.Folders.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            string path = $"{prefix}/{sub.Name}";
+            Console.WriteLine("[DIR]  {0}/", path);
+            PrintVirtualFolder(sub, path);
+        }
+        foreach (var file in folder.Files.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            Console.WriteLine("[FILE] {0}/{1} ({2})", prefix, file.Name, FileSizeFormatter.Format(file.FileSizeBytes));
         }
     }
 
