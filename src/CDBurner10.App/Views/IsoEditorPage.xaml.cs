@@ -390,4 +390,17 @@ public sealed partial class IsoEditorPage : Page
         if (!string.IsNullOrWhiteSpace(ViewModel.Session.SourceIsoPath))
             AppServices.Current.NavigateTo("iso", ViewModel.Session.SourceIsoPath);
     }
+
+    private void CreateDesktopShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string path = CDBurner10.Core.Utilities.DesktopShortcutHelper.CreateDesktopShortcutForTool("isoeditor", "ISO Editor");
+            ShowStatus(InfoBarSeverity.Success, Loc.T("Desktop Shortcut Created"), Loc.F("Created '{0}' on your Desktop.", Path.GetFileName(path)));
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(InfoBarSeverity.Error, Loc.T("Shortcut Failed"), ex.Message);
+        }
+    }
 }

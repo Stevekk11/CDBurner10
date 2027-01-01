@@ -70,6 +70,7 @@ public sealed partial class MainWindow : Window
                 LocalizationService.Current.TranslateTree(ContentFrame.Content as DependencyObject));
         LocalizationService.Current.TranslateTree(Content as DependencyObject);
         UpdateNavigationPaneWidth();
+        AttachToolShortcutMenus();
 
         AppServices.Current.NavigationHandler = NavigateTo;
         AppServices.Current.ShowLanProgressWindowHandler = batch =>
@@ -453,6 +454,49 @@ public sealed partial class MainWindow : Window
         return tcs.Task;
     }
 
+    private void AttachToolShortcutMenus()
+    {
+        foreach (var obj in NavView.MenuItems)
+        {
+            if (obj is not NavigationViewItem navItem) continue;
+            if (navItem.Tag is not string tag ||
+                string.Equals(tag, "home", StringComparison.OrdinalIgnoreCase) ||
+                !PageRoutes.ContainsKey(tag))
+            {
+                continue;
+            }
+
+            string toolTitle = navItem.Content as string ?? tag;
+            var flyout = new MenuFlyout();
+            var createItem = new MenuFlyoutItem
+            {
+                Text = Loc.T("Create Desktop Shortcut"),
+                Icon = new FontIcon { Glyph = "\uE71B" }
+            };
+            createItem.Click += async (_, _) =>
+            {
+                if (Content?.XamlRoot is null) return;
+                try
+                {
+                    string shortcutPath = CDBurner10.Core.Utilities.DesktopShortcutHelper.CreateDesktopShortcutForTool(tag, toolTitle);
+                    await AppServices.Current.Dialogs.ShowMessageAsync(
+                        Content.XamlRoot,
+                        Loc.T("Desktop Shortcut Created"),
+                        Loc.F("Created '{0}' on your Desktop.", Path.GetFileName(shortcutPath)));
+                }
+                catch (Exception ex)
+                {
+                    await AppServices.Current.Dialogs.ShowMessageAsync(
+                        Content.XamlRoot,
+                        Loc.T("Shortcut Failed"),
+                        ex.Message);
+                }
+            };
+            flyout.Items.Add(createItem);
+            navItem.ContextFlyout = flyout;
+        }
+    }
+
     private void HandleLaunchArguments(string[] args)
     {
         if (args.Length > 0)
@@ -460,33 +504,11 @@ public sealed partial class MainWindow : Window
             string first = args[0].Trim();
             string? second = args.Length > 1 ? args[1].Trim() : null;
 
-            switch (first.ToLowerInvariant())
+            if (CDBurner10.Core.Utilities.DesktopShortcutHelper.TryResolveRouteFromLaunchArg(first, out var route) &&
+                PageRoutes.ContainsKey(route))
             {
-                case "/od":
-                case "/od+update":
-                    NavigateTo("data", second);
-                    return;
-                case "/oa":
-                    NavigateTo("audio", second);
-                    return;
-                case "/oi":
-                    NavigateTo("iso", second);
-                    return;
-                case "/ov":
-                    NavigateTo("video", second);
-                    return;
-                case "/oc":
-                    NavigateTo("copy");
-                    return;
-                case "/omp4":
-                    NavigateTo("mp4", second);
-                    return;
-                case "/oe":
-                    NavigateTo("erase");
-                    return;
-                case "/of":
-                    NavigateTo("finalize");
-                    return;
+                NavigateTo(route, second);
+                return;
             }
 
             if (File.Exists(first))

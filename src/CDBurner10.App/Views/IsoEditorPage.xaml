@@ -81,6 +81,10 @@
                     <AppBarButton Label="Item Properties..." Click="ItemProperties_Click" IsEnabled="{x:Bind ViewModel.HasSingleSelection, Mode=OneWay}">
                         <AppBarButton.Icon><FontIcon Glyph="&#xE946;" /></AppBarButton.Icon>
                     </AppBarButton>
+                    <AppBarSeparator />
+                    <AppBarButton Label="Create Desktop Shortcut" Click="CreateDesktopShortcut_Click">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xE71B;" /></AppBarButton.Icon>
+                    </AppBarButton>
                 </CommandBar.SecondaryCommands>
             </CommandBar>
 
