@@ -1548,6 +1548,8 @@ internal static class ScsiOpticalDevice
         string Artist,
         int PreGapSectors);
 
+    private const int SubChannelSectorSize = 96;
+
     public static void BurnAudioDao(
         string driveLetter,
         IReadOnlyList<DaoAudioTrack> tracks,
@@ -1575,6 +1577,9 @@ internal static class ScsiOpticalDevice
             totalAudioSectors += sectors + preGap;
         }
 
+        byte[] cdTextPacks = enableCdText ? BuildCdTextPacks(discTitle, discArtist, tracks) : [];
+        byte[][] cdTextSubChannels = cdTextPacks.Length > 0 ? BuildCdTextSubChannels(cdTextPacks) : [];
+
         using var handle = OpenDrive(driveLetter, writeAccess: true);
         if (handle.IsInvalid)
             throw new IOException($"Could not open drive {driveLetter}: for Audio DAO burning.");
@@ -1588,21 +1593,57 @@ internal static class ScsiOpticalDevice
             // 1. Configure Mode Page 0x05 (Write Parameters) for SAO (WriteType = 0x02)
             ConfigureSaoWriteParameters(handle, testBurn);
 
-            // 2. Build MMC Cue Sheet
-            byte[] cueSheet = BuildSaoCueSheet(trackStreams);
+            // 2. Build & SEND CUE SHEET (0x5D) — with CD-Text lead-in R-W subchannels when enabled
+            var cueTracks = trackStreams.Select(t => (t.Sectors, t.PreGap)).ToList();
+            bool writeCdTextLeadIn = false;
+            int leadInLen = 4500;
 
-            // 3. SEND CUE SHEET (0x5D)
-            byte[] cueCdb =
-            [
-                0x5D, 0x00, 0x00, 0x00, 0x00, 0x00,
-                (byte)((cueSheet.Length >> 16) & 0xFF),
-                (byte)((cueSheet.Length >> 8) & 0xFF),
-                (byte)(cueSheet.Length & 0xFF),
-                0x00
-            ];
-            if (!SendScsiCommand(handle, cueCdb, cueSheet, SCSI_IOCTL_DATA_OUT, 60, out byte sk, out byte asc, out byte ascq))
+            if (cdTextSubChannels.Length > 0)
             {
-                throw new IOException($"Drive rejected SAO Cue Sheet (Sense {sk:X2}/{asc:X2}/{ascq:X2}).");
+                var (leadInMin, leadInSec, leadInFrame, parsedLeadInLen) = ReadLeadInInfo(handle);
+                leadInLen = parsedLeadInLen;
+
+                // Variant 1: DataForm 0x41 with ATIP lead-in start MSF from READ DISC INFORMATION
+                byte[] cdTextCueWithTime = BuildSaoCueSheet(cueTracks, includeCdText: true, (leadInMin, leadInSec, leadInFrame));
+                if (TrySendCueSheet(handle, cdTextCueWithTime, out _, out _, out _))
+                {
+                    writeCdTextLeadIn = true;
+                }
+                else
+                {
+                    // Variant 2: DataForm 0x41 with 00:00:00 lead-in time (required by some drives)
+                    byte[] cdTextCueZeroTime = BuildSaoCueSheet(cueTracks, includeCdText: true, leadInStartMsf: null);
+                    if (TrySendCueSheet(handle, cdTextCueZeroTime, out byte skCt, out byte ascCt, out byte ascqCt))
+                    {
+                        writeCdTextLeadIn = true;
+                    }
+                    else
+                    {
+                        DiagnosticLogger.Warn(
+                            "BurnAudioDao",
+                            $"Drive rejected CD-Text SAO Cue Sheet (Sense {skCt:X2}/{ascCt:X2}/{ascqCt:X2}); continuing DAO burn without CD-Text.");
+                        progress?.Report(new BurnProgress(
+                            BurnPhase.Preparing,
+                            0,
+                            Message: "Drive does not support CD-Text in SAO mode; burning Audio CD without CD-Text..."));
+                    }
+                }
+            }
+
+            if (!writeCdTextLeadIn)
+            {
+                byte[] cueSheet = BuildSaoCueSheet(cueTracks, includeCdText: false, leadInStartMsf: null);
+                if (!TrySendCueSheet(handle, cueSheet, out byte sk, out byte asc, out byte ascq))
+                {
+                    throw new IOException($"Drive rejected SAO Cue Sheet (Sense {sk:X2}/{asc:X2}/{ascq:X2}).");
+                }
+            }
+
+            // 3. Write CD-Text Lead-In R-W subchannel frames before LBA -150
+            if (writeCdTextLeadIn)
+            {
+                progress?.Report(new BurnProgress(BurnPhase.Preparing, 0, Message: "Writing CD-Text lead-in..."));
+                WriteCdTextLeadIn(handle, cdTextSubChannels, leadInLen, ct);
             }
 
             // 4. Stream PCM sectors starting at LBA -150 (lead-in/pregap of track 1)
@@ -1651,7 +1692,7 @@ internal static class ScsiOpticalDevice
                     }
                     remainingPcmBytes -= filled;
 
-                    WriteAudioSectors10(handle, currentLba, batch, writeBuf);
+                    WriteAudioSectors10(handle, currentLba, batch, writeBuf, ct);
                     currentLba += batch;
                     remainingTrackSectors -= batch;
                     writtenSectors += batch;
@@ -1680,6 +1721,87 @@ internal static class ScsiOpticalDevice
         finally
         {
             SetTrayLock(driveLetter, false);
+        }
+    }
+
+    private static bool TrySendCueSheet(
+        SafeFileHandle handle,
+        byte[] cueSheet,
+        out byte sk,
+        out byte asc,
+        out byte ascq)
+    {
+        byte[] cueCdb =
+        [
+            0x5D, 0x00, 0x00, 0x00, 0x00, 0x00,
+            (byte)((cueSheet.Length >> 16) & 0xFF),
+            (byte)((cueSheet.Length >> 8) & 0xFF),
+            (byte)(cueSheet.Length & 0xFF),
+            0x00
+        ];
+        return SendScsiCommand(handle, cueCdb, cueSheet, SCSI_IOCTL_DATA_OUT, 60, out sk, out asc, out ascq);
+    }
+
+    private static (byte Min, byte Sec, byte Frame, int LeadInLengthSectors) ReadLeadInInfo(SafeFileHandle handle)
+    {
+        var data = new byte[34];
+        byte[] cdb = [0x51, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)data.Length, 0x00];
+        if (!SendScsiCommand(handle, cdb, data, SCSI_IOCTL_DATA_IN, 15, out _, out _, out _))
+        {
+            return (0, 0, 0, 4500);
+        }
+        return ParseLeadInFromDiscInfo(data);
+    }
+
+    internal static (byte Min, byte Sec, byte Frame, int LeadInLengthSectors) ParseLeadInFromDiscInfo(ReadOnlySpan<byte> discInfo)
+    {
+        if (discInfo.Length < 20)
+            return (0, 0, 0, 4500);
+
+        byte min = discInfo[17];
+        byte sec = discInfo[18];
+        byte frame = discInfo[19];
+
+        int leadInStartFrames = (min * 60 + sec) * 75 + frame;
+        const int eightyMinFrames = 80 * 60 * 75;
+        const int hundredMinFrames = 100 * 60 * 75; // 450,000
+
+        int leadInLen = leadInStartFrames >= eightyMinFrames && leadInStartFrames < hundredMinFrames
+            ? hundredMinFrames - leadInStartFrames
+            : 4500; // Default 01:00:00 lead-in length
+
+        return (min, sec, frame, leadInLen);
+    }
+
+    private static void WriteCdTextLeadIn(
+        SafeFileHandle handle,
+        byte[][] cdTextSubChannels,
+        int leadInLen,
+        CancellationToken ct)
+    {
+        const int maxFramesPerCmd = 512; // 512 * 96 = 49,152 bytes (< 64 KB SPTI transfer limit)
+        var transferBuf = new byte[maxFramesPerCmd * SubChannelSectorSize];
+        int lba = -150 - leadInLen;
+        int remaining = leadInLen;
+        int subIdx = 0;
+
+        while (remaining > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            int batch = Math.Min(maxFramesPerCmd, remaining);
+            int txBytes = batch * SubChannelSectorSize;
+
+            for (int i = 0; i < batch; i++)
+            {
+                Array.Copy(cdTextSubChannels[subIdx], 0, transferBuf, i * SubChannelSectorSize, SubChannelSectorSize);
+                subIdx++;
+                if (subIdx >= cdTextSubChannels.Length)
+                    subIdx = 0;
+            }
+
+            WriteSectors10WithRetry(handle, lba, batch, transferBuf, txBytes, "CD-Text lead-in", ct);
+            lba += batch;
+            remaining -= batch;
         }
     }
 
@@ -1713,13 +1835,25 @@ internal static class ScsiOpticalDevice
             throw new IOException($"Failed to set SAO write parameters (Sense {sk:X2}/{asc:X2}/{ascq:X2}).");
     }
 
-    private static byte[] BuildSaoCueSheet(
-        List<(string Path, long DataOffset, long DataLength, int Sectors, int PreGap)> tracks)
+    internal static byte[] BuildSaoCueSheet(
+        IReadOnlyList<(int Sectors, int PreGap)> tracks,
+        bool includeCdText = false,
+        (byte Min, byte Sec, byte Frame)? leadInStartMsf = null)
     {
         var entries = new List<byte>(8 * (tracks.Count * 2 + 2));
 
-        // 1. Lead-in entry (TNO=0x00, Index=0x00, DataForm = 0x01 audio lead-in)
-        entries.AddRange(MakeCueEntry(0x01, 0x00, 0x00, 0x01, 0x00, 0));
+        // 1. Lead-in entry (TNO=0x00, Index=0x00)
+        // DataForm 0x41 = CD-DA Lead-In with R-W subchannel data (CD-Text) supplied by host;
+        // DataForm 0x01 = CD-DA Lead-In generated by drive (no CD-Text).
+        byte leadInDataForm = includeCdText ? (byte)0x41 : (byte)0x01;
+        if (includeCdText && leadInStartMsf.HasValue)
+        {
+            entries.AddRange([0x01, 0x00, 0x00, leadInDataForm, 0x00, leadInStartMsf.Value.Min, leadInStartMsf.Value.Sec, leadInStartMsf.Value.Frame]);
+        }
+        else
+        {
+            entries.AddRange(MakeCueEntry(0x01, 0x00, 0x00, leadInDataForm, 0x00, 0));
+        }
 
         int absSector = 0; // Track 1 Index 0 starts at 00:00:00 (00:02:00 after 150-sector pregap)
         for (int i = 0; i < tracks.Count; i++)
@@ -1754,26 +1888,126 @@ internal static class ScsiOpticalDevice
         return [ctlAdr, tno, index, dataForm, scms, min, sec, frames];
     }
 
-    private static byte[] BuildCdTextPacks(string discTitle, string discArtist, IReadOnlyList<DaoAudioTrack> tracks)
+    internal static byte[] BuildCdTextPacks(string discTitle, string discArtist, IReadOnlyList<DaoAudioTrack> tracks)
     {
+        if (tracks.Count == 0)
+            return [];
+
+        bool hasTitles = !string.IsNullOrWhiteSpace(discTitle) || tracks.Any(t => !string.IsNullOrWhiteSpace(t.Title));
+        bool hasArtists = !string.IsNullOrWhiteSpace(discArtist) || tracks.Any(t => !string.IsNullOrWhiteSpace(t.Artist));
+        if (!hasTitles && !hasArtists)
+            return [];
+
+        // A single CD-Text block holds at most 256 packs (sequence 0..255); reserve 3 packs for mandatory 0x8F Size Info.
+        const int maxTextPacks = 253;
         var packs = new List<byte>();
-        AppendCdTextBlock(packs, 0x80, discTitle, tracks.Select(t => t.Title));   // Album & Track Titles
-        AppendCdTextBlock(packs, 0x81, discArtist, tracks.Select(t => t.Artist)); // Album & Track Performers
+
+        int titlePacks = 0;
+        if (hasTitles)
+        {
+            int before = packs.Count / 18;
+            AppendCdTextBlock(packs, 0x80, discTitle, tracks.Select(t => t.Title), maxTextPacks);
+            titlePacks = packs.Count / 18 - before;
+        }
+
+        int artistPacks = 0;
+        if (hasArtists && packs.Count / 18 < maxTextPacks)
+        {
+            int before = packs.Count / 18;
+            AppendCdTextBlock(packs, 0x81, discArtist, tracks.Select(t => t.Artist), maxTextPacks);
+            artistPacks = packs.Count / 18 - before;
+        }
+
+        if (titlePacks == 0 && artistPacks == 0)
+            return [];
+
+        // Build mandatory 3-pack 0x8F Size Information block (36 bytes = 3 x 12-byte payloads)
+        int totalPacks = titlePacks + artistPacks + 3;
+        var sizeInfo = new byte[36];
+        sizeInfo[0] = 0x00; // Character code: ISO 8859-1 (Latin-1)
+        sizeInfo[1] = 1;    // First track number
+        sizeInfo[2] = (byte)Math.Min(99, tracks.Count); // Last track number
+        sizeInfo[3] = 0x00; // Copyright / Mode2 flags: none
+        sizeInfo[4 + 0] = (byte)titlePacks;  // Pack count for 0x80 (Title)
+        sizeInfo[4 + 1] = (byte)artistPacks; // Pack count for 0x81 (Performer)
+        sizeInfo[4 + 15] = 3;                // Pack count for 0x8F (Size Info)
+        sizeInfo[20] = (byte)(totalPacks - 1); // Last sequence number in block 0
+        sizeInfo[28] = 0x09; // Language code for block 0: English
+
+        byte seq = (byte)(packs.Count / 18);
+        var chunk = new byte[12];
+        for (byte pos = 0; pos < 3; pos++)
+        {
+            Array.Copy(sizeInfo, pos * 12, chunk, 0, 12);
+            EmitCdTextPack(packs, 0x8F, pos, seq++, 0x00, chunk);
+        }
+
         return packs.ToArray();
     }
 
-    private static void AppendCdTextBlock(List<byte> output, byte packType, string discText, IEnumerable<string> trackTexts)
+    internal static byte[][] BuildCdTextSubChannels(byte[] cdTextPacks)
+    {
+        if (cdTextPacks.Length < 18 || cdTextPacks.Length % 18 != 0)
+            return [];
+
+        int packCount = cdTextPacks.Length / 18;
+        int subChannelCount = (packCount % 4) switch
+        {
+            0 => packCount / 4,
+            2 => packCount / 2,
+            _ => packCount
+        };
+
+        var frames = new byte[subChannelCount][];
+        var raw72 = new byte[72];
+        int p = 0;
+
+        for (int s = 0; s < subChannelCount; s++)
+        {
+            for (int j = 0; j < 4; j++)
+            {
+                Array.Copy(cdTextPacks, p * 18, raw72, j * 18, 18);
+                p = (p + 1) % packCount;
+            }
+
+            // Pack 72 bytes (576 bits) into 96 x 6-bit R-W subchannel symbols (P/Q bits 7..6 = 0)
+            var frame = new byte[SubChannelSectorSize];
+            int src = 0;
+            for (int i = 0; i < SubChannelSectorSize; i += 4)
+            {
+                byte b0 = raw72[src];
+                byte b1 = raw72[src + 1];
+                byte b2 = raw72[src + 2];
+                frame[i] = (byte)((b0 >> 2) & 0x3F);
+                frame[i + 1] = (byte)(((b0 << 4) & 0x30) | ((b1 >> 4) & 0x0F));
+                frame[i + 2] = (byte)(((b1 << 2) & 0x3C) | ((b2 >> 6) & 0x03));
+                frame[i + 3] = (byte)(b2 & 0x3F);
+                src += 3;
+            }
+
+            frames[s] = frame;
+        }
+
+        return frames;
+    }
+
+    private static void AppendCdTextBlock(
+        List<byte> output,
+        byte packType,
+        string discText,
+        IEnumerable<string> trackTexts,
+        int maxTotalPacks)
     {
         var items = new List<string> { discText ?? string.Empty };
         items.AddRange(trackTexts.Select(t => t ?? string.Empty));
 
-        byte seq = (byte)(output.Count / 18);
+        int packCount = output.Count / 18;
         var payload = new byte[12];
         int pIdx = 0;
         byte currentTrack = 0;
         byte charPos = 0;
 
-        for (int t = 0; t < items.Count; t++)
+        for (int t = 0; t < items.Count && packCount < maxTotalPacks; t++)
         {
             byte[] ascii = Encoding.Latin1.GetBytes(items[t]);
             for (int c = 0; c <= ascii.Length; c++)
@@ -1787,16 +2021,17 @@ internal static class ScsiOpticalDevice
                 payload[pIdx++] = c < ascii.Length ? ascii[c] : (byte)0;
                 if (pIdx == 12)
                 {
-                    EmitCdTextPack(output, packType, currentTrack, seq++, charPos, payload);
+                    if (packCount >= maxTotalPacks) return;
+                    EmitCdTextPack(output, packType, currentTrack, (byte)packCount++, charPos, payload);
                     Array.Clear(payload, 0, 12);
                     pIdx = 0;
                 }
             }
         }
 
-        if (pIdx > 0)
+        if (pIdx > 0 && packCount < maxTotalPacks)
         {
-            EmitCdTextPack(output, packType, currentTrack, seq++, charPos, payload);
+            EmitCdTextPack(output, packType, currentTrack, (byte)packCount++, charPos, payload);
         }
     }
 
@@ -1837,13 +2072,25 @@ internal static class ScsiOpticalDevice
         {
             ct.ThrowIfCancellationRequested();
             int batch = Math.Min(maxChunk, rem);
-            WriteAudioSectors10(handle, currentLba, batch, buf);
+            WriteAudioSectors10(handle, currentLba, batch, buf, ct);
             currentLba += batch;
             rem -= batch;
         }
     }
 
-    private static void WriteAudioSectors10(SafeFileHandle handle, int lba, int sectorCount, byte[] buffer)
+    private static void WriteAudioSectors10(SafeFileHandle handle, int lba, int sectorCount, byte[] buffer, CancellationToken ct = default)
+    {
+        WriteSectors10WithRetry(handle, lba, sectorCount, buffer, sectorCount * AudioSectorSize, "audio", ct);
+    }
+
+    private static void WriteSectors10WithRetry(
+        SafeFileHandle handle,
+        int lba,
+        int sectorCount,
+        byte[] buffer,
+        int transferBytes,
+        string label,
+        CancellationToken ct)
     {
         uint ulba = unchecked((uint)lba);
         byte[] cdb =
@@ -1855,12 +2102,26 @@ internal static class ScsiOpticalDevice
             0x00
         ];
 
-        byte[] tx = buffer.Length == sectorCount * AudioSectorSize
+        byte[] tx = buffer.Length == transferBytes
             ? buffer
-            : buffer.AsSpan(0, sectorCount * AudioSectorSize).ToArray();
+            : buffer.AsSpan(0, transferBytes).ToArray();
 
-        if (!SendScsiCommand(handle, cdb, tx, SCSI_IOCTL_DATA_OUT, 60, out byte sk, out byte asc, out byte ascq))
-            throw new IOException($"SCSI WRITE(10) failed at LBA {lba} (Sense {sk:X2}/{asc:X2}/{ascq:X2}).");
+        const int maxRetries = 200;
+        for (int attempt = 0; attempt <= maxRetries; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (SendScsiCommand(handle, cdb, tx, SCSI_IOCTL_DATA_OUT, 60, out byte sk, out byte asc, out byte ascq))
+                return;
+
+            // Retry while drive is calibrating or buffer is full (02/04/07 Operation in Progress, 02/04/08 Long Write in Progress)
+            if (sk == 0x02 && asc == 0x04 && (ascq == 0x07 || ascq == 0x08) && attempt < maxRetries)
+            {
+                Thread.Sleep(50);
+                continue;
+            }
+
+            throw new IOException($"SCSI WRITE(10) ({label}) failed at LBA {lba} (Sense {sk:X2}/{asc:X2}/{ascq:X2}).");
+        }
     }
 
     public static (long DataOffset, long DataLength) ReadWavPcmBounds(string wavPath)

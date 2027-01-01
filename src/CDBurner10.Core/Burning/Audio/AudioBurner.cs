@@ -67,22 +67,17 @@ public sealed class AudioBurner
                     ct.ThrowIfCancellationRequested();
 
                     var currentDisc = options.Drive.GetDiscInfo(refresh: false);
-                    bool useDao = options.GapMode != AudioGapMode.TaoPause &&
-                                  !string.IsNullOrWhiteSpace(options.Drive.Letter) &&
-                                  (currentDisc.IsBlank || !currentDisc.HasDisc);
+                    bool useDao = ShouldUseDao(
+                        compilation,
+                        options.GapMode,
+                        options.EnableCdText,
+                        options.FinalizeDisc,
+                        options.Drive.Letter,
+                        currentDisc.IsBlank || !currentDisc.HasDisc);
 
                     if (useDao)
                     {
-                        var daoTracks = new List<ScsiOpticalDevice.DaoAudioTrack>(preparedPaths.Count);
-                        for (int i = 0; i < preparedPaths.Count; i++)
-                        {
-                            var src = compilation.Tracks[i];
-                            string title = AudioTrackItem.StripToCdTextSize(
-                                string.IsNullOrWhiteSpace(src.CDTextTitle) ? src.Title : src.CDTextTitle);
-                            string artist = AudioTrackItem.StripToCdTextSize(
-                                string.IsNullOrWhiteSpace(src.CDTextArtist) ? src.Artist : src.CDTextArtist);
-                            daoTracks.Add(new ScsiOpticalDevice.DaoAudioTrack(preparedPaths[i], title, artist, PreGapSectors: 0));
-                        }
+                        var daoTracks = BuildDaoTracks(compilation, preparedPaths, options.GapMode, options.PauseSeconds);
 
                         try
                         {
@@ -98,9 +93,18 @@ public sealed class AudioBurner
                                 progress,
                                 ct);
                         }
-                        catch (IOException) when (!ct.IsCancellationRequested)
+                        catch (IOException ex) when (!ct.IsCancellationRequested)
                         {
                             // Fallback to IMAPI2 TAO if drive does not support SAO cue sheet
+                            DiagnosticLogger.Warn(
+                                "AudioBurner",
+                                $"DAO/SAO burn failed ({ex.Message}); falling back to TAO (CD-Text will not be written).");
+                            progress?.Report(new BurnProgress(
+                                BurnPhase.Preparing,
+                                0,
+                                Message: options.EnableCdText
+                                    ? "Drive rejected DAO mode; falling back to TAO without CD-Text..."
+                                    : "Drive rejected DAO mode; falling back to TAO..."));
                             LastFailureStage = TelemetryFailureStage.DaoFallbackTao;
                             BurnTaoImapi2(preparedPaths, options, progress, ct);
                         }
@@ -131,6 +135,70 @@ public sealed class AudioBurner
                 }
             }
         }, ct);
+    }
+
+    internal static bool HasAnyCdText(AudioCompilation compilation)
+    {
+        if (!string.IsNullOrWhiteSpace(compilation.Title) || !string.IsNullOrWhiteSpace(compilation.Artist))
+            return true;
+
+        foreach (var t in compilation.Tracks)
+        {
+            if (!string.IsNullOrWhiteSpace(t.CDTextTitle) ||
+                !string.IsNullOrWhiteSpace(t.Title) ||
+                !string.IsNullOrWhiteSpace(t.CDTextArtist) ||
+                !string.IsNullOrWhiteSpace(t.Artist))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool ShouldUseDao(
+        AudioCompilation compilation,
+        AudioGapMode gapMode,
+        bool enableCdText,
+        bool finalizeDisc,
+        string? driveLetter,
+        bool isBlankOrUnknownDisc)
+    {
+        if (string.IsNullOrWhiteSpace(driveLetter) || !isBlankOrUnknownDisc)
+            return false;
+
+        if (gapMode != AudioGapMode.TaoPause)
+            return true;
+
+        // CD-Text is stored in the Lead-In R-W subchannel and requires SAO/DAO writing.
+        // When the user leaves the default 2-second pause mode with CD-Text and Finalize enabled,
+        // write in DAO mode with inter-track pre-gaps so both the pauses and CD-Text are written.
+        return enableCdText && finalizeDisc && HasAnyCdText(compilation);
+    }
+
+    internal static List<ScsiOpticalDevice.DaoAudioTrack> BuildDaoTracks(
+        AudioCompilation compilation,
+        IReadOnlyList<string> preparedPaths,
+        AudioGapMode gapMode,
+        int pauseSeconds)
+    {
+        var daoTracks = new List<ScsiOpticalDevice.DaoAudioTrack>(preparedPaths.Count);
+        int interTrackPreGapSectors = gapMode == AudioGapMode.TaoPause
+            ? Math.Max(0, pauseSeconds) * 75
+            : 0;
+
+        for (int i = 0; i < preparedPaths.Count; i++)
+        {
+            var src = compilation.Tracks[i];
+            string title = AudioTrackItem.StripToCdTextSize(
+                string.IsNullOrWhiteSpace(src.CDTextTitle) ? src.Title : src.CDTextTitle);
+            string artist = AudioTrackItem.StripToCdTextSize(
+                string.IsNullOrWhiteSpace(src.CDTextArtist) ? src.Artist : src.CDTextArtist);
+            int preGap = i > 0 ? interTrackPreGapSectors : 0;
+            daoTracks.Add(new ScsiOpticalDevice.DaoAudioTrack(preparedPaths[i], title, artist, PreGapSectors: preGap));
+        }
+
+        return daoTracks;
     }
 
     private void BurnTaoImapi2(
