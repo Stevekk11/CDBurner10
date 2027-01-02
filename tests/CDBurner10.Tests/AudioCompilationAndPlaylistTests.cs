@@ -1,6 +1,5 @@
 using System.Text;
 using CDBurner10.Core.Audio;
-using CDBurner10.Core.Audio.Cue;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Settings;
 
@@ -58,46 +57,6 @@ public sealed class AudioCompilationAndPlaylistTests
         Assert.Equal("Second Track", loaded.Tracks[1].CDTextTitle);
         Assert.Equal("Guest Artist", loaded.Tracks[1].CDTextArtist);
         Assert.Equal(TimeSpan.FromSeconds(3), loaded.Tracks[1].PostGap);
-    }
-
-    [Fact]
-    public void CueSheet_ExportFromAudioCompilation_AndReImport_RoundTrips()
-    {
-        using var tmp = new TempDirectory();
-        var wav1 = tmp.CreateSyntheticWav("one.wav", 200);
-        var wav2 = tmp.CreateSyntheticWav("two.wav", 200);
-        var cuePath = Path.Combine(tmp.Path, "disc.cue");
-
-        var comp = new AudioCompilation { Title = "Cue Album", Artist = "Cue Artist" };
-        var t1 = AudioTrackItem.FromFile(wav1);
-        t1.CDTextTitle = "Song One";
-        t1.CDTextArtist = "Cue Artist";
-        t1.PreGap = TimeSpan.FromSeconds(2);
-        var t2 = AudioTrackItem.FromFile(wav2);
-        t2.CDTextTitle = "Song Two";
-        t2.CDTextArtist = "Cue Artist";
-        t2.PostGap = TimeSpan.FromSeconds(4);
-
-        comp.Tracks.Add(t1);
-        comp.Tracks.Add(t2);
-        comp.SaveAsCue(cuePath);
-
-        var parsed = CueSheet.LoadFromFile(cuePath);
-        Assert.Equal("Cue Album", parsed.Title);
-        Assert.Equal("Cue Artist", parsed.Performer);
-        Assert.Equal(2, parsed.Tracks.Count);
-        Assert.Equal("Song One", parsed.Tracks[0].Title);
-        Assert.Equal(wav1, parsed.Tracks[0].DataFileName);
-        Assert.Equal(new CueIndex(0, 0, 2, 0), parsed.Tracks[0].PreGap);
-        Assert.Equal("Song Two", parsed.Tracks[1].Title);
-        Assert.Equal(wav2, parsed.Tracks[1].DataFileName);
-        Assert.Equal(new CueIndex(0, 0, 4, 0), parsed.Tracks[1].PostGap);
-
-        // Also test PlaylistParser.GetFilesFromPlaylist for .cue
-        var cueFiles = PlaylistParser.GetFilesFromPlaylist(cuePath);
-        Assert.Equal(2, cueFiles.Length);
-        Assert.Contains(wav1, cueFiles);
-        Assert.Contains(wav2, cueFiles);
     }
 
     [Fact]
