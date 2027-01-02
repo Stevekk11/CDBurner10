@@ -28,12 +28,20 @@ public sealed class AudioBurnOptions
     public bool TestBurn { get; init; } = false;
     public bool EjectAfterBurn { get; init; } = true;
     public int Copies { get; init; } = 1;
+    /// <summary>
+    /// Optional callback invoked before burning copy 2..N.
+    /// Parameters are (nextCopyNumber, totalCopies, cancellationToken); return true to proceed or false to stop cleanly.
+    /// When null, multi-copy burns stop cleanly after copy 1 instead of overwriting the same disc.
+    /// </summary>
+    public Func<int, int, CancellationToken, Task<bool>>? ConfirmNextCopyAsync { get; init; }
 }
 
 public sealed class AudioBurner
 {
+    private readonly object _taoLock = new();
     private IDiscFormat2TrackAtOnce? _activeTao;
     private bool _isCancelled;
+    private bool _isFinalizing;
 
     internal const int SectorsPerSecond = 75;
     internal const int Track1PreGapSectors = 150; // Mandatory 2s Red Book Track 1 pregap
@@ -43,6 +51,40 @@ public sealed class AudioBurner
 
     public bool IsCancelled => _isCancelled;
     public TelemetryFailureStage LastFailureStage { get; private set; } = TelemetryFailureStage.None;
+    public TelemetryAudioMode EffectiveAudioMode { get; private set; } = TelemetryAudioMode.None;
+
+    internal static TelemetryAudioMode ResolveEffectiveAudioMode(AudioGapMode gapMode, bool useDao) => gapMode switch
+    {
+        AudioGapMode.Crossfade => TelemetryAudioMode.Crossfade,
+        AudioGapMode.CustomGaps => TelemetryAudioMode.CustomGaps,
+        AudioGapMode.DaoGapless => TelemetryAudioMode.Dao,
+        AudioGapMode.TaoPause => useDao ? TelemetryAudioMode.Dao : TelemetryAudioMode.Tao,
+        _ => TelemetryAudioMode.None
+    };
+
+    internal static bool ShouldEjectAfterBurn(AudioBurnOptions options, bool isCancelled) =>
+        options.EjectAfterBurn && !options.TestBurn && !isCancelled;
+
+    internal static void ValidateImapiTaoTestBurn(bool testBurn)
+    {
+        if (testBurn)
+        {
+            throw new NotSupportedException(
+                "Hardware test burn (simulation) is not supported in IMAPI2 Track-at-Once (TAO) mode. Use Disc-at-Once (DAO) mode on a blank CD-R/CD-RW for simulation burns.");
+        }
+    }
+
+    internal static async Task<bool> WaitForNextCopyAsync(
+        AudioBurnOptions options,
+        int nextCopy,
+        int totalCopies,
+        CancellationToken ct)
+    {
+        if (options.ConfirmNextCopyAsync is null)
+            return false;
+
+        return await options.ConfirmNextCopyAsync(nextCopy, totalCopies, ct).ConfigureAwait(false);
+    }
 
     public Task BurnAsync(
         AudioCompilation compilation,
@@ -52,9 +94,32 @@ public sealed class AudioBurner
     {
         return Task.Run(() =>
         {
-            _isCancelled = false;
+            using var powerGuard = SystemPowerHelper.PreventSleep("Burning audio CD");
+
+            lock (_taoLock)
+            {
+                _isCancelled = false;
+                _isFinalizing = false;
+            }
             LastFailureStage = TelemetryFailureStage.Prepare;
-            using var reg = ct.Register(Cancel);
+            EffectiveAudioMode = TelemetryMappers.MapAudioMode(options.GapMode);
+
+            using var burnCts = new CancellationTokenSource();
+            using var reg = ct.Register(() =>
+            {
+                bool shouldCancel;
+                lock (_taoLock)
+                {
+                    shouldCancel = !_isFinalizing;
+                }
+                if (shouldCancel)
+                {
+                    Cancel();
+                    try { burnCts.Cancel(); } catch { }
+                }
+            });
+
+            var trackedProgress = new StageTrackingProgress(progress, EnterClosingSession);
 
             ValidateTrackCount(compilation.Tracks.Count);
 
@@ -68,6 +133,18 @@ public sealed class AudioBurner
                 options.FinalizeDisc,
                 options.Drive.Letter,
                 currentDisc);
+            EffectiveAudioMode = ResolveEffectiveAudioMode(options.GapMode, useDao);
+
+            if (useDao && !options.FinalizeDisc)
+            {
+                DiagnosticLogger.Warn(
+                    "AudioBurner",
+                    "Disc-at-Once (DAO) mode always finalizes the disc; ignoring FinalizeDisc=false.");
+                trackedProgress.Report(new BurnProgress(
+                    BurnPhase.Preparing,
+                    0,
+                    Message: "Disc-at-Once (DAO) mode always finalizes the disc."));
+            }
 
             ValidateDiscCapacity(compilation, options, currentDisc, useDao);
 
@@ -97,16 +174,44 @@ public sealed class AudioBurner
                 BassAudioEngine.Initialize();
 
                 // Prepare tracks (convert to 44.1kHz 16-bit stereo WAV if needed)
-                var preparedPaths = PrepareTracks(compilation, options, burnTempDir, tempFiles, progress, ct);
+                var preparedPaths = PrepareTracks(compilation, options, burnTempDir, tempFiles, trackedProgress, burnCts.Token);
 
                 int copies = Math.Max(1, options.Copies);
+                bool stoppedBeforeNextCopy = false;
                 for (int copy = 1; copy <= copies; copy++)
                 {
-                    ct.ThrowIfCancellationRequested();
+                    burnCts.Token.ThrowIfCancellationRequested();
 
                     if (copy > 1)
                     {
-                        currentDisc = options.Drive.GetDiscInfo(refresh: false);
+                        bool proceed = WaitForNextCopyAsync(options, copy, copies, burnCts.Token).GetAwaiter().GetResult();
+                        if (!proceed)
+                        {
+                            DiagnosticLogger.Info(
+                                "AudioBurner",
+                                options.ConfirmNextCopyAsync is null
+                                    ? $"Stopping multi-copy burn before copy {copy}/{copies}: no next-disc confirmation callback provided."
+                                    : $"User cancelled multi-copy burn before copy {copy}/{copies}.");
+                            lock (_taoLock)
+                            {
+                                _isCancelled = true;
+                            }
+                            stoppedBeforeNextCopy = true;
+                            trackedProgress.Report(new BurnProgress(
+                                BurnPhase.Cancelled,
+                                100,
+                                Message: options.ConfirmNextCopyAsync is null
+                                    ? $"Stopped before copy {copy}/{copies}: insert a blank disc for additional copies."
+                                    : $"Multi-copy burn stopped before copy {copy}/{copies}."));
+                            break;
+                        }
+
+                        lock (_taoLock)
+                        {
+                            _isFinalizing = false;
+                        }
+
+                        currentDisc = options.Drive.GetDiscInfo(refresh: true);
                         ValidateWritableCdMedia(currentDisc);
                         useDao = ShouldUseDao(
                             compilation,
@@ -115,6 +220,7 @@ public sealed class AudioBurner
                             options.FinalizeDisc,
                             options.Drive.Letter,
                             currentDisc);
+                        EffectiveAudioMode = ResolveEffectiveAudioMode(options.GapMode, useDao);
                         ValidateDiscCapacity(compilation, options, currentDisc, useDao);
                     }
 
@@ -133,42 +239,46 @@ public sealed class AudioBurner
                                 options.EnableCdText,
                                 options.TestBurn,
                                 options.WriteSpeedKBps,
-                                progress,
-                                ct);
+                                trackedProgress,
+                                burnCts.Token);
                         }
-                        catch (DaoPreWriteRejectedException ex) when (!ct.IsCancellationRequested)
+                        catch (DaoPreWriteRejectedException ex) when (!burnCts.IsCancellationRequested)
                         {
                             // Fallback to IMAPI2 TAO only when drive rejected DAO *before* writing any Track 1 sectors
                             DiagnosticLogger.Warn(
                                 "AudioBurner",
                                 $"DAO/SAO burn rejected before write ({ex.Message}); falling back to TAO (CD-Text will not be written).");
-                            progress?.Report(new BurnProgress(
+                            trackedProgress.Report(new BurnProgress(
                                 BurnPhase.Preparing,
                                 0,
                                 Message: options.EnableCdText
                                     ? "Drive rejected DAO mode; falling back to TAO without CD-Text..."
                                     : "Drive rejected DAO mode; falling back to TAO..."));
                             LastFailureStage = TelemetryFailureStage.DaoFallbackTao;
-                            BurnTaoImapi2(preparedPaths, options, progress, ct);
+                            EffectiveAudioMode = TelemetryAudioMode.Tao;
+                            BurnTaoImapi2(preparedPaths, options, trackedProgress, burnCts.Token);
                         }
                     }
                     else
                     {
                         LastFailureStage = TelemetryFailureStage.Tao;
-                        BurnTaoImapi2(preparedPaths, options, progress, ct);
+                        BurnTaoImapi2(preparedPaths, options, trackedProgress, burnCts.Token);
                     }
 
-                    if (options.EjectAfterBurn && !_isCancelled)
+                    if (ShouldEjectAfterBurn(options, _isCancelled))
                     {
                         try { options.Drive.Eject(); } catch { }
                     }
                 }
 
-                LastFailureStage = TelemetryFailureStage.None;
-                progress?.Report(new BurnProgress(
-                    _isCancelled ? BurnPhase.Cancelled : BurnPhase.Completed,
-                    100,
-                    Message: _isCancelled ? "Audio burn cancelled." : "Audio CD burned successfully."));
+                if (!stoppedBeforeNextCopy)
+                {
+                    LastFailureStage = TelemetryFailureStage.None;
+                    trackedProgress.Report(new BurnProgress(
+                        _isCancelled ? BurnPhase.Cancelled : BurnPhase.Completed,
+                        100,
+                        Message: _isCancelled ? "Audio burn cancelled." : "Audio CD burned successfully."));
+                }
             }
             finally
             {
@@ -188,6 +298,27 @@ public sealed class AudioBurner
                 }
             }
         }, ct);
+    }
+
+    private void EnterClosingSession()
+    {
+        lock (_taoLock)
+        {
+            _isFinalizing = true;
+        }
+        LastFailureStage = TelemetryFailureStage.CloseSession;
+    }
+
+    private sealed class StageTrackingProgress(
+        IProgress<BurnProgress>? inner,
+        Action onClosingSession) : IProgress<BurnProgress>
+    {
+        public void Report(BurnProgress value)
+        {
+            if (value.Phase == BurnPhase.ClosingSession)
+                onClosingSession();
+            inner?.Report(value);
+        }
     }
 
     internal static void ValidateTrackCount(int trackCount)
@@ -229,13 +360,15 @@ public sealed class AudioBurner
 
         int count = compilation.Tracks.Count;
         var trackSeconds = new double[count];
+        var trackPreGapSectors = new long[count];
         for (int i = 0; i < count; i++)
         {
             var t = compilation.Tracks[i];
             double sec = Math.Max(0, t.Duration.TotalSeconds);
             if (useCustomGaps)
             {
-                sec += Math.Max(0, t.PreGap.TotalSeconds) + Math.Max(0, t.PostGap.TotalSeconds);
+                trackPreGapSectors[i] = (long)Math.Round(Math.Max(0, t.PreGap.TotalSeconds) * SectorsPerSecond);
+                sec += Math.Max(0, t.PostGap.TotalSeconds);
             }
             trackSeconds[i] = sec;
         }
@@ -260,7 +393,10 @@ public sealed class AudioBurner
             }
         }
 
-        long totalSectors = Track1PreGapSectors;
+        // Track 1 pregap is at least 150 Red Book sectors; in CustomGaps do NOT double it.
+        long totalSectors = useCustomGaps
+            ? Math.Max(Track1PreGapSectors, trackPreGapSectors[0])
+            : Track1PreGapSectors;
         long interTrackGapSectors = gapMode == AudioGapMode.TaoPause
             ? (useDao ? Math.Max(0, pauseSeconds) : 2) * SectorsPerSecond
             : 0;
@@ -268,7 +404,7 @@ public sealed class AudioBurner
         for (int i = 0; i < count; i++)
         {
             if (i > 0)
-                totalSectors += interTrackGapSectors;
+                totalSectors += useCustomGaps ? trackPreGapSectors[i] : interTrackGapSectors;
 
             long audioSectors = (long)Math.Ceiling(trackSeconds[i] * SectorsPerSecond);
             totalSectors += Math.Max(MinTrackSectors, audioSectors);
@@ -306,12 +442,18 @@ public sealed class AudioBurner
             : disc.FreeSizeBytes;
         long discFreeSectors = capacityBytes > 0 ? capacityBytes / ScsiOpticalDevice.DataSectorSize : 0;
 
-        if (discFreeSectors > 0 && estimatedSectors > discFreeSectors)
+        // IMAPI2 reports blank CD capacity starting at LBA 0 (after Track 1's mandatory 150-sector pregap at LBA -150..-1),
+        // so exclude the mandatory 150-sector Track 1 pregap when comparing against FreeSizeBytes / 2048 on blank discs.
+        long sectorsRequiringDiscSpace = disc.IsBlank
+            ? Math.Max(0, estimatedSectors - Track1PreGapSectors)
+            : estimatedSectors;
+
+        if (discFreeSectors > 0 && sectorsRequiringDiscSpace > discFreeSectors)
         {
-            var estDuration = TimeSpan.FromSeconds(estimatedSectors / (double)SectorsPerSecond);
+            var estDuration = TimeSpan.FromSeconds(sectorsRequiringDiscSpace / (double)SectorsPerSecond);
             var capDuration = TimeSpan.FromSeconds(discFreeSectors / (double)SectorsPerSecond);
             throw new InvalidOperationException(
-                $"Audio CD exceeds the inserted disc capacity. Estimated: {estDuration:hh\\:mm\\:ss} ({estimatedSectors:N0} sectors), available: {capDuration:hh\\:mm\\:ss} ({discFreeSectors:N0} sectors).");
+                $"Audio CD exceeds the inserted disc capacity. Estimated: {estDuration:hh\\:mm\\:ss} ({sectorsRequiringDiscSpace:N0} sectors), available: {capDuration:hh\\:mm\\:ss} ({discFreeSectors:N0} sectors).");
         }
     }
 
@@ -329,7 +471,7 @@ public sealed class AudioBurner
 
             double sec = Math.Max(0, track.Duration.TotalSeconds);
             if (useCustomGaps)
-                sec += Math.Max(0, track.PreGap.TotalSeconds) + Math.Max(0, track.PostGap.TotalSeconds);
+                sec += Math.Max(0, track.PostGap.TotalSeconds);
 
             long sectors = Math.Max(MinTrackSectors, (long)Math.Ceiling(sec * SectorsPerSecond));
             totalBytes += sectors * ScsiOpticalDevice.AudioSectorSize + 44;
@@ -372,7 +514,7 @@ public sealed class AudioBurner
         }
     }
 
-    internal static bool HasAnyCdText(AudioCompilation compilation)
+    public static bool HasAnyCdText(AudioCompilation compilation)
     {
         if (!string.IsNullOrWhiteSpace(compilation.Title) || !string.IsNullOrWhiteSpace(compilation.Artist))
             return true;
@@ -443,7 +585,18 @@ public sealed class AudioBurner
                 string.IsNullOrWhiteSpace(src.CDTextTitle) ? src.Title : src.CDTextTitle);
             string artist = AudioTrackItem.StripToCdTextSize(
                 string.IsNullOrWhiteSpace(src.CDTextArtist) ? src.Artist : src.CDTextArtist);
-            int preGap = i > 0 ? interTrackPreGapSectors : 0;
+            int preGap;
+            if (gapMode == AudioGapMode.CustomGaps)
+            {
+                int requested = (int)Math.Round(Math.Max(0, src.PreGap.TotalSeconds) * SectorsPerSecond);
+                preGap = i == 0
+                    ? Math.Max(Track1PreGapSectors, requested)
+                    : requested;
+            }
+            else
+            {
+                preGap = i > 0 ? interTrackPreGapSectors : 0;
+            }
             daoTracks.Add(new ScsiOpticalDevice.DaoAudioTrack(preparedPaths[i], title, artist, PreGapSectors: preGap));
         }
 
@@ -496,11 +649,7 @@ public sealed class AudioBurner
             tao.put_Recorder(recorder);
             tao.put_ClientName("CDBurner10");
 
-            if (options.TestBurn)
-            {
-                progress?.Report(new BurnProgress(BurnPhase.Completed, 100, Message: "Audio CD test burn validated."));
-                return;
-            }
+            ValidateImapiTaoTestBurn(options.TestBurn);
 
             int totalTracks = wavPaths.Count;
             int currentTrackIdx = 0;
@@ -528,7 +677,10 @@ public sealed class AudioBurner
                     $"Burning audio track {currentTrackIdx + 1}/{totalTracks}... {overall}%"));
             });
 
-            _activeTao = tao;
+            lock (_taoLock)
+            {
+                _activeTao = tao;
+            }
             using (Imapi2Interop.AdviseEventSink(tao, typeof(DDiscFormat2TrackAtOnceEvents).GUID, sink))
             {
                 tao.PrepareMedia();
@@ -567,7 +719,7 @@ public sealed class AudioBurner
                     }
                 }
 
-                LastFailureStage = TelemetryFailureStage.CloseSession;
+                EnterClosingSession();
                 progress?.Report(new BurnProgress(BurnPhase.ClosingSession, 99, 100, Message: "Closing audio session..."));
                 tao.ReleaseMedia();
                 mediaPrepared = false;
@@ -575,12 +727,17 @@ public sealed class AudioBurner
         }
         finally
         {
-            _activeTao = null;
-            if (mediaPrepared && tao is not null)
+            lock (_taoLock)
             {
-                try { tao.ReleaseMedia(); } catch { }
+                var target = _activeTao ?? tao;
+                _activeTao = null;
+                if (mediaPrepared && target is not null)
+                {
+                    try { target.ReleaseMedia(); } catch { }
+                }
+                Imapi2Interop.SafeRelease(target);
+                tao = null;
             }
-            Imapi2Interop.SafeRelease(tao);
             Imapi2Interop.SafeRelease(recorder);
         }
     }
@@ -597,7 +754,7 @@ public sealed class AudioBurner
 
         if (useCrossfade ||
             replayGainMode != ReplayGainMode.None ||
-            (useCustomGaps && (track.PreGap > TimeSpan.Zero || track.PostGap > TimeSpan.Zero)) ||
+            (useCustomGaps && track.PostGap > TimeSpan.Zero) ||
             isVirtualTrack ||
             !Path.GetExtension(track.FileName).Equals(".wav", StringComparison.OrdinalIgnoreCase))
         {
@@ -661,11 +818,13 @@ public sealed class AudioBurner
                     Message: $"Converting track {trackIdx + 1}/{compilation.Tracks.Count}: {track.Title}"));
             });
 
+            // In CustomGaps DAO mode, PreGap is written as Red Book INDEX 00 (PreGapSectors);
+            // only PostGap is baked as trailing silence in INDEX 01 WAV data.
             string wavPath = useCrossfade
                 ? converter.NextToWav(trackProg, ct)
                 : converter.ToWav(
                     track.FileName,
-                    useCustomGaps ? (float)track.PreGap.TotalSeconds : 0f,
+                    0f,
                     useCustomGaps ? (float)track.PostGap.TotalSeconds : 0f,
                     trackProg,
                     ct);
@@ -679,14 +838,25 @@ public sealed class AudioBurner
 
     public void Cancel()
     {
-        _isCancelled = true;
-        var tao = _activeTao;
-        if (tao is not null)
+        lock (_taoLock)
         {
-            _ = Task.Run(() =>
+            if (_isFinalizing)
+                return;
+            _isCancelled = true;
+            var tao = _activeTao;
+            if (tao is not null)
             {
-                try { tao.CancelAddTrack(); } catch { }
-            });
+                _ = Task.Run(() =>
+                {
+                    lock (_taoLock)
+                    {
+                        if (!_isFinalizing && ReferenceEquals(_activeTao, tao))
+                        {
+                            try { tao.CancelAddTrack(); } catch { }
+                        }
+                    }
+                });
+            }
         }
     }
 

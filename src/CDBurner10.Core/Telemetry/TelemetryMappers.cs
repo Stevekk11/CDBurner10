@@ -480,12 +480,36 @@ public static class TelemetryMappers
         return exception switch
         {
             OperationCanceledException => TelemetryErrorCategory.Cancelled,
+            FileNotFoundException or DirectoryNotFoundException => TelemetryErrorCategory.Validation,
             FileTooBigException or FileNameTooLongException or ArgumentException or FormatException or InvalidDataException or NotSupportedException => TelemetryErrorCategory.Validation,
             LanSecurityException or LanCertificateMismatchException or HttpRequestException or SocketException or AuthenticationException => TelemetryErrorCategory.NetworkOrAuth,
             COMException or IOException or UnauthorizedAccessException => TelemetryErrorCategory.IoOrMedia,
-            Win32Exception or InvalidOperationException => TelemetryErrorCategory.EncodingOrTool,
+            InvalidOperationException inv => ClassifyInvalidOperation(inv),
+            Win32Exception => TelemetryErrorCategory.EncodingOrTool,
             _ => TelemetryErrorCategory.Unknown
         };
+    }
+
+    private static TelemetryErrorCategory ClassifyInvalidOperation(InvalidOperationException exception)
+    {
+        string msg = exception.Message;
+        if (string.IsNullOrWhiteSpace(msg))
+            return TelemetryErrorCategory.EncodingOrTool;
+
+        if (msg.Contains("no audio tracks", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("no writable", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("is not a cd", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("finalized or not writable", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("does not support audio cd burning", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("does not support image burning", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("audio cds support at most", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("exceeds the red book maximum", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("exceeds the inserted disc capacity", StringComparison.OrdinalIgnoreCase))
+        {
+            return TelemetryErrorCategory.Validation;
+        }
+
+        return TelemetryErrorCategory.EncodingOrTool;
     }
 
     public static string GetSafeOsVersion()

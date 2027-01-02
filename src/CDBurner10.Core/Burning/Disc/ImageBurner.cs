@@ -193,6 +193,7 @@ public sealed class ImageBurner
                     Drive = drive,
                     WriteSpeedKBps = writeSpeedKBps,
                     GapMode = AudioGapMode.TaoPause,
+                    EnableCdText = false,
                     FinalizeDisc = finalizeDisc,
                     EjectAfterBurn = ejectAfterBurn
                 },
@@ -206,7 +207,9 @@ public sealed class ImageBurner
         int idx = 0;
         foreach (var kv in ordered)
         {
-            if (_isCancelled || ct.IsCancellationRequested) break;
+            ct.ThrowIfCancellationRequested();
+            if (_isCancelled)
+                throw new OperationCanceledException(ct);
             idx++;
             bool isLast = idx == totalTracks;
 
@@ -223,6 +226,7 @@ public sealed class ImageBurner
                         Drive = drive,
                         WriteSpeedKBps = writeSpeedKBps,
                         GapMode = AudioGapMode.TaoPause,
+                        EnableCdText = false,
                         FinalizeDisc = isLast && finalizeDisc,
                         EjectAfterBurn = isLast && ejectAfterBurn
                     },
