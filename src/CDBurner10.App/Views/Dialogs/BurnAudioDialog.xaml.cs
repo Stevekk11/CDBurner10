@@ -28,9 +28,12 @@ public sealed partial class BurnAudioDialog : ContentDialog
         SummaryText.Text = Loc.F("{0} track(s) • Total duration: {1}", compilation.Tracks.Count, FormatHelper.FormatDuration(compilation.TotalDuration));
 
         var s = AppServices.Current.Settings.Current;
+        double savedCrossfade = double.IsFinite(s.AudioCrossfadingDuration) && s.AudioCrossfadingDuration > 0
+            ? Math.Clamp(s.AudioCrossfadingDuration, 0.5, 15.0)
+            : 0;
         PauseSecondsBox.Value = Math.Clamp(s.AudioPauseLength, 0, 10);
-        CrossfadeSecondsBox.Value = s.AudioCrossfadingDuration > 0 ? Math.Clamp(s.AudioCrossfadingDuration, 0.5, 15) : 3.0;
-        if (s.AudioCrossfadingDuration > 0) GapModeRadio.SelectedIndex = 3;
+        CrossfadeSecondsBox.Value = savedCrossfade > 0 ? savedCrossfade : 3.0;
+        if (savedCrossfade > 0) GapModeRadio.SelectedIndex = 3;
         else if (s.AudioBurnGapless) GapModeRadio.SelectedIndex = 1;
         else GapModeRadio.SelectedIndex = 0;
 
@@ -151,10 +154,14 @@ public sealed partial class BurnAudioDialog : ContentDialog
         if (drive is null) return;
 
         var gapMode = GetGapMode();
+        int pauseSeconds = (int)Math.Round(SanitizeNumberBoxValue(PauseSecondsBox.Value, 0, 10, 2));
+        double crossfadeSeconds = SanitizeNumberBoxValue(CrossfadeSecondsBox.Value, 0.5, 15.0, 3.0);
+        int copies = (int)Math.Round(SanitizeNumberBoxValue(CopiesBox.Value, 1, 99, 1));
+
         var s = AppServices.Current.Settings.Current;
-        s.AudioPauseLength = (int)PauseSecondsBox.Value;
+        s.AudioPauseLength = pauseSeconds;
         s.AudioBurnGapless = gapMode == AudioGapMode.DaoGapless;
-        s.AudioCrossfadingDuration = gapMode == AudioGapMode.Crossfade ? CrossfadeSecondsBox.Value : 0;
+        s.AudioCrossfadingDuration = gapMode == AudioGapMode.Crossfade ? crossfadeSeconds : 0;
         s.CDTextEnabled = CdTextCheckBox.IsChecked == true;
         s.AudioCloseDisc = FinalizeCheckBox.IsChecked == true;
         s.AudioBurnEject = EjectCheckBox.IsChecked == true;
@@ -165,14 +172,14 @@ public sealed partial class BurnAudioDialog : ContentDialog
             Drive = drive,
             WriteSpeedKBps = (SpeedComboBox.SelectedItem as DriveSpeedModel)?.SpeedKBps ?? 0,
             GapMode = gapMode,
-            PauseSeconds = Math.Max(0, (int)PauseSecondsBox.Value),
-            CrossfadeSeconds = gapMode == AudioGapMode.Crossfade ? CrossfadeSecondsBox.Value : 0,
+            PauseSeconds = pauseSeconds,
+            CrossfadeSeconds = gapMode == AudioGapMode.Crossfade ? crossfadeSeconds : 0,
             EnableCdText = CdTextCheckBox.IsChecked == true,
             ReplayGainMode = s.AudioReplayGain,
             FinalizeDisc = FinalizeCheckBox.IsChecked == true,
             TestBurn = SimulateCheckBox.IsChecked == true,
             EjectAfterBurn = EjectCheckBox.IsChecked == true,
-            Copies = Math.Max(1, (int)CopiesBox.Value)
+            Copies = copies
         };
 
         _isBurning = true;
@@ -315,6 +322,9 @@ public sealed partial class BurnAudioDialog : ContentDialog
             CloseButtonText = Loc.T("Close");
         }
     }
+
+    private static double SanitizeNumberBoxValue(double value, double min, double max, double defaultValue) =>
+        double.IsFinite(value) ? Math.Clamp(value, min, max) : defaultValue;
 
     private async void CancelBurnButton_Click(object sender, RoutedEventArgs e)
     {

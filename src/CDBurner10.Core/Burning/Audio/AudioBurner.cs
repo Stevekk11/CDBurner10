@@ -35,6 +35,12 @@ public sealed class AudioBurner
     private IDiscFormat2TrackAtOnce? _activeTao;
     private bool _isCancelled;
 
+    internal const int SectorsPerSecond = 75;
+    internal const int Track1PreGapSectors = 150; // Mandatory 2s Red Book Track 1 pregap
+    internal const int MinTrackSectors = 300;     // Mandatory 4s Red Book minimum track length
+    internal const int MaxRedBookSectors = 449_999; // 99:59:74 MSF ceiling for lead-out start address
+    internal const int NominalLeadOutSectors = 6_750; // 90s nominal Red Book lead-out length
+
     public bool IsCancelled => _isCancelled;
     public TelemetryFailureStage LastFailureStage { get; private set; } = TelemetryFailureStage.None;
 
@@ -50,30 +56,67 @@ public sealed class AudioBurner
             LastFailureStage = TelemetryFailureStage.Prepare;
             using var reg = ct.Register(Cancel);
 
-            if (compilation.Tracks.Count == 0)
-                throw new InvalidOperationException("No audio tracks in compilation.");
+            ValidateTrackCount(compilation.Tracks.Count);
+
+            var currentDisc = options.Drive.GetDiscInfo(refresh: false);
+            ValidateWritableCdMedia(currentDisc);
+
+            bool useDao = ShouldUseDao(
+                compilation,
+                options.GapMode,
+                options.EnableCdText,
+                options.FinalizeDisc,
+                options.Drive.Letter,
+                currentDisc);
+
+            ValidateDiscCapacity(compilation, options, currentDisc, useDao);
+
+            string burnTempDir = Path.Combine(
+                SettingsService.Default.GetTempDirectory(),
+                "AudioBurn",
+                Guid.NewGuid().ToString("N"));
 
             var tempFiles = new List<string>();
             try
             {
+                bool useCrossfade = options.GapMode == AudioGapMode.Crossfade &&
+                                    double.IsFinite(options.CrossfadeSeconds) &&
+                                    options.CrossfadeSeconds > 0;
+                bool useCustomGaps = options.GapMode == AudioGapMode.CustomGaps;
+
+                long estimatedTempBytes = EstimateTempWavBytes(
+                    compilation,
+                    useCrossfade,
+                    useCustomGaps,
+                    options.ReplayGainMode);
+                if (estimatedTempBytes > 0)
+                {
+                    ValidateTempDiskSpace(burnTempDir, estimatedTempBytes);
+                }
+
                 BassAudioEngine.Initialize();
 
                 // Prepare tracks (convert to 44.1kHz 16-bit stereo WAV if needed)
-                var preparedPaths = PrepareTracks(compilation, options, tempFiles, progress, ct);
+                var preparedPaths = PrepareTracks(compilation, options, burnTempDir, tempFiles, progress, ct);
 
                 int copies = Math.Max(1, options.Copies);
                 for (int copy = 1; copy <= copies; copy++)
                 {
                     ct.ThrowIfCancellationRequested();
 
-                    var currentDisc = options.Drive.GetDiscInfo(refresh: false);
-                    bool useDao = ShouldUseDao(
-                        compilation,
-                        options.GapMode,
-                        options.EnableCdText,
-                        options.FinalizeDisc,
-                        options.Drive.Letter,
-                        currentDisc.IsBlank || !currentDisc.HasDisc);
+                    if (copy > 1)
+                    {
+                        currentDisc = options.Drive.GetDiscInfo(refresh: false);
+                        ValidateWritableCdMedia(currentDisc);
+                        useDao = ShouldUseDao(
+                            compilation,
+                            options.GapMode,
+                            options.EnableCdText,
+                            options.FinalizeDisc,
+                            options.Drive.Letter,
+                            currentDisc);
+                        ValidateDiscCapacity(compilation, options, currentDisc, useDao);
+                    }
 
                     if (useDao)
                     {
@@ -93,12 +136,12 @@ public sealed class AudioBurner
                                 progress,
                                 ct);
                         }
-                        catch (IOException ex) when (!ct.IsCancellationRequested)
+                        catch (DaoPreWriteRejectedException ex) when (!ct.IsCancellationRequested)
                         {
-                            // Fallback to IMAPI2 TAO if drive does not support SAO cue sheet
+                            // Fallback to IMAPI2 TAO only when drive rejected DAO *before* writing any Track 1 sectors
                             DiagnosticLogger.Warn(
                                 "AudioBurner",
-                                $"DAO/SAO burn failed ({ex.Message}); falling back to TAO (CD-Text will not be written).");
+                                $"DAO/SAO burn rejected before write ({ex.Message}); falling back to TAO (CD-Text will not be written).");
                             progress?.Report(new BurnProgress(
                                 BurnPhase.Preparing,
                                 0,
@@ -133,8 +176,200 @@ public sealed class AudioBurner
                 {
                     PathHelper.TryDeleteFile(tmp);
                 }
+
+                try
+                {
+                    if (Directory.Exists(burnTempDir))
+                        Directory.Delete(burnTempDir, recursive: true);
+                }
+                catch
+                {
+                    // Best-effort cleanup of per-burn temporary folder
+                }
             }
         }, ct);
+    }
+
+    internal static void ValidateTrackCount(int trackCount)
+    {
+        if (trackCount == 0)
+            throw new InvalidOperationException("No audio tracks in compilation.");
+
+        if (trackCount > 99)
+            throw new InvalidOperationException($"Audio CDs support at most 99 tracks (compilation has {trackCount}).");
+    }
+
+    internal static void ValidateWritableCdMedia(DiscInfoModel disc)
+    {
+        if (!disc.HasDisc)
+            throw new InvalidOperationException("No writable CD-R/CD-RW disc detected in the selected drive.");
+
+        if (!disc.IsCd)
+            throw new InvalidOperationException($"Inserted media ({disc.DiscTypeDescription}) is not a CD. Audio CD burning requires a writable CD-R or CD-RW disc.");
+
+        if (!disc.IsBlank && !disc.IsNextSessionAllowed)
+            throw new InvalidOperationException("The inserted CD is finalized or not writable. Insert a blank or appendable CD-R/CD-RW disc.");
+    }
+
+    internal static long EstimateTotalSectors(
+        AudioCompilation compilation,
+        AudioGapMode gapMode,
+        int pauseSeconds,
+        double crossfadeSeconds,
+        bool useDao = true,
+        bool includeLeadOut = false)
+    {
+        if (compilation.Tracks.Count == 0)
+            return 0;
+
+        bool useCrossfade = gapMode == AudioGapMode.Crossfade &&
+                            double.IsFinite(crossfadeSeconds) &&
+                            crossfadeSeconds > 0;
+        bool useCustomGaps = gapMode == AudioGapMode.CustomGaps;
+
+        int count = compilation.Tracks.Count;
+        var trackSeconds = new double[count];
+        for (int i = 0; i < count; i++)
+        {
+            var t = compilation.Tracks[i];
+            double sec = Math.Max(0, t.Duration.TotalSeconds);
+            if (useCustomGaps)
+            {
+                sec += Math.Max(0, t.PreGap.TotalSeconds) + Math.Max(0, t.PostGap.TotalSeconds);
+            }
+            trackSeconds[i] = sec;
+        }
+
+        // Subtract crossfade overlaps mirroring CrossfadingAudioConverter's per-pair cap
+        if (useCrossfade)
+        {
+            double prevRemaining = trackSeconds[0];
+            for (int i = 0; i < count - 1; i++)
+            {
+                double nextSec = trackSeconds[i + 1];
+                double overlap = Math.Min(crossfadeSeconds, Math.Min(prevRemaining / 2.0, nextSec / 2.0));
+                if (overlap > 0)
+                {
+                    trackSeconds[i] = Math.Max(0, trackSeconds[i] - overlap);
+                    prevRemaining = Math.Max(0, nextSec - overlap);
+                }
+                else
+                {
+                    prevRemaining = nextSec;
+                }
+            }
+        }
+
+        long totalSectors = Track1PreGapSectors;
+        long interTrackGapSectors = gapMode == AudioGapMode.TaoPause
+            ? (useDao ? Math.Max(0, pauseSeconds) : 2) * SectorsPerSecond
+            : 0;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (i > 0)
+                totalSectors += interTrackGapSectors;
+
+            long audioSectors = (long)Math.Ceiling(trackSeconds[i] * SectorsPerSecond);
+            totalSectors += Math.Max(MinTrackSectors, audioSectors);
+        }
+
+        if (includeLeadOut)
+            totalSectors += NominalLeadOutSectors;
+
+        return totalSectors;
+    }
+
+    internal static void ValidateDiscCapacity(
+        AudioCompilation compilation,
+        AudioBurnOptions options,
+        DiscInfoModel disc,
+        bool useDao)
+    {
+        long estimatedSectors = EstimateTotalSectors(
+            compilation,
+            options.GapMode,
+            options.PauseSeconds,
+            options.CrossfadeSeconds,
+            useDao,
+            includeLeadOut: false);
+
+        if (estimatedSectors > MaxRedBookSectors)
+        {
+            var estDuration = TimeSpan.FromSeconds(estimatedSectors / (double)SectorsPerSecond);
+            throw new InvalidOperationException(
+                $"Audio CD exceeds the Red Book maximum of 99:59:74 ({MaxRedBookSectors:N0} sectors). Estimated size: {estDuration:hh\\:mm\\:ss} ({estimatedSectors:N0} sectors including pre-gap and track gaps).");
+        }
+
+        long capacityBytes = disc.IsBlank
+            ? Math.Max(disc.FreeSizeBytes, disc.TotalSizeBytes)
+            : disc.FreeSizeBytes;
+        long discFreeSectors = capacityBytes > 0 ? capacityBytes / ScsiOpticalDevice.DataSectorSize : 0;
+
+        if (discFreeSectors > 0 && estimatedSectors > discFreeSectors)
+        {
+            var estDuration = TimeSpan.FromSeconds(estimatedSectors / (double)SectorsPerSecond);
+            var capDuration = TimeSpan.FromSeconds(discFreeSectors / (double)SectorsPerSecond);
+            throw new InvalidOperationException(
+                $"Audio CD exceeds the inserted disc capacity. Estimated: {estDuration:hh\\:mm\\:ss} ({estimatedSectors:N0} sectors), available: {capDuration:hh\\:mm\\:ss} ({discFreeSectors:N0} sectors).");
+        }
+    }
+
+    internal static long EstimateTempWavBytes(
+        AudioCompilation compilation,
+        bool useCrossfade,
+        bool useCustomGaps,
+        ReplayGainMode replayGainMode)
+    {
+        long totalBytes = 0;
+        foreach (var track in compilation.Tracks)
+        {
+            if (!NeedsConversion(track, useCrossfade, useCustomGaps, replayGainMode))
+                continue;
+
+            double sec = Math.Max(0, track.Duration.TotalSeconds);
+            if (useCustomGaps)
+                sec += Math.Max(0, track.PreGap.TotalSeconds) + Math.Max(0, track.PostGap.TotalSeconds);
+
+            long sectors = Math.Max(MinTrackSectors, (long)Math.Ceiling(sec * SectorsPerSecond));
+            totalBytes += sectors * ScsiOpticalDevice.AudioSectorSize + 44;
+        }
+
+        if (useCrossfade)
+            totalBytes *= 2;
+
+        return totalBytes;
+    }
+
+    private static void ValidateTempDiskSpace(string tempDir, long requiredBytes)
+    {
+        try
+        {
+            string fullPath = Path.GetFullPath(tempDir);
+            string? root = Path.GetPathRoot(fullPath);
+            if (string.IsNullOrWhiteSpace(root))
+                return;
+
+            var drive = new DriveInfo(root);
+            if (!drive.IsReady)
+                return;
+
+            if (drive.AvailableFreeSpace < requiredBytes)
+            {
+                long needMb = (requiredBytes + (1024 * 1024 - 1)) / (1024 * 1024);
+                long freeMb = drive.AvailableFreeSpace / (1024 * 1024);
+                throw new IOException(
+                    $"Insufficient free disk space in temporary folder '{tempDir}': need approximately {needMb} MB, only {freeMb} MB available.");
+            }
+        }
+        catch (IOException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Skip gracefully if DriveInfo cannot inspect the temp path (e.g., UNC/virtual path)
+        }
     }
 
     internal static bool HasAnyCdText(AudioCompilation compilation)
@@ -154,6 +389,20 @@ public sealed class AudioBurner
         }
 
         return false;
+    }
+
+    internal static bool ShouldUseDao(
+        AudioCompilation compilation,
+        AudioGapMode gapMode,
+        bool enableCdText,
+        bool finalizeDisc,
+        string? driveLetter,
+        DiscInfoModel disc)
+    {
+        if (string.IsNullOrWhiteSpace(driveLetter) || !disc.HasDisc || !disc.IsCd || !disc.IsBlank)
+            return false;
+
+        return ShouldUseDao(compilation, gapMode, enableCdText, finalizeDisc, driveLetter, isBlankOrUnknownDisc: true);
     }
 
     internal static bool ShouldUseDao(
@@ -336,15 +585,48 @@ public sealed class AudioBurner
         }
     }
 
+    internal static bool NeedsConversion(
+        AudioTrackItem track,
+        bool useCrossfade,
+        bool useCustomGaps,
+        ReplayGainMode replayGainMode)
+    {
+        bool isVirtualTrack = track.IsCda || track.FileName.StartsWith("MixedMode:", StringComparison.OrdinalIgnoreCase);
+        if (!isVirtualTrack && !File.Exists(track.FileName))
+            throw new FileNotFoundException($"Audio file not found: '{track.FileName}'", track.FileName);
+
+        if (useCrossfade ||
+            replayGainMode != ReplayGainMode.None ||
+            (useCustomGaps && (track.PreGap > TimeSpan.Zero || track.PostGap > TimeSpan.Zero)) ||
+            isVirtualTrack ||
+            !Path.GetExtension(track.FileName).Equals(".wav", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!ScsiOpticalDevice.IsRedBookPcmWav(track.FileName, out string? reason))
+        {
+            DiagnosticLogger.Info(
+                "AudioBurner",
+                $"WAV '{track.FileName}' requires conversion to Red Book PCM: {reason}");
+            return true;
+        }
+
+        return false;
+    }
+
     private static List<string> PrepareTracks(
         AudioCompilation compilation,
         AudioBurnOptions options,
+        string tempDirectory,
         List<string> tempFiles,
         IProgress<BurnProgress>? progress,
         CancellationToken ct)
     {
         var result = new List<string>(compilation.Tracks.Count);
-        bool useCrossfade = options.GapMode == AudioGapMode.Crossfade && options.CrossfadeSeconds > 0;
+        bool useCrossfade = options.GapMode == AudioGapMode.Crossfade &&
+                            double.IsFinite(options.CrossfadeSeconds) &&
+                            options.CrossfadeSeconds > 0;
         bool useCustomGaps = options.GapMode == AudioGapMode.CustomGaps;
 
         using var converter = new CrossfadingAudioConverter
@@ -352,6 +634,7 @@ public sealed class AudioBurner
             TargetSampleRate = 44100,
             ProcessReplayGain = options.ReplayGainMode,
             CrossfadeLength = useCrossfade ? TimeSpan.FromSeconds(options.CrossfadeSeconds) : TimeSpan.Zero,
+            TempDirectory = tempDirectory,
             Items = compilation.Tracks.Select(t => t.FileName).ToArray()
         };
 
@@ -360,14 +643,7 @@ public sealed class AudioBurner
             ct.ThrowIfCancellationRequested();
             var track = compilation.Tracks[i];
 
-            bool needsConversion =
-                useCrossfade ||
-                options.ReplayGainMode != ReplayGainMode.None ||
-                (useCustomGaps && (track.PreGap > TimeSpan.Zero || track.PostGap > TimeSpan.Zero)) ||
-                track.IsCda ||
-                !Path.GetExtension(track.FileName).Equals(".wav", StringComparison.OrdinalIgnoreCase);
-
-            if (!needsConversion)
+            if (!NeedsConversion(track, useCrossfade, useCustomGaps, options.ReplayGainMode))
             {
                 result.Add(track.FileName);
                 continue;
@@ -417,7 +693,7 @@ public sealed class AudioBurner
     /// <summary>
     /// Exposes the raw 44.1kHz 16-bit stereo PCM payload of a WAV file padded to 2352-byte CD-DA sector boundaries.
     /// </summary>
-    private sealed class PcmSliceStream : Stream
+    internal sealed class PcmSliceStream : Stream
     {
         private readonly Stream _inner;
         private readonly long _start;
@@ -429,9 +705,11 @@ public sealed class AudioBurner
         {
             _inner = inner;
             _start = start;
-            _dataLength = dataLength;
-            long rem = dataLength % ScsiOpticalDevice.AudioSectorSize;
-            _paddedLength = rem == 0 ? dataLength : dataLength + (ScsiOpticalDevice.AudioSectorSize - rem);
+            _dataLength = Math.Max(0, dataLength);
+            long rem = _dataLength % ScsiOpticalDevice.AudioSectorSize;
+            long sectorAligned = rem == 0 ? _dataLength : _dataLength + (ScsiOpticalDevice.AudioSectorSize - rem);
+            long minTrackBytes = (long)MinTrackSectors * ScsiOpticalDevice.AudioSectorSize;
+            _paddedLength = Math.Max(sectorAligned, minTrackBytes);
             _inner.Seek(_start, SeekOrigin.Begin);
         }
 
