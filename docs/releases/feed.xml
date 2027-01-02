@@ -5,8 +5,16 @@
     <link>https://cdburner10.com/releases/</link>
     <description>Latest CDBurner10 and CDBurner10 Upscaler releases — New, Improved, and Fixed notes for Windows 10 and 11.</description>
     <language>en-us</language>
-    <lastBuildDate>Sun, 27 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Fri, 01 Jan 2027 00:00:00 GMT</lastBuildDate>
     <atom:link href="https://cdburner10.com/releases/feed.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>CDBurner10 v11.5.0</title>
+      <link>https://cdburner10.com/releases/#v11.5.0</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v11.5.0</guid>
+      <pubDate>Fri, 01 Jan 2027 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v11.5.0 since v11.4.0 (1 improved, 2 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Update readme Privacy section&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Add Desktop Shortcut creation and direct launch switches for tools including ISO Editor (fixes #16)&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix Audio CD CD-Text writing in SAO/DAO lead-in (fixes #15)&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v11.5.0&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
     <item>
       <title>CDBurner10 v11.4.0</title>
       <link>https://cdburner10.com/releases/#v11.4.0</link>
@@ -198,14 +206,6 @@
       <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
       <category>CDBurner10</category>
       <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.4 since v10.8.3 (2 new).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add DVD chapter selection dropdown, multi-PGC chapter chaining, and LAN support&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Implement remaining LAN features across all tools and protocol&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.4&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
-    </item>
-    <item>
-      <title>CDBurner10 v10.8.3</title>
-      <link>https://cdburner10.com/releases/#v10.8.3</link>
-      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.3</guid>
-      <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
-      <category>CDBurner10</category>
-      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.3 since v10.8.2 (2 improved).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Move LAN operations into existing sidebar tools and update translations and README&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Removed useless tests&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.3&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
     </item>
   </channel>
 </rss>
