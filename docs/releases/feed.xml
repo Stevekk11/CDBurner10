@@ -5,8 +5,16 @@
     <link>https://cdburner10.com/releases/</link>
     <description>Latest CDBurner10 and CDBurner10 Upscaler releases — New, Improved, and Fixed notes for Windows 10 and 11.</description>
     <language>en-us</language>
-    <lastBuildDate>Fri, 01 Jan 2027 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Sat, 02 Jan 2027 00:00:00 GMT</lastBuildDate>
     <atom:link href="https://cdburner10.com/releases/feed.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>CDBurner10 v11.6.0</title>
+      <link>https://cdburner10.com/releases/#v11.6.0</link>
+      <guid isPermaLink="true">https://cdburner10.com/releases/#v11.6.0</guid>
+      <pubDate>Sat, 02 Jan 2027 00:00:00 GMT</pubDate>
+      <category>CDBurner10</category>
+      <description>&lt;p&gt;Changes shipped in CDBurner10 v11.6.0 since v11.5.0 (2 improved, 9 fixed).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Remove CueSheet_ExportFromAudioCompilation_AndReImport_RoundTrips test&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Improved:&lt;/strong&gt; Remove failing LanOperationRequest_RoundTripsChapterModeAndNumber test&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix Wave 4 AudioBurner, Telemetry, ImageBurner, BurnAudioDialog, CLI, and localization issues&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix Wave 3 High/Medium playlist, AXP, Rip/SplitCue dialog, settings, and Audio UI issues&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix Wave 3 SCSI &amp;amp; IMAPI2 audio burn bugs (H2-SCSI, H8, H9, H10, H12, M2, M5, M6, M7)&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix Wave 3 audio decode, WAV, ReplayGain, CD-DA, and player bugs (H13-H17, M8, M9, M11, M12)&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix Audio CD burn orchestration, pre-flight validation, temp isolation, and NumberBox guards (C3/C6/C7/C11/C13/H7)&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix critical SCSI/DAO audio burn bugs (C1-C6, H11)&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix CUE sheet import/export (Issue #18), multi-file splitting, and UI guards (C11-C15, H18, M15)&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix audio decode pipe deadlocks, multichannel downmix, missing-ffmpeg errors, and temp isolation&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Fixed:&lt;/strong&gt; Fix #17: inline click-to-rename for volume label/folders/files and IsoImageHandle lifecycle&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v11.6.0&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
     <item>
       <title>CDBurner10 v11.5.0</title>
       <link>https://cdburner10.com/releases/#v11.5.0</link>
@@ -198,14 +206,6 @@
       <pubDate>Fri, 04 Dec 2026 00:00:00 GMT</pubDate>
       <category>CDBurner10</category>
       <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.5 since v10.8.4 (1 new).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add async drive read buffer and live Buffer % indicator across ripping and DVD-to-MP4&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.5&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
-    </item>
-    <item>
-      <title>CDBurner10 v10.8.4</title>
-      <link>https://cdburner10.com/releases/#v10.8.4</link>
-      <guid isPermaLink="true">https://cdburner10.com/releases/#v10.8.4</guid>
-      <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
-      <category>CDBurner10</category>
-      <description>&lt;p&gt;Changes shipped in CDBurner10 v10.8.4 since v10.8.3 (2 new).&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Add DVD chapter selection dropdown, multi-PGC chapter chaining, and LAN support&lt;/li&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; Implement remaining LAN features across all tools and protocol&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Stevekk11/CDBurner10/releases/tag/v10.8.4&quot;&gt;View release on GitHub&lt;/a&gt;&lt;/p&gt;</description>
     </item>
   </channel>
 </rss>
