@@ -59,7 +59,7 @@ internal static class Program
         catch (ArgumentException ex)
         {
             Console.WriteLine("The following command line argument is invalid: " + ex.ParamName);
-            return 0;
+            return 1;
         }
 
         _telemetry = new TelemetryServiceManager(SettingsService.Default);
@@ -102,8 +102,7 @@ internal static class Program
                         Commands.BurnData(options.DeviceIndex, options);
                         break;
                     case CliCommand.BurnAudio:
-                        Commands.BurnAudio(options.DeviceIndex, options);
-                        break;
+                        return Commands.BurnAudio(options.DeviceIndex, options);
                     case CliCommand.BurnVideo:
                         Commands.BurnVideo(options.DeviceIndex, options);
                         break;

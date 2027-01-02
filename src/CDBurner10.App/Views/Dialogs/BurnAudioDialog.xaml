@@ -64,7 +64,7 @@
 
                 <!-- Gap Mode -->
                 <RadioButtons x:Name="GapModeRadio" Header="Track Gap / Write Method" SelectedIndex="0" SelectionChanged="GapModeRadio_SelectionChanged">
-                    <RadioButton Content="Pause between tracks (Track-at-Once / TAO)" />
+                    <RadioButton Content="Pause between tracks (TAO / DAO with CD-Text)" />
                     <RadioButton Content="No pause — Gapless (Disc-at-Once / DAO-96)" />
                     <RadioButton Content="Use custom per-track pre- &amp; post-gaps (DAO-96)" />
                     <RadioButton Content="Crossfade consecutive tracks (DAO-96)" />
@@ -78,11 +78,12 @@
                     <NumberBox
                         x:Name="PauseSecondsBox"
                         Grid.Column="0"
-                        Header="TAO Pause Length (sec)"
+                        Header="Pause Length (sec)"
                         Value="2"
                         Minimum="0"
                         Maximum="10"
-                        SpinButtonPlacementMode="Compact" />
+                        SpinButtonPlacementMode="Compact"
+                        ValueChanged="PauseSecondsBox_ValueChanged" />
                     <NumberBox
                         x:Name="CrossfadeSecondsBox"
                         Grid.Column="1"
@@ -95,15 +96,22 @@
                         IsEnabled="False" />
                 </Grid>
 
+                <TextBlock
+                    x:Name="WriteMethodHintText"
+                    Visibility="Collapsed"
+                    TextWrapping="Wrap"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="4">
-                        <CheckBox x:Name="CdTextCheckBox" Content="Write CD-Text (artist &amp; track titles)" IsChecked="True" />
-                        <CheckBox x:Name="FinalizeCheckBox" Content="Finalize Audio CD" IsChecked="True" />
-                        <CheckBox x:Name="SimulateCheckBox" Content="Simulate burning (test write)" />
+                        <CheckBox x:Name="CdTextCheckBox" Content="Write CD-Text (artist &amp; track titles)" IsChecked="True" Checked="ModeOption_Changed" Unchecked="ModeOption_Changed" />
+                        <CheckBox x:Name="FinalizeCheckBox" Content="Finalize Audio CD" IsChecked="True" Checked="ModeOption_Changed" Unchecked="ModeOption_Changed" />
+                        <CheckBox x:Name="SimulateCheckBox" Content="Simulate burning (test write)" Checked="ModeOption_Changed" Unchecked="ModeOption_Changed" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="4">
                         <CheckBox x:Name="EjectCheckBox" Content="Eject disc after burning" IsChecked="True" />
@@ -141,5 +149,42 @@
         </StackPanel>
     </ScrollViewer>
         <controls:BurnCancelConfirmOverlay x:Name="CancelConfirmOverlay" />
+        <Border
+            x:Name="NextCopyOverlay"
+            Visibility="Collapsed"
+            Background="{ThemeResource SmokeFillColorDefaultBrush}"
+            CornerRadius="4"
+            Padding="16">
+            <Border
+                Background="{ThemeResource ContentDialogBackground}"
+                BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="20"
+                MaxWidth="420"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center">
+                <StackPanel Spacing="14">
+                    <TextBlock
+                        x:Name="NextCopyTitleText"
+                        Style="{StaticResource SubtitleTextBlockStyle}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="NextCopyMessageText"
+                        TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button
+                            x:Name="NextCopyContinueButton"
+                            Content="Burn Next Copy"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Click="NextCopyContinueButton_Click" />
+                        <Button
+                            x:Name="NextCopyCancelButton"
+                            Content="Stop"
+                            Click="NextCopyCancelButton_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
     </Grid>
 </ContentDialog>

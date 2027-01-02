@@ -4,6 +4,7 @@ using CDBurner10.Core.Audio;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Native;
 using CDBurner10.Core.Settings;
+using CDBurner10.Core.Telemetry;
 
 namespace CDBurner10.Tests;
 
@@ -282,5 +283,175 @@ public sealed class AudioBurnerAuditTests : IDisposable
 
         Assert.Equal(750L * ScsiOpticalDevice.AudioSectorSize + 44, single);
         Assert.Equal(single * 2, doubled);
+    }
+
+    [Fact]
+    public void TelemetryMappers_ClassifiesMissingFilesAndValidationErrorsWithoutInflatingEncodingOrTool()
+    {
+        Assert.Equal(TelemetryErrorCategory.Validation, TelemetryMappers.MapExceptionToErrorCategory(new FileNotFoundException("missing.wav")));
+        Assert.Equal(TelemetryErrorCategory.Validation, TelemetryMappers.MapExceptionToErrorCategory(new DirectoryNotFoundException("missing dir")));
+
+        Assert.Equal(TelemetryErrorCategory.Validation, TelemetryMappers.MapExceptionToErrorCategory(new InvalidOperationException("No audio tracks in compilation.")));
+        Assert.Equal(TelemetryErrorCategory.Validation, TelemetryMappers.MapExceptionToErrorCategory(new InvalidOperationException("No writable CD-R/CD-RW disc detected in the selected drive.")));
+        Assert.Equal(TelemetryErrorCategory.Validation, TelemetryMappers.MapExceptionToErrorCategory(new InvalidOperationException("Inserted media (DVD-R) is not a CD. Audio CD burning requires a writable CD-R or CD-RW disc.")));
+        Assert.Equal(TelemetryErrorCategory.Validation, TelemetryMappers.MapExceptionToErrorCategory(new InvalidOperationException("The inserted CD is finalized or not writable. Insert a blank or appendable CD-R/CD-RW disc.")));
+        Assert.Equal(TelemetryErrorCategory.Validation, TelemetryMappers.MapExceptionToErrorCategory(new InvalidOperationException("Drive 'ASUS' does not support Audio CD burning.")));
+        Assert.Equal(TelemetryErrorCategory.Validation, TelemetryMappers.MapExceptionToErrorCategory(new InvalidOperationException("Audio CDs support at most 99 tracks (compilation has 100).")));
+        Assert.Equal(TelemetryErrorCategory.Validation, TelemetryMappers.MapExceptionToErrorCategory(new InvalidOperationException("Audio CD exceeds the inserted disc capacity.")));
+
+        // Real encoding/tool errors still map to EncodingOrTool; real I/O errors still map to IoOrMedia
+        Assert.Equal(TelemetryErrorCategory.EncodingOrTool, TelemetryMappers.MapExceptionToErrorCategory(new InvalidOperationException("ffmpeg failed")));
+        Assert.Equal(TelemetryErrorCategory.IoOrMedia, TelemetryMappers.MapExceptionToErrorCategory(new IOException("SYNCHRONIZE CACHE failed")));
+    }
+
+    [Fact]
+    public void ResolveEffectiveAudioMode_ReflectsDaoPromotionForTaoPause()
+    {
+        Assert.Equal(TelemetryAudioMode.Tao, AudioBurner.ResolveEffectiveAudioMode(AudioGapMode.TaoPause, useDao: false));
+        Assert.Equal(TelemetryAudioMode.Dao, AudioBurner.ResolveEffectiveAudioMode(AudioGapMode.TaoPause, useDao: true));
+        Assert.Equal(TelemetryAudioMode.Dao, AudioBurner.ResolveEffectiveAudioMode(AudioGapMode.DaoGapless, useDao: true));
+        Assert.Equal(TelemetryAudioMode.CustomGaps, AudioBurner.ResolveEffectiveAudioMode(AudioGapMode.CustomGaps, useDao: true));
+        Assert.Equal(TelemetryAudioMode.Crossfade, AudioBurner.ResolveEffectiveAudioMode(AudioGapMode.Crossfade, useDao: true));
+    }
+
+    [Fact]
+    public void BuildDaoTracks_CustomGaps_PassesTrack2PreGapAsIndex00AndDoesNotDoubleTrack1()
+    {
+        var comp = new AudioCompilation();
+        comp.Tracks.Add(new AudioTrackItem
+        {
+            FileName = "t1.wav",
+            Title = "One",
+            Artist = "Artist",
+            Duration = TimeSpan.FromSeconds(10),
+            PreGap = TimeSpan.FromSeconds(2),
+            PostGap = TimeSpan.FromSeconds(1)
+        });
+        comp.Tracks.Add(new AudioTrackItem
+        {
+            FileName = "t2.wav",
+            Title = "Two",
+            Artist = "Artist",
+            Duration = TimeSpan.FromSeconds(10),
+            PreGap = TimeSpan.FromSeconds(3),
+            PostGap = TimeSpan.Zero
+        });
+        comp.Tracks.Add(new AudioTrackItem
+        {
+            FileName = "t3.wav",
+            Title = "Three",
+            Artist = "Artist",
+            Duration = TimeSpan.FromSeconds(10),
+            PreGap = TimeSpan.FromSeconds(4),
+            PostGap = TimeSpan.Zero
+        });
+
+        var daoTracks = AudioBurner.BuildDaoTracks(comp, ["t1.wav", "t2.wav", "t3.wav"], AudioGapMode.CustomGaps, pauseSeconds: 2);
+
+        // Track 1 keeps mandatory 150-sector (2s) pregap without doubling
+        Assert.Equal(150, daoTracks[0].PreGapSectors);
+        // Track 2+ receive their custom PreGap as Red Book INDEX 00 sectors
+        Assert.Equal(225, daoTracks[1].PreGapSectors);
+        Assert.Equal(300, daoTracks[2].PreGapSectors);
+
+        // EstimateTotalSectors matches without doubling Track 1's 2s pregap
+        // T1 pregap=150, T1 audio+post=11s (825), T2 pregap=225, T2 audio=750, T3 pregap=300, T3 audio=750 => 3000
+        long est = AudioBurner.EstimateTotalSectors(comp, AudioGapMode.CustomGaps, pauseSeconds: 2, crossfadeSeconds: 0, useDao: true);
+        Assert.Equal(3000, est);
+
+        // Track 1 pregap > 2s (e.g. 5s = 375 sectors) uses 375, not 150 + 375 = 525
+        comp.Tracks[0].PreGap = TimeSpan.FromSeconds(5);
+        var daoTracksLongT1 = AudioBurner.BuildDaoTracks(comp, ["t1.wav", "t2.wav", "t3.wav"], AudioGapMode.CustomGaps, pauseSeconds: 2);
+        Assert.Equal(375, daoTracksLongT1[0].PreGapSectors);
+        Assert.Equal(3225, AudioBurner.EstimateTotalSectors(comp, AudioGapMode.CustomGaps, pauseSeconds: 2, crossfadeSeconds: 0, useDao: true));
+    }
+
+    [Fact]
+    public void NeedsConversion_CustomGaps_OnlyConvertsForPostGapNotPreGap()
+    {
+        string validWav = WriteWavFile("customgap.wav", sampleRate: 44100, channels: 2, bitsPerSample: 16);
+        var preGapOnly = new AudioTrackItem
+        {
+            FileName = validWav,
+            Duration = TimeSpan.FromSeconds(10),
+            PreGap = TimeSpan.FromSeconds(3),
+            PostGap = TimeSpan.Zero
+        };
+        var withPostGap = new AudioTrackItem
+        {
+            FileName = validWav,
+            Duration = TimeSpan.FromSeconds(10),
+            PreGap = TimeSpan.Zero,
+            PostGap = TimeSpan.FromSeconds(1)
+        };
+
+        Assert.False(AudioBurner.NeedsConversion(preGapOnly, useCrossfade: false, useCustomGaps: true, ReplayGainMode.None));
+        Assert.True(AudioBurner.NeedsConversion(withPostGap, useCrossfade: false, useCustomGaps: true, ReplayGainMode.None));
+    }
+
+    [Fact]
+    public void ValidateDiscCapacity_ExactEdgeBlankDiscAccountsForTrack1PreGap()
+    {
+        const long discSectors = 359_845L; // Standard 80-min CD-R FreeSectorsOnMedia starting at LBA 0
+        var disc80 = MakeDisc(OpticalDiscType.CdR, "CD-R", true, true, isBlank: true, isNextSessionAllowed: true, discSectors * 2048, discSectors * 2048);
+        var dummyOptions = new AudioBurnOptions
+        {
+            Drive = null!,
+            GapMode = AudioGapMode.DaoGapless
+        };
+
+        // Exact edge: 359,845 audio sectors (+150 pregap in LBA -150..-1) MUST fit on blank disc
+        var exactEdge = MakeCompilation(TimeSpan.FromSeconds(discSectors / 75.0));
+        AudioBurner.ValidateDiscCapacity(exactEdge, dummyOptions, disc80, useDao: true);
+
+        // One sector over MUST fail
+        var oneOver = MakeCompilation(TimeSpan.FromSeconds((discSectors + 1) / 75.0));
+        Assert.Throws<InvalidOperationException>(() =>
+            AudioBurner.ValidateDiscCapacity(oneOver, dummyOptions, disc80, useDao: true));
+    }
+
+    [Fact]
+    public async Task WaitForNextCopyAsync_StopsWithoutCallbackOrWhenCancelled_ProceedsWhenConfirmed()
+    {
+        var noCallback = new AudioBurnOptions { Drive = null!, Copies = 2, ConfirmNextCopyAsync = null };
+        Assert.False(await AudioBurner.WaitForNextCopyAsync(noCallback, nextCopy: 2, totalCopies: 2, CancellationToken.None));
+
+        var declined = new AudioBurnOptions
+        {
+            Drive = null!,
+            Copies = 2,
+            ConfirmNextCopyAsync = (_, _, _) => Task.FromResult(false)
+        };
+        Assert.False(await AudioBurner.WaitForNextCopyAsync(declined, nextCopy: 2, totalCopies: 2, CancellationToken.None));
+
+        int capturedNext = 0, capturedTotal = 0;
+        var accepted = new AudioBurnOptions
+        {
+            Drive = null!,
+            Copies = 3,
+            ConfirmNextCopyAsync = (n, t, _) =>
+            {
+                capturedNext = n;
+                capturedTotal = t;
+                return Task.FromResult(true);
+            }
+        };
+        Assert.True(await AudioBurner.WaitForNextCopyAsync(accepted, nextCopy: 2, totalCopies: 3, CancellationToken.None));
+        Assert.Equal(2, capturedNext);
+        Assert.Equal(3, capturedTotal);
+    }
+
+    [Fact]
+    public void TestBurn_SkipsEjectAndRejectsImapiTaoSimulation()
+    {
+        var normal = new AudioBurnOptions { Drive = null!, EjectAfterBurn = true, TestBurn = false };
+        var testBurn = new AudioBurnOptions { Drive = null!, EjectAfterBurn = true, TestBurn = true };
+
+        Assert.True(AudioBurner.ShouldEjectAfterBurn(normal, isCancelled: false));
+        Assert.False(AudioBurner.ShouldEjectAfterBurn(normal, isCancelled: true));
+        Assert.False(AudioBurner.ShouldEjectAfterBurn(testBurn, isCancelled: false));
+
+        AudioBurner.ValidateImapiTaoTestBurn(testBurn: false);
+        Assert.Throws<NotSupportedException>(() => AudioBurner.ValidateImapiTaoTestBurn(testBurn: true));
     }
 }

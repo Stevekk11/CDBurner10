@@ -328,23 +328,55 @@ internal static class Commands
         }
     }
 
-    public static void BurnAudio(short deviceIndex, CommandLineOptions options)
+    public static int BurnAudio(short deviceIndex, CommandLineOptions options)
     {
         var drive = GetValidDrive(deviceIndex);
-        if (drive is null) return;
+        if (drive is null) return -1;
 
         BassAudioEngine.Initialize();
         var compilation = new AudioCompilation();
+
+        var enumOpts = new EnumerationOptions
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = true
+        };
 
         foreach (var item in options.FilesAndFolders)
         {
             if (item.IsFile)
             {
-                AddAudioFile(compilation, item.SourcePath);
+                if (Path.GetExtension(item.SourcePath).Equals(".axp", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        var errors = compilation.Load(item.SourcePath);
+                        Console.WriteLine("Loaded compilation: {0} ({1} track(s))", item.SourcePath, compilation.Tracks.Count);
+                        foreach (var err in errors)
+                            Console.WriteLine("Warning: Skipping {0} ({1}).", err.FilePath, err.Message);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine("Error loading compilation '{0}': {1}", item.SourcePath, ex.Message);
+                    }
+                }
+                else if (PlaylistParser.IsSupportedPlaylist(item.SourcePath))
+                {
+                    var errors = compilation.ImportPlaylist(item.SourcePath);
+                    Console.WriteLine("Imported playlist: {0}", item.SourcePath);
+                    foreach (var err in errors)
+                        Console.WriteLine("Warning: Skipping {0} ({1}).", err.FilePath, err.Message);
+                }
+                else
+                {
+                    AddAudioFile(compilation, item.SourcePath);
+                }
             }
             else if (item.IsDir)
             {
-                foreach (var file in Directory.GetFiles(item.SourcePath))
+                var files = Directory.GetFiles(item.SourcePath, "*", enumOpts);
+                Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                foreach (var file in files)
                 {
                     AddAudioFile(compilation, file);
                 }
@@ -354,15 +386,68 @@ internal static class Commands
         if (compilation.Tracks.Count == 0)
         {
             Console.WriteLine("No tracks to burn.");
-            return;
+            return -1;
+        }
+
+        int pauseSeconds = 2;
+        if (options.Arguments.TryGetValue("-pause", out var pauseArg) &&
+            int.TryParse(pauseArg.Trim(), out int parsedPause))
+        {
+            pauseSeconds = Math.Clamp(parsedPause, 0, 10);
+        }
+
+        double crossfadeSeconds = 0;
+        if (options.Arguments.TryGetValue("-crossfade", out var cfArg) &&
+            double.TryParse(cfArg.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsedCf) &&
+            double.IsFinite(parsedCf) && parsedCf > 0)
+        {
+            crossfadeSeconds = Math.Clamp(parsedCf, 0.5, 15.0);
+        }
+
+        var replayGain = CDBurner10.Core.Settings.ReplayGainMode.None;
+        if (options.Arguments.TryGetValue("-replaygain", out var rgArg))
+        {
+            replayGain = rgArg.Trim().ToLowerInvariant() switch
+            {
+                "track" => CDBurner10.Core.Settings.ReplayGainMode.Track,
+                "album" => CDBurner10.Core.Settings.ReplayGainMode.Album,
+                _ => CDBurner10.Core.Settings.ReplayGainMode.None
+            };
+        }
+
+        var gapMode = crossfadeSeconds > 0
+            ? AudioGapMode.Crossfade
+            : options.Flags.Contains("-dao")
+                ? AudioGapMode.DaoGapless
+                : AudioGapMode.TaoPause;
+
+        bool finalizeDisc = options.Flags.Contains("-close");
+        bool explicitCdText = options.Flags.Contains("-cdtext");
+        bool noCdText = options.Flags.Contains("-nocdtext");
+        bool enableCdText = !noCdText && (explicitCdText || finalizeDisc);
+
+        if (gapMode != AudioGapMode.TaoPause && !finalizeDisc)
+        {
+            Console.WriteLine("Warning: Disc-at-Once (DAO) mode always finalizes the disc.");
+            finalizeDisc = true;
+        }
+        else if (explicitCdText && !noCdText && !finalizeDisc)
+        {
+            Console.WriteLine("Warning: CD-Text requires Disc-at-Once (DAO) with disc finalization; enabling finalization.");
+            finalizeDisc = true;
         }
 
         var burnOptions = new AudioBurnOptions
         {
             Drive = drive,
             WriteSpeedKBps = ResolveSpeedKBps(drive, options),
-            GapMode = options.Flags.Contains("-dao") ? AudioGapMode.DaoGapless : AudioGapMode.TaoPause,
-            FinalizeDisc = options.Flags.Contains("-close"),
+            GapMode = gapMode,
+            PauseSeconds = pauseSeconds,
+            CrossfadeSeconds = crossfadeSeconds,
+            EnableCdText = enableCdText,
+            ReplayGainMode = replayGain,
+            FinalizeDisc = finalizeDisc,
+            TestBurn = options.Flags.Contains("-simulate"),
             EjectAfterBurn = options.Flags.Contains("-eject")
         };
 
@@ -375,22 +460,26 @@ internal static class Commands
         });
         var mediaType = TelemetryMappers.MapMediaType(drive.GetDiscInfo(refresh: false).DiscType);
         var driveManufacturer = TelemetryMappers.MapDriveManufacturer(drive.Vendor, drive.Product);
-        var audioMode = TelemetryMappers.MapAudioMode(burnOptions.GapMode);
+        TelemetryAudioMode GetEffectiveMode() =>
+            burner.EffectiveAudioMode != TelemetryAudioMode.None
+                ? burner.EffectiveAudioMode
+                : TelemetryMappers.MapAudioMode(burnOptions.GapMode);
         var sw = Stopwatch.StartNew();
         try
         {
             burner.BurnAsync(compilation, burnOptions, progress).GetAwaiter().GetResult();
-            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Succeeded, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, mediaType: mediaType, driveManufacturer: driveManufacturer, audioMode: audioMode, failureStage: TelemetryFailureStage.None);
+            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Succeeded, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, mediaType: mediaType, driveManufacturer: driveManufacturer, audioMode: GetEffectiveMode(), failureStage: TelemetryFailureStage.None);
             Console.WriteLine("Audio disc burned successfully.");
+            return 0;
         }
         catch (OperationCanceledException)
         {
-            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Cancelled, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled, mediaType: mediaType, driveManufacturer: driveManufacturer, audioMode: audioMode, failureStage: burner.LastFailureStage);
+            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Cancelled, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryErrorCategory.Cancelled, mediaType: mediaType, driveManufacturer: driveManufacturer, audioMode: GetEffectiveMode(), failureStage: burner.LastFailureStage);
             throw;
         }
         catch (Exception ex)
         {
-            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Failed, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer, audioMode: audioMode, failureStage: burner.LastFailureStage);
+            Program.TrackOperation(TelemetryOperation.BurnAudio, TelemetryOutcome.Failed, TelemetryMediaCategory.Cd, TelemetryFileSystem.AudioCd, durationSeconds: (int)sw.Elapsed.TotalSeconds, errorCategory: TelemetryMappers.MapExceptionToErrorCategory(ex), mediaType: mediaType, driveManufacturer: driveManufacturer, audioMode: GetEffectiveMode(), failureStage: burner.LastFailureStage);
             throw;
         }
     }
