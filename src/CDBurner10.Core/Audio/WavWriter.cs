@@ -13,6 +13,18 @@ internal sealed class WavWriter : IDisposable
 
     public WavWriter(string fileName, int sampleRate = 44100, short channels = 2, short bitsPerSample = 16)
     {
+        if (sampleRate <= 0)
+            throw new ArgumentOutOfRangeException(nameof(sampleRate), sampleRate, "Sample rate must be positive.");
+        if (channels <= 0)
+            throw new ArgumentOutOfRangeException(nameof(channels), channels, "Channel count must be positive.");
+        if (bitsPerSample is not (8 or 16 or 24 or 32))
+            throw new ArgumentOutOfRangeException(nameof(bitsPerSample), bitsPerSample, "Bits per sample must be 8, 16, 24, or 32.");
+
+        long blockAlignLong = (long)channels * (bitsPerSample / 8);
+        long byteRateLong = sampleRate * blockAlignLong;
+        if (blockAlignLong > short.MaxValue || byteRateLong > uint.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(channels), "Audio format exceeds WAV header limits.");
+
         FileName = fileName;
         var dir = Path.GetDirectoryName(fileName);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -20,15 +32,15 @@ internal sealed class WavWriter : IDisposable
         _stream = new FileStream(fileName, FileMode.Create, FileAccess.Write, FileShare.None);
         _writer = new BinaryWriter(_stream, Encoding.ASCII, leaveOpen: false);
 
-        int byteRate = sampleRate * channels * (bitsPerSample / 8);
-        short blockAlign = (short)(channels * (bitsPerSample / 8));
+        uint byteRate = (uint)byteRateLong;
+        short blockAlign = (short)blockAlignLong;
 
         // 44-byte RIFF/WAVE PCM header (sizes patched on Close)
         _writer.Write("RIFF"u8);
-        _writer.Write(0); // ChunkSize placeholder
+        _writer.Write(0u); // ChunkSize placeholder
         _writer.Write("WAVE"u8);
         _writer.Write("fmt "u8);
-        _writer.Write(16); // Subchunk1Size (PCM)
+        _writer.Write(16u); // Subchunk1Size (PCM)
         _writer.Write((short)1); // AudioFormat = PCM
         _writer.Write(channels);
         _writer.Write(sampleRate);
@@ -36,7 +48,7 @@ internal sealed class WavWriter : IDisposable
         _writer.Write(blockAlign);
         _writer.Write(bitsPerSample);
         _writer.Write("data"u8);
-        _writer.Write(0); // Subchunk2Size placeholder
+        _writer.Write(0u); // Subchunk2Size placeholder
     }
 
     public void WriteBytes(byte[] buffer, int offset, int count)
@@ -74,14 +86,27 @@ internal sealed class WavWriter : IDisposable
     public void Close()
     {
         if (_closed) return;
-        _closed = true;
+        try
+        {
+            if (_dataBytesWritten > uint.MaxValue - 36)
+            {
+                throw new InvalidOperationException(
+                    $"WAV data size ({_dataBytesWritten} bytes) exceeds the 4 GiB RIFF limit.");
+            }
 
-        _writer.Flush();
-        _stream.Seek(4, SeekOrigin.Begin);
-        _writer.Write((int)(36 + _dataBytesWritten));
-        _stream.Seek(40, SeekOrigin.Begin);
-        _writer.Write((int)_dataBytesWritten);
-        _writer.Dispose();
+            _writer.Flush();
+            _stream.Seek(4, SeekOrigin.Begin);
+            _writer.Write((uint)(36 + _dataBytesWritten));
+            _stream.Seek(40, SeekOrigin.Begin);
+            _writer.Write((uint)_dataBytesWritten);
+            _writer.Flush();
+        }
+        finally
+        {
+            _closed = true;
+            try { _writer.Dispose(); } catch { }
+            try { _stream.Dispose(); } catch { }
+        }
     }
 
     public void Dispose() => Close();

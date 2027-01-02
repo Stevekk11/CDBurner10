@@ -20,6 +20,9 @@ public sealed class CrossfadingAudioConverter : IDisposable
     private const int Channels = 2;
     private const int BytesPerFrame = BytesPerSample * Channels; // 4 bytes per stereo 16-bit frame
     private const int CdSectorBytes = 2352;
+    internal const int MaxInitialMemoryStreamCapacity = 64 * 1024 * 1024; // 64 MiB cap on eager pre-allocation
+    internal const double MinReplayGainDb = -24.0;
+    internal const double MaxReplayGainDb = 24.0;
 
     private int _trackIndex;
     private string _nextTrackFileName = string.Empty;
@@ -273,9 +276,7 @@ public sealed class CrossfadingAudioConverter : IDisposable
         if (PlaylistParser.IsCda(filePath))
         {
             var root = Path.GetPathRoot(filePath);
-            var nameNoExt = Path.GetFileNameWithoutExtension(filePath);
-            var digits = new string(nameNoExt.Where(char.IsDigit).ToArray());
-            if (!string.IsNullOrWhiteSpace(root) && int.TryParse(digits, out int trackNum))
+            if (!string.IsNullOrWhiteSpace(root) && CdAudioDevice.TryReadCdaTrackNumber(filePath, out int trackNum))
             {
                 using var ms = new MemoryStream();
                 CdAudioDevice.ReadAudioTrackPcm(root, trackNum, ms, ct: ct);
@@ -292,6 +293,7 @@ public sealed class CrossfadingAudioConverter : IDisposable
         // 2. Fast path: already 16-bit stereo PCM WAV at TargetSampleRate
         if (filePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
         {
+            bool limitExceeded = false;
             try
             {
                 using var wav = new WaveFileReader(filePath);
@@ -300,10 +302,28 @@ public sealed class CrossfadingAudioConverter : IDisposable
                     wav.WaveFormat.BitsPerSample == 16 &&
                     wav.WaveFormat.Channels == 2)
                 {
-                    using var ms = new MemoryStream((int)Math.Min(wav.Length, int.MaxValue));
-                    wav.CopyTo(ms);
+                    long fileLength = new FileInfo(filePath).Length;
+                    int initialCapacity = ComputeSafeInitialCapacity(wav.Length, fileLength);
+                    using var ms = new MemoryStream(initialCapacity);
+                    try
+                    {
+                        CopyToWithLimit(wav, ms, Array.MaxLength, filePath, ct);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        limitExceeded = true;
+                        throw;
+                    }
                     return BytesToShorts(ms.ToArray());
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (InvalidOperationException) when (limitExceeded)
+            {
+                throw;
             }
             catch
             {
@@ -394,19 +414,67 @@ public sealed class CrossfadingAudioConverter : IDisposable
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
         });
 
-        using var ms = new MemoryStream();
-        var errTask = process.StandardError.ReadToEndAsync(ct);
-        process.StandardOutput.BaseStream.CopyTo(ms);
-        process.WaitForExit();
-        string stderr = errTask.GetAwaiter().GetResult();
+        try
+        {
+            using var ms = new MemoryStream();
+            var errTask = process.StandardError.ReadToEndAsync(ct);
+            CopyToWithLimit(process.StandardOutput.BaseStream, ms, Array.MaxLength, filePath, ct);
+            process.WaitForExit();
+            string stderr = errTask.GetAwaiter().GetResult();
 
-        ct.ThrowIfCancellationRequested();
+            ct.ThrowIfCancellationRequested();
 
-        if (process.ExitCode != 0)
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException(
+                    $"Failed to decode audio file '{filePath}': {(string.IsNullOrWhiteSpace(stderr) ? $"ffmpeg exit {process.ExitCode}" : stderr.Trim())}");
+
+            return BytesToShorts(ms.ToArray());
+        }
+        finally
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(2_000);
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup if ffmpeg is still running or already exited
+            }
+        }
+    }
+
+    internal static int ComputeSafeInitialCapacity(long claimedLength, long actualStreamLength)
+    {
+        long safeUpper = Math.Max(0, actualStreamLength);
+        long effective = Math.Clamp(claimedLength, 0, safeUpper);
+        if (effective > Array.MaxLength)
+        {
             throw new InvalidOperationException(
-                $"Failed to decode audio file '{filePath}': {(string.IsNullOrWhiteSpace(stderr) ? $"ffmpeg exit {process.ExitCode}" : stderr.Trim())}");
+                $"Audio PCM length ({effective} bytes) exceeds safe in-memory buffer limit ({Array.MaxLength} bytes).");
+        }
+        return (int)Math.Min(effective, MaxInitialMemoryStreamCapacity);
+    }
 
-        return BytesToShorts(ms.ToArray());
+    private static void CopyToWithLimit(Stream source, MemoryStream destination, long maxBytes, string filePath, CancellationToken ct)
+    {
+        var buffer = new byte[81920];
+        long total = 0;
+        int read;
+        while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            total += read;
+            if (total > maxBytes)
+            {
+                throw new InvalidOperationException(
+                    $"Audio track '{Path.GetFileName(filePath)}' exceeds safe in-memory buffer limit ({maxBytes} bytes).");
+            }
+            destination.Write(buffer, 0, read);
+        }
     }
 
     private static short[] DecodeViaNAudio(string filePath, int targetSampleRate, CancellationToken ct)
@@ -421,11 +489,17 @@ public sealed class CrossfadingAudioConverter : IDisposable
             provider = new WdlResamplingSampleProvider(provider, targetSampleRate);
 
         var outSamples = new List<short>();
+        int maxSamples = Array.MaxLength / BytesPerSample;
         var floatBuf = new float[targetSampleRate * Channels];
         int read;
         while ((read = provider.Read(floatBuf)) > 0)
         {
             ct.ThrowIfCancellationRequested();
+            if ((long)outSamples.Count + read > maxSamples)
+            {
+                throw new InvalidOperationException(
+                    $"Audio track '{Path.GetFileName(filePath)}' exceeds safe in-memory buffer limit ({Array.MaxLength} bytes).");
+            }
             for (int i = 0; i < read; i++)
             {
                 outSamples.Add(ClampToInt16(floatBuf[i] * short.MaxValue));
@@ -585,14 +659,51 @@ public sealed class CrossfadingAudioConverter : IDisposable
         if (ProcessReplayGain == ReplayGainMode.None || samples.Length == 0)
             return;
 
-        var (trackDb, albumDb) = AudioTagReader.ReadReplayGain(fileName);
-        double? db = ProcessReplayGain == ReplayGainMode.Track
-            ? trackDb ?? albumDb
-            : albumDb ?? trackDb;
+        var rg = AudioTagReader.ReadReplayGainInfo(fileName);
+        double? db;
+        double? peak;
+        if (ProcessReplayGain == ReplayGainMode.Track)
+        {
+            db = rg.TrackGainDb ?? rg.AlbumGainDb;
+            peak = rg.TrackGainDb.HasValue ? rg.TrackPeak : rg.AlbumPeak;
+        }
+        else
+        {
+            db = rg.AlbumGainDb ?? rg.TrackGainDb;
+            peak = rg.AlbumGainDb.HasValue ? rg.AlbumPeak : rg.TrackPeak;
+        }
 
-        if (!db.HasValue) return;
+        ApplyReplayGain(samples, db, peak);
+    }
 
-        double gain = Math.Pow(10.0, db.Value / 20.0);
+    internal static void ApplyReplayGain(short[] samples, double? gainDb, double? peak)
+    {
+        if (samples.Length == 0 || !gainDb.HasValue || !double.IsFinite(gainDb.Value))
+            return;
+
+        double clampedDb = Math.Clamp(gainDb.Value, MinReplayGainDb, MaxReplayGainDb);
+        double gain = Math.Pow(10.0, clampedDb / 20.0);
+
+        if (gain > 1.0)
+        {
+            if (peak.HasValue && double.IsFinite(peak.Value) && peak.Value > 0.0)
+            {
+                gain = Math.Min(gain, 1.0 / peak.Value);
+            }
+
+            // Guard against clipping even when peak tag is missing or underestimated.
+            int maxAbs = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                int abs = samples[i] == short.MinValue ? short.MaxValue : Math.Abs(samples[i]);
+                if (abs > maxAbs) maxAbs = abs;
+            }
+            if (maxAbs > 0)
+            {
+                gain = Math.Min(gain, (double)short.MaxValue / maxAbs);
+            }
+        }
+
         if (Math.Abs(gain - 1.0) <= 0.0001) return;
 
         for (int i = 0; i < samples.Length; i++)
@@ -635,11 +746,12 @@ public sealed class CrossfadingAudioConverter : IDisposable
         }
     }
 
-    private static short[] BytesToShorts(byte[] bytes)
+    internal static short[] BytesToShorts(ReadOnlySpan<byte> bytes)
     {
-        int count = bytes.Length / 2;
-        var shorts = new short[count];
-        MemoryMarshal.Cast<byte, short>(bytes.AsSpan(0, count * 2)).CopyTo(shorts);
+        int frameCount = bytes.Length / BytesPerFrame;
+        int sampleCount = frameCount * Channels;
+        var shorts = new short[sampleCount];
+        MemoryMarshal.Cast<byte, short>(bytes[..(frameCount * BytesPerFrame)]).CopyTo(shorts);
         return shorts;
     }
 

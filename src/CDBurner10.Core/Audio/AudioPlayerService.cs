@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using CDBurner10.Core.Dvd;
+using CDBurner10.Core.Settings;
 using NAudio.Wave;
 
 namespace CDBurner10.Core.Audio;
@@ -26,7 +27,16 @@ public sealed class AudioPlayerService : IDisposable
     private AudioPlaybackState _state = AudioPlaybackState.Stopped;
 
     public string? CurrentFile { get; private set; }
-    public AudioPlaybackState State => _state;
+    public AudioPlaybackState State
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _state;
+            }
+        }
+    }
 
     public TimeSpan Duration
     {
@@ -106,15 +116,8 @@ public sealed class AudioPlayerService : IDisposable
         {
             reader.Volume = _volume;
             var device = new WaveOutEvent();
-            device.PlaybackStopped += (_, _) =>
-            {
-                if (_state == AudioPlaybackState.Playing && _reader is not null && _reader.Position >= _reader.Length)
-                {
-                    SetState(AudioPlaybackState.Stopped);
-                }
-            };
+            device.PlaybackStopped += (_, e) => OnPlaybackStopped(device, reader, e);
             device.Init(reader);
-            device.Play();
 
             lock (_sync)
             {
@@ -122,15 +125,23 @@ public sealed class AudioPlayerService : IDisposable
                 _outputDevice = device;
                 _tempDecodedWav = tempWav;
                 CurrentFile = filePath;
+                _state = AudioPlaybackState.Playing;
             }
 
-            SetState(AudioPlaybackState.Playing);
+            device.Play();
+            StateChanged?.Invoke(this, AudioPlaybackState.Playing);
             return true;
         }
         catch
         {
-            reader.Dispose();
-            if (tempWav is not null) TryDeleteFile(tempWav);
+            lock (_sync)
+            {
+                if (!ReferenceEquals(_reader, reader))
+                {
+                    reader.Dispose();
+                    if (tempWav is not null) TryDeleteFile(tempWav);
+                }
+            }
             Stop();
             return false;
         }
@@ -158,9 +169,16 @@ public sealed class AudioPlayerService : IDisposable
 
     public void TogglePlayPause()
     {
-        if (_state == AudioPlaybackState.Playing) Pause();
-        else if (_state == AudioPlaybackState.Paused) Resume();
-        else if (!string.IsNullOrEmpty(CurrentFile)) Play(CurrentFile);
+        AudioPlaybackState currentState;
+        string? currentFile;
+        lock (_sync)
+        {
+            currentState = _state;
+            currentFile = CurrentFile;
+        }
+        if (currentState == AudioPlaybackState.Playing) Pause();
+        else if (currentState == AudioPlaybackState.Paused) Resume();
+        else if (!string.IsNullOrEmpty(currentFile)) Play(currentFile);
     }
 
     public void Stop()
@@ -198,15 +216,73 @@ public sealed class AudioPlayerService : IDisposable
     public void PollPlaybackState()
     {
         bool stopped = false;
+        string? tempToDelete = null;
+        AudioFileReader? readerToDispose = null;
         lock (_sync)
         {
             if (_outputDevice is not null && _state == AudioPlaybackState.Playing &&
                 _outputDevice.PlaybackState == PlaybackState.Stopped)
             {
+                readerToDispose = _reader;
+                _reader = null;
+                tempToDelete = _tempDecodedWav;
+                _tempDecodedWav = null;
                 stopped = true;
             }
         }
+        if (readerToDispose is not null)
+        {
+            try { readerToDispose.Dispose(); } catch { }
+        }
+        if (tempToDelete is not null)
+            TryDeleteFile(tempToDelete);
         if (stopped)
+            SetState(AudioPlaybackState.Stopped);
+    }
+
+    private void OnPlaybackStopped(WaveOutEvent sender, AudioFileReader reader, StoppedEventArgs e)
+    {
+        bool shouldStop = false;
+        string? tempToDelete = null;
+        AudioFileReader? readerToDispose = null;
+
+        lock (_sync)
+        {
+            if (!ReferenceEquals(_outputDevice, sender) || !ReferenceEquals(_reader, reader))
+                return;
+
+            bool naturalEnd = false;
+            if (e.Exception is null)
+            {
+                try
+                {
+                    naturalEnd = reader.Position >= reader.Length;
+                }
+                catch
+                {
+                    // Reader faulted or closed; treat as unexpected stop
+                    naturalEnd = false;
+                }
+            }
+
+            if (e.Exception is not null || (_state == AudioPlaybackState.Playing && naturalEnd))
+            {
+                readerToDispose = _reader;
+                _reader = null;
+                tempToDelete = _tempDecodedWav;
+                _tempDecodedWav = null;
+                shouldStop = true;
+            }
+        }
+
+        if (readerToDispose is not null)
+        {
+            try { readerToDispose.Dispose(); } catch { }
+        }
+        if (tempToDelete is not null)
+            TryDeleteFile(tempToDelete);
+
+        if (shouldStop)
             SetState(AudioPlaybackState.Stopped);
     }
 
@@ -215,7 +291,9 @@ public sealed class AudioPlayerService : IDisposable
         string? ffmpeg = DvdVideoConverter.FindFfmpeg();
         if (string.IsNullOrWhiteSpace(ffmpeg)) return null;
 
-        string tempWav = Path.Combine(Path.GetTempPath(), $"cdburner10_play_{Guid.NewGuid():N}.wav");
+        string previewDir = Path.Combine(SettingsService.Default.GetTempDirectory(), "AudioPreview");
+        Directory.CreateDirectory(previewDir);
+        string tempWav = Path.Combine(previewDir, $"cdburner10_play_{Guid.NewGuid():N}.wav");
         Process? process = null;
         try
         {
@@ -304,9 +382,14 @@ public sealed class AudioPlayerService : IDisposable
 
     private void SetState(AudioPlaybackState newState)
     {
-        if (_state == newState) return;
-        _state = newState;
-        StateChanged?.Invoke(this, _state);
+        bool changed;
+        lock (_sync)
+        {
+            changed = _state != newState;
+            _state = newState;
+        }
+        if (changed)
+            StateChanged?.Invoke(this, newState);
     }
 
     public void Dispose()
