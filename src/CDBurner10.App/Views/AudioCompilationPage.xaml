@@ -183,6 +183,7 @@
                         SelectionMode="Extended"
                         CanReorderItems="True"
                         AllowDrop="True"
+                        DragItemsCompleted="TracksListView_DragItemsCompleted"
                         SelectionChanged="TracksListView_SelectionChanged"
                         DoubleTapped="TracksListView_DoubleTapped">
                         <ListView.ItemContainerStyle>

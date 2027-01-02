@@ -128,6 +128,11 @@ public sealed partial class AudioCompilationPage : Page
         ViewModel.HasSelection = TracksListView.SelectedItems.Count > 0;
     }
 
+    private void TracksListView_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        ViewModel.SyncOrderFromUi();
+    }
+
     private void TracksListView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
         if (TracksListView.SelectedItem is AudioTrackItem item)
