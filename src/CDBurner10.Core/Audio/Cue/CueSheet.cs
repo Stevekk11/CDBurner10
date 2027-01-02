@@ -75,6 +75,9 @@ public sealed class CueTrack
 
 public sealed class CueSheet
 {
+    private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
     public string Title { get; set; } = string.Empty;
     public string Performer { get; set; } = string.Empty;
     public string Songwriter { get; set; } = string.Empty;
@@ -87,8 +90,44 @@ public sealed class CueSheet
 
     public static CueSheet LoadFromFile(string filePath)
     {
-        var content = File.ReadAllText(filePath, Encoding.UTF8);
+        var content = ReadCueText(filePath);
         return Parse(content, Path.GetDirectoryName(filePath));
+    }
+
+    public static CueFileType InferFileType(string filePath)
+    {
+        var ext = Path.GetExtension(filePath);
+        if (ext.Equals(".mp3", StringComparison.OrdinalIgnoreCase))
+            return CueFileType.MP3;
+        if (ext.Equals(".aif", StringComparison.OrdinalIgnoreCase) || ext.Equals(".aiff", StringComparison.OrdinalIgnoreCase))
+            return CueFileType.AIFF;
+        return CueFileType.WAVE;
+    }
+
+    private static string ReadCueText(string filePath)
+    {
+        byte[] bytes = File.ReadAllBytes(filePath);
+
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+        if (bytes.Length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == 0x00 && bytes[3] == 0x00)
+            return Encoding.UTF32.GetString(bytes, 4, bytes.Length - 4);
+        if (bytes.Length >= 4 && bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xFE && bytes[3] == 0xFF)
+            return new UTF32Encoding(bigEndian: true, byteOrderMark: false).GetString(bytes, 4, bytes.Length - 4);
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+
+        try
+        {
+            return StrictUtf8.GetString(bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding(1252).GetString(bytes);
+        }
     }
 
     public static CueSheet Parse(string cueContent, string? baseDirectory = null)
@@ -105,9 +144,18 @@ public sealed class CueSheet
             var line = rawLine.Trim();
             if (string.IsNullOrEmpty(line)) continue;
 
-            var firstSpace = line.IndexOf(' ');
-            var command = (firstSpace > 0 ? line[..firstSpace] : line).ToUpperInvariant();
-            var rest = firstSpace > 0 ? line[(firstSpace + 1)..].Trim() : string.Empty;
+            int firstWhitespace = -1;
+            for (int i = 0; i < line.Length; i++)
+            {
+                if (char.IsWhiteSpace(line[i]))
+                {
+                    firstWhitespace = i;
+                    break;
+                }
+            }
+
+            var command = (firstWhitespace > 0 ? line[..firstWhitespace] : line).ToUpperInvariant();
+            var rest = firstWhitespace > 0 ? line[(firstWhitespace + 1)..].Trim() : string.Empty;
 
             switch (command)
             {
@@ -138,7 +186,7 @@ public sealed class CueSheet
                     break;
                 case "TRACK":
                 {
-                    var parts = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    var parts = rest.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                     int num = parts.Length > 0 && int.TryParse(parts[0], out var n) ? n : sheet.Tracks.Count + 1;
                     var dataType = CueDataType.AUDIO;
                     if (parts.Length > 1)
@@ -159,7 +207,7 @@ public sealed class CueSheet
                 case "INDEX":
                     if (currentTrack is not null)
                     {
-                        var parts = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                        var parts = rest.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                         if (parts.Length >= 2 && int.TryParse(parts[0], out var idxNum))
                         {
                             currentTrack.Indices.Add(CueIndex.Parse(idxNum, parts[1]));
@@ -176,7 +224,7 @@ public sealed class CueSheet
                     break;
                 case "FLAGS":
                     if (currentTrack is not null)
-                        currentTrack.Flags.AddRange(rest.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+                        currentTrack.Flags.AddRange(rest.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
                     break;
                 case "ISRC":
                     if (currentTrack is not null)
@@ -208,20 +256,31 @@ public sealed class CueSheet
         var sb = new StringBuilder();
         foreach (var rem in Comments) sb.AppendLine($"REM {rem}");
         if (!string.IsNullOrWhiteSpace(Catalog)) sb.AppendLine($"CATALOG {Catalog}");
+        if (!string.IsNullOrWhiteSpace(CdTextFile)) sb.AppendLine($"CDTEXTFILE \"{EscapeQuotes(CdTextFile)}\"");
         if (!string.IsNullOrWhiteSpace(Performer)) sb.AppendLine($"PERFORMER \"{EscapeQuotes(Performer)}\"");
+        if (!string.IsNullOrWhiteSpace(Songwriter)) sb.AppendLine($"SONGWRITER \"{EscapeQuotes(Songwriter)}\"");
         if (!string.IsNullOrWhiteSpace(Title)) sb.AppendLine($"TITLE \"{EscapeQuotes(Title)}\"");
 
         string? lastFile = null;
         foreach (var track in Tracks)
         {
-            if (!string.Equals(lastFile, track.DataFileName, StringComparison.OrdinalIgnoreCase))
+            var index01 = track.GetIndex(1);
+            bool indexResetsToZero = lastFile is not null &&
+                                     index01.HasValue &&
+                                     index01.Value.Minutes == 0 &&
+                                     index01.Value.Seconds == 0 &&
+                                     index01.Value.Frames == 0;
+            if (!string.Equals(lastFile, track.DataFileName, StringComparison.OrdinalIgnoreCase) || indexResetsToZero)
             {
                 sb.AppendLine($"FILE \"{EscapeQuotes(track.DataFileName)}\" {track.DataFileType}");
                 lastFile = track.DataFileName;
             }
             sb.AppendLine($"  TRACK {track.TrackNumber:D2} {track.DataType.ToString().Replace('_', '/')}");
-            if (!string.IsNullOrWhiteSpace(track.Title)) sb.AppendLine($"    TITLE \"{EscapeQuotes(track.Title)}\"");
             if (!string.IsNullOrWhiteSpace(track.Performer)) sb.AppendLine($"    PERFORMER \"{EscapeQuotes(track.Performer)}\"");
+            if (!string.IsNullOrWhiteSpace(track.Songwriter)) sb.AppendLine($"    SONGWRITER \"{EscapeQuotes(track.Songwriter)}\"");
+            if (!string.IsNullOrWhiteSpace(track.Title)) sb.AppendLine($"    TITLE \"{EscapeQuotes(track.Title)}\"");
+            if (!string.IsNullOrWhiteSpace(track.Isrc)) sb.AppendLine($"    ISRC {track.Isrc}");
+            foreach (var rem in track.Comments) sb.AppendLine($"    REM {rem}");
             if (track.Flags.Count > 0) sb.AppendLine($"    FLAGS {string.Join(' ', track.Flags)}");
             if (track.PreGap.HasValue) sb.AppendLine($"    PREGAP {track.PreGap.Value.FormatMsf()}");
             foreach (var idx in track.Indices)
@@ -236,12 +295,11 @@ public sealed class CueSheet
 
     public void Save(string filePath, Encoding? encoding = null)
     {
-        File.WriteAllText(filePath, ToCueString(), encoding ?? Encoding.UTF8);
+        File.WriteAllText(filePath, ToCueString(), encoding ?? Utf8NoBom);
     }
 
     private static void ParseFileLine(string rest, string? baseDirectory, out string filePath, out CueFileType fileType)
     {
-        fileType = CueFileType.WAVE;
         if (rest.StartsWith('"'))
         {
             int endQuote = rest.IndexOf('"', 1);
@@ -249,24 +307,35 @@ public sealed class CueSheet
             {
                 filePath = rest[1..endQuote];
                 var typePart = rest[(endQuote + 1)..].Trim();
-                Enum.TryParse(typePart, ignoreCase: true, out fileType);
+                fileType = ParseFileType(typePart, filePath);
             }
             else
             {
                 filePath = rest.Trim('"');
+                fileType = InferFileType(filePath);
             }
         }
         else
         {
-            var lastSpace = rest.LastIndexOf(' ');
-            if (lastSpace > 0)
+            int lastWhitespace = -1;
+            for (int i = rest.Length - 1; i >= 0; i--)
             {
-                filePath = rest[..lastSpace].Trim();
-                Enum.TryParse(rest[(lastSpace + 1)..].Trim(), ignoreCase: true, out fileType);
+                if (char.IsWhiteSpace(rest[i]))
+                {
+                    lastWhitespace = i;
+                    break;
+                }
+            }
+
+            if (lastWhitespace > 0)
+            {
+                filePath = rest[..lastWhitespace].Trim();
+                fileType = ParseFileType(rest[(lastWhitespace + 1)..].Trim(), filePath);
             }
             else
             {
                 filePath = rest;
+                fileType = InferFileType(filePath);
             }
         }
 
@@ -278,6 +347,17 @@ public sealed class CueSheet
                 filePath = Path.GetFullPath(combined);
             }
         }
+    }
+
+    private static CueFileType ParseFileType(string typePart, string filePath)
+    {
+        if (Enum.TryParse<CueFileType>(typePart, ignoreCase: true, out var parsed))
+            return parsed;
+
+        if (typePart.Equals("WAV", StringComparison.OrdinalIgnoreCase))
+            return CueFileType.WAVE;
+
+        return InferFileType(filePath);
     }
 
     private static string Unquote(string s)

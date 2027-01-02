@@ -203,14 +203,24 @@ public sealed class AudioCompilation
                 string.IsNullOrWhiteSpace(track.CDTextTitle) ? track.Title : track.CDTextTitle,
                 string.IsNullOrWhiteSpace(track.CDTextArtist) ? track.Artist : track.CDTextArtist,
                 track.FileName,
-                CueFileType.WAVE);
+                CueSheet.InferFileType(track.FileName));
             ct.AddIndex(1, 0, 0, 0);
             if (track.PreGap > TimeSpan.Zero)
-                ct.PreGap = new CueIndex(0, track.PreGap.Minutes, track.PreGap.Seconds, 0);
+                ct.PreGap = TimeSpanToCueIndex(0, track.PreGap);
             if (track.PostGap > TimeSpan.Zero)
-                ct.PostGap = new CueIndex(0, track.PostGap.Minutes, track.PostGap.Seconds, 0);
+                ct.PostGap = TimeSpanToCueIndex(0, track.PostGap);
         }
-        cue.Save(filePath, Encoding.UTF8);
+        cue.Save(filePath);
+    }
+
+    private static CueIndex TimeSpanToCueIndex(int number, TimeSpan duration)
+    {
+        int totalFrames = (int)Math.Round(Math.Max(0, duration.TotalSeconds) * 75.0, MidpointRounding.AwayFromZero);
+        int frames = totalFrames % 75;
+        int totalSeconds = totalFrames / 75;
+        int seconds = totalSeconds % 60;
+        int minutes = totalSeconds / 60;
+        return new CueIndex(number, minutes, seconds, frames);
     }
 
     public void SaveAsM3u(string filePath)
@@ -228,6 +238,75 @@ public sealed class AudioCompilation
     public ItemAddError[] ImportPlaylist(string playlistPath, bool autoPopulateCdText = true)
     {
         var errors = new List<ItemAddError>();
+
+        if (PlaylistParser.IsCue(playlistPath))
+        {
+            CueSheet cue;
+            try
+            {
+                cue = CueSheet.LoadFromFile(playlistPath);
+            }
+            catch (Exception ex)
+            {
+                errors.Add(new ItemAddError(playlistPath, ex.Message, ex));
+                return errors.ToArray();
+            }
+
+            if (cue.Tracks.Count == 0)
+            {
+                errors.Add(new ItemAddError(playlistPath, "CUE sheet contains no valid TRACK entries."));
+                return errors.ToArray();
+            }
+
+            bool compilationWasEmpty = Tracks.Count == 0;
+            if (!string.IsNullOrWhiteSpace(cue.Title) && (compilationWasEmpty || string.IsNullOrWhiteSpace(Title)))
+                Title = cue.Title;
+            if (!string.IsNullOrWhiteSpace(cue.Performer) && (compilationWasEmpty || string.IsNullOrWhiteSpace(Artist)))
+                Artist = cue.Performer;
+
+            var cueDir = Path.GetDirectoryName(playlistPath) ?? string.Empty;
+            foreach (var cueTrack in cue.Tracks)
+            {
+                string resolvedPath = cueTrack.DataFileName;
+                if (string.IsNullOrWhiteSpace(resolvedPath))
+                {
+                    errors.Add(new ItemAddError(playlistPath, $"Track {cueTrack.TrackNumber:D2} has no FILE reference."));
+                    continue;
+                }
+
+                if (!Path.IsPathRooted(resolvedPath))
+                    resolvedPath = Path.Combine(cueDir, resolvedPath);
+
+                try
+                {
+                    resolvedPath = Path.GetFullPath(resolvedPath);
+                    var item = AudioTrackItem.FromFile(resolvedPath, autoPopulateCdText);
+
+                    if (!string.IsNullOrWhiteSpace(cueTrack.Title))
+                        item.CDTextTitle = AudioTrackItem.StripToCdTextSize(cueTrack.Title);
+
+                    var performer = !string.IsNullOrWhiteSpace(cueTrack.Performer)
+                        ? cueTrack.Performer
+                        : cue.Performer;
+                    if (!string.IsNullOrWhiteSpace(performer))
+                        item.CDTextArtist = AudioTrackItem.StripToCdTextSize(performer);
+
+                    if (cueTrack.PreGap.HasValue)
+                        item.PreGap = cueTrack.PreGap.Value.ToTimeSpan();
+                    if (cueTrack.PostGap.HasValue)
+                        item.PostGap = cueTrack.PostGap.Value.ToTimeSpan();
+
+                    Tracks.Add(item);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(new ItemAddError(resolvedPath, ex.Message, ex));
+                }
+            }
+
+            return errors.ToArray();
+        }
+
         var files = PlaylistParser.GetFilesFromPlaylist(playlistPath);
         foreach (var file in files)
         {

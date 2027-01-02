@@ -42,8 +42,10 @@ public sealed partial class CdTextDialog : ContentDialog
         {
             _selectedTrack.CDTextArtist = AudioTrackItem.StripToCdTextSize(TrackArtistBox.Text);
             _selectedTrack.CDTextTitle = AudioTrackItem.StripToCdTextSize(TrackTitleBox.Text);
-            _selectedTrack.PreGap = TimeSpan.FromSeconds(Math.Max(0, PreGapBox.Value));
-            _selectedTrack.PostGap = TimeSpan.FromSeconds(Math.Max(0, PostGapBox.Value));
+            double preGap = double.IsFinite(PreGapBox.Value) ? Math.Clamp(PreGapBox.Value, 0, 30) : 0;
+            double postGap = double.IsFinite(PostGapBox.Value) ? Math.Clamp(PostGapBox.Value, 0, 30) : 0;
+            _selectedTrack.PreGap = TimeSpan.FromSeconds(preGap);
+            _selectedTrack.PostGap = TimeSpan.FromSeconds(postGap);
         }
     }
 }

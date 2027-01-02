@@ -95,17 +95,43 @@ public sealed partial class SplitCueDialog : ContentDialog
             Directory.CreateDirectory(outDir);
 
             var cueDir = Path.GetDirectoryName(_cueFilePath) ?? string.Empty;
-            var firstTrack = _cueSheet.Tracks[0];
-            string audioPath = firstTrack.DataFileName;
-            if (!Path.IsPathRooted(audioPath))
-                audioPath = Path.Combine(cueDir, audioPath);
+            var trackEntries = new List<(int OriginalIndex, CueTrack Track, string AudioPath, double StartSeconds)>(_cueSheet.Tracks.Count);
+            for (int i = 0; i < _cueSheet.Tracks.Count; i++)
+            {
+                var track = _cueSheet.Tracks[i];
+                if (string.IsNullOrWhiteSpace(track.DataFileName))
+                    throw new FileNotFoundException($"Track {track.TrackNumber:D2} has no referenced audio file.");
 
-            if (!File.Exists(audioPath))
-                throw new FileNotFoundException($"Referenced audio file not found: '{audioPath}'", audioPath);
+                string audioPath = Path.IsPathRooted(track.DataFileName)
+                    ? track.DataFileName
+                    : Path.Combine(cueDir, track.DataFileName);
+                audioPath = Path.GetFullPath(audioPath);
+                if (!File.Exists(audioPath))
+                    throw new FileNotFoundException($"Referenced audio file not found: '{audioPath}'", audioPath);
 
-            double[] splitPositions = _cueSheet.Tracks
-                .Select(t => (t.GetIndex(1) ?? t.Indices.FirstOrDefault()).TotalSeconds)
-                .ToArray();
+                double startSeconds = (track.GetIndex(1) ?? track.Indices.FirstOrDefault()).TotalSeconds;
+                trackEntries.Add((i, track, audioPath, startSeconds));
+            }
+
+            // Group consecutive tracks referencing the same file; start a new group if INDEX 01 resets to 0
+            // or moves backward so separate references to the same file never create 0-second slices.
+            var groups = new List<List<(int OriginalIndex, CueTrack Track, string AudioPath, double StartSeconds)>>();
+            foreach (var entry in trackEntries)
+            {
+                if (groups.Count > 0)
+                {
+                    var currentGroup = groups[^1];
+                    var prev = currentGroup[^1];
+                    bool sameFile = string.Equals(prev.AudioPath, entry.AudioPath, StringComparison.OrdinalIgnoreCase);
+                    bool continuesFile = entry.StartSeconds > 0.0 && entry.StartSeconds >= prev.StartSeconds;
+                    if (sameFile && continuesFile)
+                    {
+                        currentGroup.Add(entry);
+                        continue;
+                    }
+                }
+                groups.Add([entry]);
+            }
 
             var progress = new Progress<double>(p =>
             {
@@ -113,22 +139,81 @@ public sealed partial class SplitCueDialog : ContentDialog
                 SplitProgressBar.Value = clamped;
                 op.Report(clamped, BurnPhase.Converting);
             });
+            IProgress<double> progressReporter = progress;
+
             var created = await Task.Run(() =>
             {
-                using var converter = new CrossfadingAudioConverter { TargetSampleRate = 44100 };
-                var tempWavs = converter.ToWav(audioPath, splitPositions, 0f, 0f, progress);
-                var finalFiles = new List<string>(tempWavs.Length);
-                for (int i = 0; i < tempWavs.Length; i++)
+                var outputByIndex = new List<(int OriginalIndex, string Path)>(trackEntries.Count);
+                var usedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var pendingTempWavs = new List<string>();
+                try
                 {
-                    var track = i < _cueSheet.Tracks.Count ? _cueSheet.Tracks[i] : null;
-                    string baseName = track is not null && !string.IsNullOrWhiteSpace(track.Title)
-                        ? $"{track.TrackNumber:D2} - {PathHelper.ReplaceInvalidFileNameChars(track.Title)}"
-                        : $"Track_{i + 1:D2}";
-                    string dest = Path.Combine(outDir, baseName + ".wav");
-                    File.Move(tempWavs[i], dest, overwrite: true);
-                    finalFiles.Add(dest);
+                    using var converter = new CrossfadingAudioConverter { TargetSampleRate = 44100 };
+                    for (int g = 0; g < groups.Count; g++)
+                    {
+                        var group = groups[g];
+                        var audioPath = group[0].AudioPath;
+                        var orderedTracks = group
+                            .OrderBy(t => t.StartSeconds)
+                            .ThenBy(t => t.OriginalIndex)
+                            .ToList();
+
+                        int groupIndex = g;
+                        var groupProgress = new Progress<double>(p =>
+                        {
+                            double overall = (groupIndex * 100.0 + Math.Clamp(p, 0, 100)) / groups.Count;
+                            progressReporter.Report(overall);
+                        });
+
+                        double[]? splitPositions = orderedTracks.Count == 1 && orderedTracks[0].StartSeconds <= 0.0
+                            ? null
+                            : orderedTracks.Select(t => t.StartSeconds).ToArray();
+
+                        var tempWavs = converter.ToWav(audioPath, splitPositions, 0f, 0f, groupProgress);
+                        pendingTempWavs.AddRange(tempWavs);
+
+                        for (int i = 0; i < tempWavs.Length; i++)
+                        {
+                            var tempWav = tempWavs[i];
+                            var entry = i < orderedTracks.Count ? orderedTracks[i] : orderedTracks[^1];
+                            var track = entry.Track;
+                            string baseName = !string.IsNullOrWhiteSpace(track.Title)
+                                ? $"{track.TrackNumber:D2} - {PathHelper.ReplaceInvalidFileNameChars(track.Title)}"
+                                : $"Track_{track.TrackNumber:D2}";
+                            string dest = Path.Combine(outDir, baseName + ".wav");
+                            int suffix = 1;
+                            while (usedPaths.Contains(dest) || File.Exists(dest))
+                            {
+                                dest = Path.Combine(outDir, $"{baseName} ({suffix}).wav");
+                                suffix++;
+                            }
+                            usedPaths.Add(dest);
+                            File.Move(tempWav, dest, overwrite: false);
+                            pendingTempWavs.Remove(tempWav);
+                            outputByIndex.Add((entry.OriginalIndex, dest));
+                        }
+                    }
+
+                    return outputByIndex
+                        .OrderBy(x => x.OriginalIndex)
+                        .Select(x => x.Path)
+                        .ToList();
                 }
-                return finalFiles;
+                finally
+                {
+                    foreach (var temp in pendingTempWavs)
+                    {
+                        try
+                        {
+                            if (File.Exists(temp))
+                                File.Delete(temp);
+                        }
+                        catch
+                        {
+                            // Best-effort cleanup of leftover temporary WAV files
+                        }
+                    }
+                }
             });
 
             OutputFiles = created;

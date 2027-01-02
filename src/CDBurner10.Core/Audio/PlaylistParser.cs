@@ -37,19 +37,24 @@ public static class PlaylistParser
 
     public static string[] GetFilesFromCue(string filePath)
     {
-        try
+        var cue = CueSheet.LoadFromFile(filePath);
+        var files = new List<string>();
+        string? prevFile = null;
+        foreach (var track in cue.Tracks)
         {
-            var cue = CueSheet.LoadFromFile(filePath);
-            return cue.Tracks
-                .Select(t => t.DataFileName)
-                .Where(f => !string.IsNullOrWhiteSpace(f) && File.Exists(f))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+            if (string.IsNullOrWhiteSpace(track.DataFileName) || !File.Exists(track.DataFileName))
+                continue;
+
+            var idx01 = track.GetIndex(1);
+            bool isSameSingleFileTrack = string.Equals(prevFile, track.DataFileName, StringComparison.OrdinalIgnoreCase) &&
+                                         !(idx01.HasValue && idx01.Value.Minutes == 0 && idx01.Value.Seconds == 0 && idx01.Value.Frames == 0);
+            if (!isSameSingleFileTrack)
+            {
+                files.Add(track.DataFileName);
+                prevFile = track.DataFileName;
+            }
         }
-        catch
-        {
-            return [];
-        }
+        return files.ToArray();
     }
 
     public static string[] GetFilesFromM3u(string filePath)
