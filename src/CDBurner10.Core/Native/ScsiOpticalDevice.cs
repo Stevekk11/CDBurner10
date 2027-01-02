@@ -1756,6 +1756,72 @@ internal static class ScsiOpticalDevice
         int PreGapSectors);
 
     private const int SubChannelSectorSize = 96;
+    internal const int MaxRedBookTracks = 99;
+    internal const int MaxRedBookSectors = 450_000; // 100:00:00 exclusive (max valid MSF is 99:59:74 = 449,999)
+    internal const int MinTrackSectors = 300;       // Red Book minimum 4 seconds per track
+    internal const int StandardPreGapSectors = 150; // Red Book 2-second Track 1 pre-gap
+
+    internal static int ScaleMode1SpeedToCdDaKBps(int mode1SpeedKBps)
+    {
+        if (mode1SpeedKBps <= 0)
+            return 0;
+
+        double scaled = mode1SpeedKBps * ((double)AudioSectorSize / DataSectorSize);
+        return (int)Math.Clamp(Math.Round(scaled, MidpointRounding.AwayFromZero), 1, ushort.MaxValue);
+    }
+
+    internal static int ComputeTrackSectorsChecked(long pcmByteLength)
+    {
+        if (pcmByteLength < 0)
+            throw new ArgumentOutOfRangeException(nameof(pcmByteLength), "PCM length cannot be negative.");
+
+        checked
+        {
+            long rawSectors = (pcmByteLength + (AudioSectorSize - 1)) / AudioSectorSize;
+            if (rawSectors > int.MaxValue || rawSectors >= MaxRedBookSectors)
+            {
+                throw new InvalidOperationException(
+                    $"Audio track exceeds Red Book CD capacity ({rawSectors:N0} sectors; maximum {MaxRedBookSectors - 1:N0}).");
+            }
+
+            return Math.Max(MinTrackSectors, (int)rawSectors);
+        }
+    }
+
+    private static void ValidateAudioTrackCount(int count, string modeLabel)
+    {
+        if (count < 1)
+            throw new InvalidOperationException($"No audio tracks provided for {modeLabel} burn.");
+        if (count > MaxRedBookTracks)
+            throw new InvalidOperationException($"Red Book Audio CD supports at most {MaxRedBookTracks} tracks (got {count}).");
+    }
+
+    private static void ValidateTotalRedBookSectors(long totalSectors, string contextLabel)
+    {
+        if (totalSectors >= MaxRedBookSectors)
+        {
+            throw new InvalidOperationException(
+                $"Audio CD layout exceeds Red Book maximum of 99:59:74 ({totalSectors:N0} sectors; must be < {MaxRedBookSectors:N0}) in {contextLabel}.");
+        }
+    }
+
+    internal static bool ShouldRetryLeadInWithStandardCue(bool wroteAnyLeadInBatch, byte senseKey, int win32Error) =>
+        !wroteAnyLeadInBatch && win32Error == 0 && senseKey == 0x05;
+
+    private sealed class ScsiWriteException(
+        string message,
+        byte senseKey,
+        byte asc,
+        byte ascq,
+        byte scsiStatus,
+        int win32Error) : IOException(message)
+    {
+        public byte SenseKey { get; } = senseKey;
+        public byte Asc { get; } = asc;
+        public byte Ascq { get; } = ascq;
+        public byte ScsiStatus { get; } = scsiStatus;
+        public int Win32Error { get; } = win32Error;
+    }
 
     public static void BurnAudioDao(
         string driveLetter,
@@ -1768,21 +1834,27 @@ internal static class ScsiOpticalDevice
         IProgress<BurnProgress>? progress,
         CancellationToken ct)
     {
-        if (tracks.Count == 0)
-            throw new InvalidOperationException("No audio tracks provided for DAO burn.");
+        ValidateAudioTrackCount(tracks.Count, "DAO");
 
         // Read WAV header offsets and PCM sector counts
-        var trackStreams = new List<(string Path, long DataOffset, long DataLength, int Sectors, int PreGap)>();
+        var trackStreams = new List<(string Path, long DataOffset, long DataLength, int Sectors, int PreGap)>(tracks.Count);
         long totalAudioSectors = 0;
-        foreach (var t in tracks)
+        for (int i = 0; i < tracks.Count; i++)
         {
+            var t = tracks[i];
             var (offset, length) = ReadWavPcmBounds(t.WavPath);
-            int sectors = (int)((length + AudioSectorSize - 1) / AudioSectorSize);
-            if (sectors < 300) sectors = 300; // Red Book minimum 4 seconds per track
-            int preGap = Math.Max(0, t.PreGapSectors);
+            int sectors = ComputeTrackSectorsChecked(length);
+            int preGap = i == 0
+                ? Math.Max(StandardPreGapSectors, t.PreGapSectors)
+                : Math.Max(0, t.PreGapSectors);
             trackStreams.Add((t.WavPath, offset, length, sectors, preGap));
-            totalAudioSectors += sectors + preGap;
+            checked
+            {
+                totalAudioSectors += sectors + preGap;
+            }
         }
+
+        ValidateTotalRedBookSectors(totalAudioSectors, "BurnAudioDao");
 
         byte[] cdTextPacks = enableCdText ? BuildCdTextPacks(discTitle, discArtist, tracks) : [];
         byte[][] cdTextSubChannels = cdTextPacks.Length > 0 ? BuildCdTextSubChannels(cdTextPacks) : [];
@@ -1799,8 +1871,9 @@ internal static class ScsiOpticalDevice
         SetTrayLock(handle, true);
         try
         {
-            if (writeSpeedKBps > 0)
-                SetReadWriteSpeed(handle, 0, writeSpeedKBps);
+            // Convert Mode-1 (2048B) KB/s from DriveModel into CD-DA (2352B) KB/s for MMC 0xB6/0xBB;
+            // pass (0, 0) when Maximum is requested so SET STREAMING clears prior caps via RDD=1.
+            SetReadWriteSpeed(handle, 0, ScaleMode1SpeedToCdDaKBps(writeSpeedKBps));
 
             // 1. Configure Mode Page 0x05 (Write Parameters) for SAO (WriteType = 0x02)
             ConfigureSaoWriteParameters(handle, testBurn);
@@ -1868,10 +1941,12 @@ internal static class ScsiOpticalDevice
                 {
                     WriteCdTextLeadIn(handle, cdTextSubChannels, leadInLen, ct, out wroteAnyLeadInBatch);
                 }
-                catch (IOException ex) when (!ct.IsCancellationRequested && !wroteAnyLeadInBatch)
+                catch (ScsiWriteException ex) when (
+                    !ct.IsCancellationRequested &&
+                    ShouldRetryLeadInWithStandardCue(wroteAnyLeadInBatch, ex.SenseKey, ex.Win32Error))
                 {
-                    // Drive rejected WRITE(10) for lead-in R-W subchannels before any sector was written;
-                    // retry cleanly with a non-CD-Text (DataForm 0x01) cue sheet.
+                    // Drive explicitly rejected WRITE(10) for lead-in R-W subchannels (Illegal Request 05/xx)
+                    // before any sector was written; retry cleanly with a non-CD-Text (DataForm 0x01) cue sheet.
                     DiagnosticLogger.Warn(
                         "BurnAudioDao",
                         $"CD-Text lead-in write rejected before Track 1 ({ex.Message}); retrying DAO burn without CD-Text (DataForm 0x01).");
@@ -1902,8 +1977,10 @@ internal static class ScsiOpticalDevice
             long writtenSectors = 0;
             var sw = Stopwatch.StartNew();
 
-            // Write 150-sector mandatory track 1 pre-gap silence
-            WriteSilenceSectors(handle, ref currentLba, 150, silenceSector, writeBuf, ct);
+            // Write Track 1 pre-gap silence (at least 150 mandatory Red Book sectors), matching BuildSaoCueSheet
+            int track1PreGap = trackStreams[0].PreGap;
+            WriteSilenceSectors(handle, ref currentLba, track1PreGap, silenceSector, writeBuf, ct);
+            writtenSectors += track1PreGap;
 
             for (int i = 0; i < trackStreams.Count; i++)
             {
@@ -2068,50 +2145,133 @@ internal static class ScsiOpticalDevice
         }
     }
 
-    private static void ConfigureSaoWriteParameters(SafeFileHandle handle, bool testBurn)
+    internal static byte[]? BuildAudioWriteParametersModeSelectBuffer(
+        ReadOnlySpan<byte> modeSense10Buf,
+        bool isSao,
+        bool finalizeDisc,
+        bool testBurn,
+        bool bufe,
+        out string? error)
     {
+        error = null;
+        if (modeSense10Buf.Length < 10)
+        {
+            error = "Invalid Write Parameters mode page (0x05) returned by drive.";
+            return null;
+        }
+
+        int modeDataLen = BinaryPrimitives.ReadUInt16BigEndian(modeSense10Buf.Slice(0, 2));
+        int validLen = modeDataLen > 0 ? Math.Min(modeSense10Buf.Length, modeDataLen + 2) : modeSense10Buf.Length;
+        int blockDescLen = BinaryPrimitives.ReadUInt16BigEndian(modeSense10Buf.Slice(6, 2));
+        int pageOff = 8 + blockDescLen;
+        if (pageOff + 10 > modeSense10Buf.Length || pageOff + 10 > validLen || (modeSense10Buf[pageOff] & 0x3F) != 0x05)
+        {
+            error = "Invalid Write Parameters mode page (0x05) returned by drive.";
+            return null;
+        }
+
+        int pageLen = modeSense10Buf[pageOff + 1] + 2;
+        if (pageLen < 10 || pageOff + pageLen > modeSense10Buf.Length || pageOff + pageLen > validLen)
+        {
+            error = "Truncated Write Parameters mode page (0x05) returned by drive.";
+            return null;
+        }
+
+        int totalLen = 8 + pageLen;
+        var modeSelectBuf = new byte[totalLen];
+        modeSense10Buf.Slice(pageOff, pageLen).CopyTo(modeSelectBuf.AsSpan(8));
+        modeSelectBuf[8] &= 0x3F; // Clear PS bit
+        // Byte +2: BUFE (0x40) | TestWrite (0x10) | WriteType (0x02 = SAO, 0x01 = TAO)
+        modeSelectBuf[8 + 2] = (byte)((bufe ? 0x40 : 0x00) | (testBurn ? 0x10 : 0x00) | (isSao ? 0x02 : 0x01));
+        // Byte +3: Multi-Session (0x00 = finalized, 0xC0 = next session allowed for TAO) | TrackMode = 0x00 (2-ch audio)
+        modeSelectBuf[8 + 3] = isSao ? (byte)0x00 : (byte)(finalizeDisc ? 0x00 : 0xC0);
+        // Byte +4: DataBlockType = 0 (Raw 2352-byte audio)
+        modeSelectBuf[8 + 4] = 0x00;
+        // Byte +5: Clear LinkSize
+        modeSelectBuf[8 + 5] = 0x00;
+        // Byte +8: SessionFormat = 0x00 (CD-DA)
+        modeSelectBuf[8 + 8] = 0x00;
+        // Bytes +14..15: Audio Pause Length (150 frames = 2s for TAO; 0 for SAO where cue sheet defines gaps)
+        if (pageLen >= 16)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(modeSelectBuf.AsSpan(8 + 14, 2), (ushort)(isSao ? 0 : StandardPreGapSectors));
+        }
+
+        return modeSelectBuf;
+    }
+
+    private static bool QuerySupportsTestWrite(SafeFileHandle handle)
+    {
+        var modeBuf = new byte[128];
+        byte[] modeCdb = [0x5A, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)modeBuf.Length, 0x00];
+        if (!SendScsiCommand(handle, modeCdb, modeBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+            return false;
+
+        int modeDataLen = BinaryPrimitives.ReadUInt16BigEndian(modeBuf.AsSpan(0, 2));
+        int validLen = modeDataLen > 0 ? Math.Min(modeBuf.Length, modeDataLen + 2) : modeBuf.Length;
+        int blockDescLen = BinaryPrimitives.ReadUInt16BigEndian(modeBuf.AsSpan(6, 2));
+        int pageOffset = 8 + blockDescLen;
+        if (pageOffset + 4 > validLen || (modeBuf[pageOffset] & 0x3F) != 0x2A)
+            return false;
+
+        return (modeBuf[pageOffset + 3] & 0x04) != 0;
+    }
+
+    private static void ConfigureAudioWriteParameters(SafeFileHandle handle, bool isSao, bool finalizeDisc, bool testBurn)
+    {
+        if (testBurn && !QuerySupportsTestWrite(handle))
+        {
+            throw new NotSupportedException(
+                "This optical drive does not report Test Write (simulation) support; aborting to avoid burning a real disc.");
+        }
+
         // Read existing Mode Page 0x05 first
         var buf = new byte[64];
         byte[] senseCdb = [0x5A, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)buf.Length, 0x00];
         if (!SendScsiCommand(handle, senseCdb, buf, SCSI_IOCTL_DATA_IN, 10, out byte skR, out byte ascR, out byte ascqR, out _, out byte stR, out int errR))
-            throw new DaoPreWriteRejectedException(
-                $"Drive does not support MMC Write Parameters mode page (0x05) ({FormatScsiFailure(skR, ascR, ascqR, stR, errR)}).",
-                skR, ascR, ascqR);
+        {
+            string msg = $"Drive does not support MMC Write Parameters mode page (0x05) ({FormatScsiFailure(skR, ascR, ascqR, stR, errR)}).";
+            throw isSao ? new DaoPreWriteRejectedException(msg, skR, ascR, ascqR) : new IOException(msg);
+        }
 
-        int blockDescLen = BinaryPrimitives.ReadUInt16BigEndian(buf.AsSpan(6, 2));
-        int pageOff = 8 + blockDescLen;
-        if (pageOff + 10 > buf.Length || (buf[pageOff] & 0x3F) != 0x05)
-            throw new DaoPreWriteRejectedException("Invalid Write Parameters mode page (0x05) returned by drive.");
+        byte[]? modeSelectBuf = BuildAudioWriteParametersModeSelectBuffer(buf, isSao, finalizeDisc, testBurn, bufe: true, out string? error);
+        if (modeSelectBuf is null)
+        {
+            string msg = error ?? "Invalid Write Parameters mode page (0x05) returned by drive.";
+            throw isSao ? new DaoPreWriteRejectedException(msg) : new IOException(msg);
+        }
 
-        int pageLen = buf[pageOff + 1] + 2;
-        if (pageOff + pageLen > buf.Length)
-            throw new DaoPreWriteRejectedException("Truncated Write Parameters mode page (0x05) returned by drive.");
-        int totalLen = 8 + pageLen;
-
-        var modeSelectBuf = new byte[totalLen];
-        Array.Copy(buf, pageOff, modeSelectBuf, 8, pageLen);
-        modeSelectBuf[8] &= 0x3F; // Clear PS bit
-        // Byte +2: BUFE (0x40) | TestWrite (0x10) | WriteType = 0x02 (SAO)
-        modeSelectBuf[8 + 2] = (byte)(0x40 | (testBurn ? 0x10 : 0x00) | 0x02);
-        // Byte +3: Multi-Session = 0 (closed) | TrackMode = 0 (2-ch audio without pre-emphasis)
-        modeSelectBuf[8 + 3] = 0x00;
-        // Byte +4: DataBlockType = 0 (Raw 2352-byte audio)
-        modeSelectBuf[8 + 4] = 0x00;
-        // Byte +8: SessionFormat = 0x00 (CD-DA)
-        modeSelectBuf[8 + 8] = 0x00;
-
+        int totalLen = modeSelectBuf.Length;
         byte[] selectCdb = [0x55, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)(totalLen >> 8), (byte)(totalLen & 0xFF), 0x00];
         if (!SendScsiCommand(handle, selectCdb, modeSelectBuf, SCSI_IOCTL_DATA_OUT, 15, out byte sk, out byte asc, out byte ascq, out _, out byte st, out int err))
-            throw new DaoPreWriteRejectedException(
-                $"Failed to set SAO write parameters ({FormatScsiFailure(sk, asc, ascq, st, err)}).",
-                sk, asc, ascq);
+        {
+            if (err == 0 && sk == 0x05 && asc == 0x26)
+            {
+                // Retry once with BUFE=0 if drive rejects buffer-underrun-free flag
+                modeSelectBuf[8 + 2] = (byte)(modeSelectBuf[8 + 2] & ~0x40);
+                if (SendScsiCommand(handle, selectCdb, modeSelectBuf, SCSI_IOCTL_DATA_OUT, 15, out sk, out asc, out ascq, out _, out st, out err))
+                {
+                    DiagnosticLogger.Warn("SCSI",
+                        $"Drive rejected BUFE=1 on {(isSao ? "SAO" : "TAO")} Mode Page 0x05; succeeded with BUFE=0.");
+                    return;
+                }
+            }
+
+            string msg = $"Failed to set {(isSao ? "SAO" : "TAO")} write parameters ({FormatScsiFailure(sk, asc, ascq, st, err)}).";
+            throw isSao ? new DaoPreWriteRejectedException(msg, sk, asc, ascq) : new IOException(msg);
+        }
     }
+
+    private static void ConfigureSaoWriteParameters(SafeFileHandle handle, bool testBurn) =>
+        ConfigureAudioWriteParameters(handle, isSao: true, finalizeDisc: true, testBurn: testBurn);
 
     internal static byte[] BuildSaoCueSheet(
         IReadOnlyList<(int Sectors, int PreGap)> tracks,
         bool includeCdText = false,
         (byte Min, byte Sec, byte Frame)? leadInStartMsf = null)
     {
+        ValidateAudioTrackCount(tracks.Count, "SAO cue sheet");
+
         var entries = new List<byte>(8 * (tracks.Count * 2 + 2));
 
         // 1. Lead-in entry (TNO=0x00, Index=0x00)
@@ -2127,26 +2287,34 @@ internal static class ScsiOpticalDevice
             entries.AddRange(MakeCueEntry(0x01, 0x00, 0x00, leadInDataForm, 0x00, 0));
         }
 
-        int absSector = 0; // Track 1 Index 0 starts at 00:00:00 (00:02:00 after 150-sector pregap)
+        long absSector = 0; // Track 1 Index 0 starts at 00:00:00 (00:02:00 after standard 150-sector pregap)
         for (int i = 0; i < tracks.Count; i++)
         {
+            if (tracks[i].Sectors < 0)
+                throw new ArgumentOutOfRangeException(nameof(tracks), $"Track {i + 1} sector count cannot be negative.");
+
             byte tno = (byte)(i + 1);
-            int preGap = i == 0 ? 150 : tracks[i].PreGap;
+            int preGap = i == 0
+                ? Math.Max(StandardPreGapSectors, tracks[i].PreGap)
+                : Math.Max(0, tracks[i].PreGap);
 
             if (i == 0 || preGap > 0)
             {
                 // Index 00 (Pre-gap)
-                entries.AddRange(MakeCueEntry(0x01, tno, 0x00, 0x00, 0x00, absSector));
-                absSector += preGap;
+                ValidateTotalRedBookSectors(absSector, "BuildSaoCueSheet");
+                entries.AddRange(MakeCueEntry(0x01, tno, 0x00, 0x00, 0x00, checked((int)absSector)));
+                absSector = checked(absSector + preGap);
             }
 
             // Index 01 (Track audio start)
-            entries.AddRange(MakeCueEntry(0x01, tno, 0x01, 0x00, 0x00, absSector));
-            absSector += tracks[i].Sectors;
+            ValidateTotalRedBookSectors(absSector, "BuildSaoCueSheet");
+            entries.AddRange(MakeCueEntry(0x01, tno, 0x01, 0x00, 0x00, checked((int)absSector)));
+            absSector = checked(absSector + tracks[i].Sectors);
         }
 
         // Lead-out entry (TNO=0xAA, Index=0x01, DataForm = 0x01)
-        entries.AddRange(MakeCueEntry(0x01, 0xAA, 0x01, 0x01, 0x00, absSector));
+        ValidateTotalRedBookSectors(absSector, "BuildSaoCueSheet");
+        entries.AddRange(MakeCueEntry(0x01, 0xAA, 0x01, 0x01, 0x00, checked((int)absSector)));
         return entries.ToArray();
     }
 
@@ -2174,20 +2342,39 @@ internal static class ScsiOpticalDevice
         const int maxTextPacks = 253;
         var packs = new List<byte>();
 
-        int titlePacks = 0;
-        if (hasTitles)
+        var cappedTracks = tracks.Count > MaxRedBookTracks ? tracks.Take(MaxRedBookTracks).ToList() : tracks;
+        var titleTexts = cappedTracks.Select(t => t.Title).ToList();
+        var artistTexts = cappedTracks.Select(t => t.Artist).ToList();
+
+        int titleBudget = 0;
+        if (hasTitles && hasArtists)
         {
-            int before = packs.Count / 18;
-            AppendCdTextBlock(packs, 0x80, discTitle, tracks.Select(t => t.Title), maxTextPacks);
-            titlePacks = packs.Count / 18 - before;
+            int neededTitle = EstimateCdTextPackCount(discTitle, titleTexts);
+            int neededArtist = EstimateCdTextPackCount(discArtist, artistTexts);
+            int half = maxTextPacks / 2;
+            if (neededTitle <= half)
+                titleBudget = neededTitle;
+            else if (neededArtist <= half)
+                titleBudget = Math.Min(neededTitle, maxTextPacks - neededArtist);
+            else
+                titleBudget = (maxTextPacks + 1) / 2; // 127 titles / >=126 artists so neither starves
+        }
+        else if (hasTitles)
+        {
+            titleBudget = maxTextPacks;
+        }
+
+        int titlePacks = 0;
+        if (hasTitles && titleBudget > 0)
+        {
+            titlePacks = AppendCdTextBlock(packs, 0x80, discTitle, titleTexts, titleBudget);
         }
 
         int artistPacks = 0;
-        if (hasArtists && packs.Count / 18 < maxTextPacks)
+        int artistBudget = maxTextPacks - titlePacks;
+        if (hasArtists && artistBudget > 0)
         {
-            int before = packs.Count / 18;
-            AppendCdTextBlock(packs, 0x81, discArtist, tracks.Select(t => t.Artist), maxTextPacks);
-            artistPacks = packs.Count / 18 - before;
+            artistPacks = AppendCdTextBlock(packs, 0x81, discArtist, artistTexts, artistBudget);
         }
 
         if (titlePacks == 0 && artistPacks == 0)
@@ -2198,7 +2385,7 @@ internal static class ScsiOpticalDevice
         var sizeInfo = new byte[36];
         sizeInfo[0] = 0x00; // Character code: ISO 8859-1 (Latin-1)
         sizeInfo[1] = 1;    // First track number
-        sizeInfo[2] = (byte)Math.Min(99, tracks.Count); // Last track number
+        sizeInfo[2] = (byte)cappedTracks.Count; // Last track number (<= 99)
         sizeInfo[3] = 0x00; // Copyright / Mode2 flags: none
         sizeInfo[4 + 0] = (byte)titlePacks;  // Pack count for 0x80 (Title)
         sizeInfo[4 + 1] = (byte)artistPacks; // Pack count for 0x81 (Performer)
@@ -2263,25 +2450,54 @@ internal static class ScsiOpticalDevice
         return frames;
     }
 
-    private static void AppendCdTextBlock(
+    private static int EstimateCdTextPackCount(string discText, IReadOnlyList<string> trackTexts)
+    {
+        long totalBytes = Encoding.Latin1.GetByteCount(discText ?? string.Empty) + 1;
+        for (int i = 0; i < trackTexts.Count; i++)
+        {
+            totalBytes += Encoding.Latin1.GetByteCount(trackTexts[i] ?? string.Empty) + 1;
+        }
+        return (int)((totalBytes + 11) / 12);
+    }
+
+    private static int AppendCdTextBlock(
         List<byte> output,
         byte packType,
         string discText,
         IEnumerable<string> trackTexts,
-        int maxTotalPacks)
+        int maxPacksForBlock)
     {
+        if (maxPacksForBlock <= 0)
+            return 0;
+
         var items = new List<string> { discText ?? string.Empty };
         items.AddRange(trackTexts.Select(t => t ?? string.Empty));
 
-        int packCount = output.Count / 18;
+        int packsAdded = 0;
         var payload = new byte[12];
         int pIdx = 0;
         byte currentTrack = 0;
         byte charPos = 0;
 
-        for (int t = 0; t < items.Count && packCount < maxTotalPacks; t++)
+        for (int t = 0; t < items.Count; t++)
         {
             byte[] ascii = Encoding.Latin1.GetBytes(items[t]);
+            // Stop cleanly on a string boundary (previous string already wrote its NUL terminator)
+            int packsNeededWithItem = (pIdx + ascii.Length + 1 + 11) / 12;
+            if (packsAdded + packsNeededWithItem > maxPacksForBlock)
+            {
+                int maxChars = (maxPacksForBlock - packsAdded) * 12 - pIdx - 1;
+                if (packsAdded == 0 && maxChars > 0)
+                {
+                    // First non-empty string alone exceeds budget: truncate it so the block still holds a NUL-terminated string
+                    ascii = ascii.AsSpan(0, Math.Min(ascii.Length, maxChars)).ToArray();
+                }
+                else
+                {
+                    break;
+                }
+            }
+
             for (int c = 0; c <= ascii.Length; c++)
             {
                 if (pIdx == 0)
@@ -2293,18 +2509,21 @@ internal static class ScsiOpticalDevice
                 payload[pIdx++] = c < ascii.Length ? ascii[c] : (byte)0;
                 if (pIdx == 12)
                 {
-                    if (packCount >= maxTotalPacks) return;
-                    EmitCdTextPack(output, packType, currentTrack, (byte)packCount++, charPos, payload);
+                    EmitCdTextPack(output, packType, currentTrack, (byte)(output.Count / 18), charPos, payload);
+                    packsAdded++;
                     Array.Clear(payload, 0, 12);
                     pIdx = 0;
                 }
             }
         }
 
-        if (pIdx > 0 && packCount < maxTotalPacks)
+        if (pIdx > 0 && packsAdded < maxPacksForBlock)
         {
-            EmitCdTextPack(output, packType, currentTrack, (byte)packCount++, charPos, payload);
+            EmitCdTextPack(output, packType, currentTrack, (byte)(output.Count / 18), charPos, payload);
+            packsAdded++;
         }
+
+        return packsAdded;
     }
 
     private static void EmitCdTextPack(List<byte> output, byte id1, byte id2, byte id3, byte id4, byte[] payload12)
@@ -2398,8 +2617,9 @@ internal static class ScsiOpticalDevice
                 continue;
             }
 
-            throw new IOException(
-                $"SCSI WRITE(10) ({label}) failed at LBA {lba} ({FormatScsiFailure(sk, asc, ascq, scsiStatus, win32Error)}).");
+            throw new ScsiWriteException(
+                $"SCSI WRITE(10) ({label}) failed at LBA {lba} ({FormatScsiFailure(sk, asc, ascq, scsiStatus, win32Error)}).",
+                sk, asc, ascq, scsiStatus, win32Error);
         }
     }
 
@@ -2564,19 +2784,29 @@ internal static class ScsiOpticalDevice
         IProgress<BurnProgress>? progress,
         CancellationToken ct)
     {
-        if (wavPaths.Count == 0)
-            throw new InvalidOperationException("No audio tracks provided for TAO burn.");
+        ValidateAudioTrackCount(wavPaths.Count, "TAO");
+        if (testBurn && wavPaths.Count > 1)
+        {
+            throw new NotSupportedException(
+                "Multi-track test burns are not supported in Track-at-Once (TAO) mode because drives do not advance the Next Writable Address during simulation. Use Disc-at-Once (DAO) for multi-track test burns, or test a single track.");
+        }
 
         var trackBounds = new List<(string Path, long DataOffset, long DataLength, int Sectors)>(wavPaths.Count);
         long totalSectors = 0;
         foreach (var path in wavPaths)
         {
             var (offset, length) = ReadWavPcmBounds(path);
-            int sectors = (int)((length + AudioSectorSize - 1) / AudioSectorSize);
-            if (sectors < 300) sectors = 300; // Red Book minimum 4 seconds per track
+            int sectors = ComputeTrackSectorsChecked(length);
             trackBounds.Add((path, offset, length, sectors));
-            totalSectors += sectors;
+            checked
+            {
+                totalSectors += sectors;
+            }
         }
+
+        // Account for implicit 150-sector TAO pre-gap per track (Audio Pause Length = 150)
+        long totalDiscSectors = checked(totalSectors + (long)wavPaths.Count * StandardPreGapSectors);
+        ValidateTotalRedBookSectors(totalDiscSectors, "BurnAudioTao");
 
         using var handle = OpenDrive(driveLetter, writeAccess: true, requireWrite: true);
         if (handle.IsInvalid)
@@ -2589,8 +2819,9 @@ internal static class ScsiOpticalDevice
         SetTrayLock(handle, true);
         try
         {
-            if (writeSpeedKBps > 0)
-                SetReadWriteSpeed(handle, 0, writeSpeedKBps);
+            // Convert Mode-1 (2048B) KB/s from DriveModel into CD-DA (2352B) KB/s for MMC 0xB6/0xBB;
+            // pass (0, 0) when Maximum is requested so SET STREAMING clears prior caps via RDD=1.
+            SetReadWriteSpeed(handle, 0, ScaleMode1SpeedToCdDaKBps(writeSpeedKBps));
 
             // 1. Configure Mode Page 0x05 (Write Parameters) for TAO (WriteType = 0x01)
             ConfigureTaoWriteParameters(handle, finalizeDisc, testBurn);
@@ -2656,27 +2887,30 @@ internal static class ScsiOpticalDevice
 
                 if (!testBurn)
                 {
-                    // CLOSE TRACK/SESSION (0x5B), CloseFunction = 0x01 (Close Track), actual Track Number (0xFF is invalid in 0x5B)
-                    byte[] closeTrackCdb =
-                    [
-                        0x5B, 0x00, 0x01, 0x00,
-                        (byte)((trackNumber >> 8) & 0xFF), (byte)(trackNumber & 0xFF),
-                        0x00, 0x00, 0x00, 0x00
-                    ];
-                    if (!SendScsiCommand(handle, closeTrackCdb, null, SCSI_IOCTL_DATA_UNSPECIFIED, 120, out byte ctSk, out byte ctAsc, out byte ctAscq, out _, out byte ctSt, out int ctErr))
-                        throw new IOException($"Failed to close audio track {trackNumber} ({FormatScsiFailure(ctSk, ctAsc, ctAscq, ctSt, ctErr)}).");
-                    WaitForDriveReady(handle, ct);
+                    // CLOSE TRACK/SESSION (0x5B), IMMED=1, CloseFunction = 0x01 (Close Track), actual Track Number
+                    CloseTrackOrSessionImmed(
+                        handle,
+                        closeFunction: 0x01,
+                        trackNumber: (ushort)trackNumber,
+                        onProgress: null,
+                        maxWaitSeconds: 180,
+                        ct: ct,
+                        throwOnFatalSense: true);
                 }
             }
 
-            if (!testBurn)
+            if (!testBurn && finalizeDisc)
             {
                 progress?.Report(new BurnProgress(BurnPhase.ClosingSession, 99, 100, Message: "Closing audio session..."));
-                // CLOSE TRACK/SESSION (0x5B), CloseFunction = 0x02 (Close Session)
-                byte[] closeSessionCdb = [0x5B, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
-                if (!SendScsiCommand(handle, closeSessionCdb, null, SCSI_IOCTL_DATA_UNSPECIFIED, 180, out byte csSk, out byte csAsc, out byte csAscq, out _, out byte csSt, out int csErr))
-                    throw new IOException($"Failed to close audio session ({FormatScsiFailure(csSk, csAsc, csAscq, csSt, csErr)}).");
-                WaitForDriveReady(handle, ct);
+                // CLOSE TRACK/SESSION (0x5B), IMMED=1, CloseFunction = 0x02 (Close Session)
+                CloseTrackOrSessionImmed(
+                    handle,
+                    closeFunction: 0x02,
+                    trackNumber: 0,
+                    onProgress: null,
+                    maxWaitSeconds: 300,
+                    ct: ct,
+                    throwOnFatalSense: true);
             }
         }
         finally
@@ -2685,38 +2919,39 @@ internal static class ScsiOpticalDevice
         }
     }
 
-    private static void ConfigureTaoWriteParameters(SafeFileHandle handle, bool finalizeDisc, bool testBurn)
+    private static void ConfigureTaoWriteParameters(SafeFileHandle handle, bool finalizeDisc, bool testBurn) =>
+        ConfigureAudioWriteParameters(handle, isSao: false, finalizeDisc: finalizeDisc, testBurn: testBurn);
+
+    internal static bool TryParseTrackInfoNwa(
+        ReadOnlySpan<byte> tiBuf,
+        int fallbackTrackNumber,
+        bool allowBlankStartLbaFallback,
+        out int trackNumber,
+        out int nextWritableAddress)
     {
-        var buf = new byte[64];
-        byte[] senseCdb = [0x5A, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)buf.Length, 0x00];
-        if (!SendScsiCommand(handle, senseCdb, buf, SCSI_IOCTL_DATA_IN, 10, out byte skR, out byte ascR, out byte ascqR, out _, out byte stR, out int errR))
-            throw new IOException($"Drive does not support MMC Write Parameters mode page (0x05) ({FormatScsiFailure(skR, ascR, ascqR, stR, errR)}).");
+        trackNumber = 0;
+        nextWritableAddress = 0;
+        if (tiBuf.Length < 34)
+            return false;
 
-        int blockDescLen = BinaryPrimitives.ReadUInt16BigEndian(buf.AsSpan(6, 2));
-        int pageOff = 8 + blockDescLen;
-        if (pageOff + 10 > buf.Length || (buf[pageOff] & 0x3F) != 0x05)
-            throw new IOException("Invalid Write Parameters mode page (0x05) returned by drive.");
+        int parsedTrack = tiBuf[2] | (tiBuf[32] << 8);
+        trackNumber = parsedTrack > 0 ? parsedTrack : fallbackTrackNumber;
+        bool isBlankTrack = (tiBuf[6] & 0x40) != 0;
+        bool nwaValid = (tiBuf[7] & 0x01) != 0;
 
-        int pageLen = buf[pageOff + 1] + 2;
-        if (pageOff + pageLen > buf.Length)
-            throw new IOException("Truncated Write Parameters mode page (0x05) returned by drive.");
-        int totalLen = 8 + pageLen;
+        if (nwaValid)
+        {
+            nextWritableAddress = (int)BinaryPrimitives.ReadUInt32BigEndian(tiBuf.Slice(12, 4));
+            return true;
+        }
 
-        var modeSelectBuf = new byte[totalLen];
-        Array.Copy(buf, pageOff, modeSelectBuf, 8, pageLen);
-        modeSelectBuf[8] &= 0x3F; // Clear PS bit
-        // Byte +2: BUFE (0x40) | TestWrite (0x10) | WriteType = 0x01 (TAO)
-        modeSelectBuf[8 + 2] = (byte)(0x40 | (testBurn ? 0x10 : 0x00) | 0x01);
-        // Byte +3: Multi-Session (bits 7..6): 0xC0 = next session allowed, 0x00 = finalized | TrackMode = 0x00 (2-ch audio)
-        modeSelectBuf[8 + 3] = (byte)(finalizeDisc ? 0x00 : 0xC0);
-        // Byte +4: DataBlockType = 0x00 (Raw 2352-byte audio)
-        modeSelectBuf[8 + 4] = 0x00;
-        // Byte +8: SessionFormat = 0x00 (CD-DA)
-        modeSelectBuf[8 + 8] = 0x00;
+        if (allowBlankStartLbaFallback && isBlankTrack)
+        {
+            nextWritableAddress = (int)BinaryPrimitives.ReadUInt32BigEndian(tiBuf.Slice(8, 4));
+            return true;
+        }
 
-        byte[] selectCdb = [0x55, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)(totalLen >> 8), (byte)(totalLen & 0xFF), 0x00];
-        if (!SendScsiCommand(handle, selectCdb, modeSelectBuf, SCSI_IOCTL_DATA_OUT, 15, out byte sk, out byte asc, out byte ascq, out _, out byte st, out int err))
-            throw new IOException($"Failed to set TAO write parameters ({FormatScsiFailure(sk, asc, ascq, st, err)}).");
+        return false;
     }
 
     private static (int TrackNumber, int NextWritableAddress) QueryInvisibleTrackInfo(SafeFileHandle handle)
@@ -2724,17 +2959,14 @@ internal static class ScsiOpticalDevice
         var tiBuf = new byte[36];
         // 1. Try READ TRACK INFORMATION (0x52), Address/Number Type = 1, Track = 0xFF (invisible/open track)
         byte[] tiCdb = [0x52, 0x01, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, (byte)tiBuf.Length, 0x00];
-        if (SendScsiCommand(handle, tiCdb, tiBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+        if (SendScsiCommand(handle, tiCdb, tiBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _) &&
+            TryParseTrackInfoNwa(tiBuf, fallbackTrackNumber: 0, allowBlankStartLbaFallback: true, out int trackNum, out int nwa))
         {
-            int trackNum = tiBuf[2] | (tiBuf[32] << 8);
-            bool nwaValid = (tiBuf[7] & 0x01) != 0;
-            int nwa = nwaValid
-                ? (int)BinaryPrimitives.ReadUInt32BigEndian(tiBuf.AsSpan(12, 4))
-                : (int)BinaryPrimitives.ReadUInt32BigEndian(tiBuf.AsSpan(8, 4));
             return (trackNum, nwa);
         }
 
-        // 2. Fallback: query READ DISC INFORMATION (0x51) for lastTrackLastSession and read its Track Information
+        // 2. Fallback: query READ DISC INFORMATION (0x51) for lastTrackLastSession and read its Track Information.
+        // Never fall back to startLba when NWA is invalid (would point at an already closed/recorded track).
         var discBuf = new byte[34];
         byte[] discCdb = [0x51, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, (byte)discBuf.Length, 0x00];
         if (SendScsiCommand(handle, discCdb, discBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
@@ -2743,19 +2975,15 @@ internal static class ScsiOpticalDevice
             if (lastTrack > 0)
             {
                 byte[] tiLastCdb = [0x52, 0x01, 0x00, 0x00, (byte)(lastTrack >> 8), (byte)(lastTrack & 0xFF), 0x00, 0x00, (byte)tiBuf.Length, 0x00];
-                if (SendScsiCommand(handle, tiLastCdb, tiBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _))
+                if (SendScsiCommand(handle, tiLastCdb, tiBuf, SCSI_IOCTL_DATA_IN, 10, out _, out _, out _) &&
+                    TryParseTrackInfoNwa(tiBuf, fallbackTrackNumber: lastTrack, allowBlankStartLbaFallback: false, out int fbTrackNum, out int fbNwa))
                 {
-                    int trackNum = tiBuf[2] | (tiBuf[32] << 8);
-                    bool nwaValid = (tiBuf[7] & 0x01) != 0;
-                    int nwa = nwaValid
-                        ? (int)BinaryPrimitives.ReadUInt32BigEndian(tiBuf.AsSpan(12, 4))
-                        : (int)BinaryPrimitives.ReadUInt32BigEndian(tiBuf.AsSpan(8, 4));
-                    return (trackNum > 0 ? trackNum : lastTrack, nwa);
+                    return (fbTrackNum, fbNwa);
                 }
             }
         }
 
-        throw new IOException("Unable to query Next Writable Address on disc.");
+        throw new IOException("Unable to query a valid Next Writable Address on disc.");
     }
 
     private static void SynchronizeCacheChecked(
@@ -3019,7 +3247,9 @@ internal static class ScsiOpticalDevice
         byte closeFunction,
         ushort trackNumber,
         Action<double?>? onProgress = null,
-        int maxWaitSeconds = 300)
+        int maxWaitSeconds = 300,
+        CancellationToken ct = default,
+        bool throwOnFatalSense = false)
     {
         byte[] closeCdb =
         [
@@ -3027,10 +3257,10 @@ internal static class ScsiOpticalDevice
             (byte)(trackNumber >> 8), (byte)(trackNumber & 0xFF),
             0x00, 0x00, 0x00, 0x00
         ];
-        if (!SendScsiCommand(handle, closeCdb, null, SCSI_IOCTL_DATA_UNSPECIFIED, 60, out byte sk, out byte asc, out byte ascq))
-            throw new IOException($"CLOSE TRACK/SESSION (func=0x{closeFunction:X2}, track={trackNumber}) failed (Sense {sk:X2}/{asc:X2}/{ascq:X2}).");
+        if (!SendScsiCommand(handle, closeCdb, null, SCSI_IOCTL_DATA_UNSPECIFIED, 60, out byte sk, out byte asc, out byte ascq, out _, out byte scsiStatus, out int win32Error))
+            throw new IOException($"CLOSE TRACK/SESSION (func=0x{closeFunction:X2}, track={trackNumber}) failed ({FormatScsiFailure(sk, asc, ascq, scsiStatus, win32Error)}).");
 
-        WaitForDriveReadyWithProgress(handle, onProgress, maxWaitSeconds);
+        WaitForDriveReadyWithProgress(handle, onProgress, maxWaitSeconds, ct, throwOnFatalSense);
     }
 
     public static void WaitForDriveReadyWithProgress(

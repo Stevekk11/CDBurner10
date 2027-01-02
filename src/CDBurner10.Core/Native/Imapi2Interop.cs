@@ -116,8 +116,16 @@ internal static class Imapi2Interop
         var cpc = (IConnectionPointContainer)comSource;
         cpc.FindConnectionPoint(ref eventInterfaceId, out var cp);
         if (cp is null) return NoOpDisposable.Instance;
-        cp.Advise(sink, out int cookie);
-        return new ConnectionPointSubscription(cp, cookie);
+        try
+        {
+            cp.Advise(sink, out int cookie);
+            return new ConnectionPointSubscription(cp, cookie);
+        }
+        catch
+        {
+            SafeRelease(cp);
+            throw;
+        }
     }
 
     /// <summary>
@@ -602,20 +610,20 @@ internal sealed class ManagedComStream(Stream stream, bool leaveOpen = true) : I
 
     public void CopyTo(IStream pstm, long cb, IntPtr pcbRead, IntPtr pcbWritten)
     {
-        var buffer = new byte[Math.Min(cb, 65536)];
-        long remaining = cb;
-        long totalRead = 0;
+        ulong remaining = unchecked((ulong)cb);
+        var buffer = new byte[remaining > 65536UL ? 65536 : (int)remaining];
+        ulong totalRead = 0;
         while (remaining > 0)
         {
-            int toRead = (int)Math.Min(buffer.Length, remaining);
+            int toRead = remaining > (ulong)buffer.Length ? buffer.Length : (int)remaining;
             int read = stream.Read(buffer, 0, toRead);
             if (read <= 0) break;
             pstm.Write(buffer, read, IntPtr.Zero);
-            totalRead += read;
-            remaining -= read;
+            totalRead += (ulong)read;
+            remaining -= (ulong)read;
         }
-        if (pcbRead != IntPtr.Zero) Marshal.WriteInt64(pcbRead, totalRead);
-        if (pcbWritten != IntPtr.Zero) Marshal.WriteInt64(pcbWritten, totalRead);
+        if (pcbRead != IntPtr.Zero) Marshal.WriteInt64(pcbRead, unchecked((long)totalRead));
+        if (pcbWritten != IntPtr.Zero) Marshal.WriteInt64(pcbWritten, unchecked((long)totalRead));
     }
 
     public void Commit(int grfCommitFlags) => stream.Flush();
