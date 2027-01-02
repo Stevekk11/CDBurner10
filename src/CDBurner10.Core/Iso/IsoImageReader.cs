@@ -8,9 +8,11 @@ namespace CDBurner10.Core.Iso;
 
 public sealed class IsoImageHandle : IDisposable
 {
-    private readonly FileStream _isoStream;
-    private readonly UdfReader? _udfReader;
+    private FileStream? _isoStream;
+    private UdfReader? _udfReader;
+    private readonly bool _isUdfBacked;
     private readonly object _syncLock = new();
+    private bool _suspended;
     private bool _disposed;
 
     public string IsoPath { get; }
@@ -29,34 +31,115 @@ public sealed class IsoImageHandle : IDisposable
         IsoPath = isoPath;
         _isoStream = isoStream;
         _udfReader = udfReader;
+        _isUdfBacked = udfReader is not null;
         VolumeInfo = volumeInfo;
         RootFolder = rootFolder;
     }
 
     internal object SyncLock => _syncLock;
-    internal FileStream IsoStream => _isoStream;
-    internal UdfReader? UdfReader => _udfReader;
+    internal FileStream IsoStream
+    {
+        get
+        {
+            lock (_syncLock)
+            {
+                return EnsureStreamOpenLocked();
+            }
+        }
+    }
+    internal UdfReader? UdfReader
+    {
+        get
+        {
+            lock (_syncLock)
+            {
+                EnsureStreamOpenLocked();
+                return _udfReader;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Temporarily closes the underlying OS file handle without marking this handle permanently disposed,
+    /// allowing an atomic in-place file replacement to be attempted and cleanly rolled back if it fails.
+    /// </summary>
+    internal void SuspendStream()
+    {
+        lock (_syncLock)
+        {
+            if (_disposed || _suspended)
+                return;
+
+            _suspended = true;
+            _udfReader?.Dispose();
+            _udfReader = null;
+            _isoStream?.Dispose();
+            _isoStream = null;
+        }
+    }
+
+    /// <summary>
+    /// Reopens the underlying file handle after a failed in-place save rollback so existing virtual items remain readable.
+    /// </summary>
+    internal void ResumeStream()
+    {
+        lock (_syncLock)
+        {
+            EnsureStreamOpenLocked();
+        }
+    }
+
+    private FileStream EnsureStreamOpenLocked()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_isoStream is not null)
+            return _isoStream;
+
+        if (!_suspended)
+            throw new ObjectDisposedException(GetType().FullName);
+
+        var fs = new FileStream(IsoPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        try
+        {
+            UdfReader? udf = _isUdfBacked ? new UdfReader(fs) : null;
+            _isoStream = fs;
+            _udfReader = udf;
+            _suspended = false;
+            return fs;
+        }
+        catch
+        {
+            fs.Dispose();
+            throw;
+        }
+    }
 
     public Stream OpenExtentStream(IReadOnlyList<IsoFileExtent> extents)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return new SharedExtentReadStream(_isoStream, _syncLock, extents);
+        lock (_syncLock)
+        {
+            var fs = EnsureStreamOpenLocked();
+            return new SharedExtentReadStream(fs, _syncLock, extents);
+        }
     }
 
     public Stream OpenExtentStream(long offset, long length)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return new SharedExtentReadStream(_isoStream, _syncLock, offset, length);
+        lock (_syncLock)
+        {
+            var fs = EnsureStreamOpenLocked();
+            return new SharedExtentReadStream(fs, _syncLock, offset, length);
+        }
     }
 
     public Stream OpenUdfFileStream(string udfPath, long expectedLength)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_udfReader is null)
-            throw new InvalidOperationException("No UDF reader is attached to this ISO handle.");
-
         lock (_syncLock)
         {
+            EnsureStreamOpenLocked();
+            if (_udfReader is null)
+                throw new InvalidOperationException("No UDF reader is attached to this ISO handle.");
+
             var raw = _udfReader.OpenFile(udfPath, FileMode.Open, FileAccess.Read);
             return new SynchronizedReadStream(raw, _syncLock, expectedLength, ownsInner: true);
         }
@@ -64,13 +147,16 @@ public sealed class IsoImageHandle : IDisposable
 
     public void Dispose()
     {
-        if (!_disposed)
+        lock (_syncLock)
         {
-            _disposed = true;
-            lock (_syncLock)
+            if (!_disposed)
             {
+                _disposed = true;
+                _suspended = false;
                 _udfReader?.Dispose();
-                _isoStream.Dispose();
+                _udfReader = null;
+                _isoStream?.Dispose();
+                _isoStream = null;
             }
         }
     }
@@ -93,7 +179,7 @@ public static class IsoImageReader
             throw new FileNotFoundException($"ISO image not found: '{isoPath}'", isoPath);
 
         var fullPath = Path.GetFullPath(isoPath);
-        var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         UdfReader? udfReader = null;
 
         try

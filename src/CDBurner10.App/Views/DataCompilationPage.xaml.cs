@@ -12,12 +12,21 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
+using Windows.System;
 
 namespace CDBurner10.App.Views;
 
 public sealed partial class DataCompilationPage : Page
 {
     public DataCompilationViewModel ViewModel { get; } = new();
+
+    private DiscFolderNode? _editingTreeNode;
+    private DiscListItem? _editingListItem;
+    private DiscFolderNode? _pendingClickRenameTreeNode;
+    private DiscListItem? _pendingClickRenameListItem;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _clickRenameTimer;
+    private Action? _scheduledRenameAction;
+    private bool _isFinishingRename;
 
     public DataCompilationPage()
     {
@@ -43,12 +52,14 @@ public sealed partial class DataCompilationPage : Page
         AppServices.Current.ActiveCompilationMode = "Data";
         AppServices.Current.FilesDroppedForData += OnExternalFilesDropped;
         ViewModel.RefreshAll();
+        SyncTreeSelection();
 
         if (e.Parameter is string filePath && File.Exists(filePath))
         {
             if (filePath.EndsWith(".dxp", StringComparison.OrdinalIgnoreCase))
             {
                 var errors = ViewModel.LoadDxp(filePath);
+                SyncTreeSelection();
                 AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.LegacyDxpImported);
                 if (errors.Length > 0 && XamlRoot is not null)
                     await AppServices.Current.Dialogs.ShowFileAddErrorsDialogAsync(XamlRoot, errors);
@@ -87,6 +98,7 @@ public sealed partial class DataCompilationPage : Page
     private async Task AddPathsAndReportErrorsAsync(IReadOnlyList<string> paths)
     {
         var errors = ViewModel.AddPaths(paths);
+        SyncTreeSelection();
         if (errors.Count > 0 && XamlRoot is not null)
             await AppServices.Current.Dialogs.ShowFileAddErrorsDialogAsync(XamlRoot, errors);
     }
@@ -96,22 +108,444 @@ public sealed partial class DataCompilationPage : Page
         await AddPathsAndReportErrorsAsync(paths);
     }
 
+    private void SyncTreeSelection()
+    {
+        var node = ViewModel.FindFolderNode(ViewModel.CurrentFolder)
+                   ?? ViewModel.FolderTreeRoots.FirstOrDefault();
+        if (node is not null && !ReferenceEquals(DiscFolderTree.SelectedItem, node))
+            DiscFolderTree.SelectedItem = node;
+    }
+
+    private void CancelScheduledClickRename()
+    {
+        _clickRenameTimer?.Stop();
+        _scheduledRenameAction = null;
+        _pendingClickRenameTreeNode = null;
+        _pendingClickRenameListItem = null;
+    }
+
+    private void ScheduleClickRename(Action action)
+    {
+        CancelScheduledClickRename();
+        if (_clickRenameTimer is null)
+        {
+            _clickRenameTimer = DispatcherQueue.CreateTimer();
+            _clickRenameTimer.Interval = InlineRenameHelper.ClickRenameDelay;
+            _clickRenameTimer.IsRepeating = false;
+            _clickRenameTimer.Tick += (_, _) =>
+            {
+                var pending = _scheduledRenameAction;
+                _scheduledRenameAction = null;
+                pending?.Invoke();
+            };
+        }
+
+        _scheduledRenameAction = action;
+        _clickRenameTimer.Start();
+    }
+
+    private void CancelActiveInlineRename()
+    {
+        if (_editingTreeNode is not null)
+        {
+            _editingTreeNode.IsEditing = false;
+            _editingTreeNode = null;
+        }
+        if (_editingListItem is not null)
+        {
+            _editingListItem.IsEditing = false;
+            _editingListItem = null;
+        }
+    }
+
+    private void BeginRootVolumeRename()
+    {
+        var rootNode = ViewModel.FolderTreeRoots.FirstOrDefault();
+        if (rootNode is null) return;
+
+        if (!ReferenceEquals(ViewModel.CurrentFolder, rootNode.Folder))
+            ViewModel.SelectFolder(rootNode.Folder);
+        SyncTreeSelection();
+        BeginTreeNodeRename(rootNode);
+    }
+
+    private void BeginTreeNodeRename(DiscFolderNode node)
+    {
+        CancelScheduledClickRename();
+        CancelActiveInlineRename();
+
+        node.EditingName = node.IsRoot ? ViewModel.DiscLabel : node.Name;
+        node.IsEditing = true;
+        _editingTreeNode = node;
+
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!ReferenceEquals(_editingTreeNode, node) || !node.IsEditing)
+                return;
+            DiscFolderTree.UpdateLayout();
+            var tb = InlineRenameHelper.FindRenameTextBox(DiscFolderTree, node);
+            if (tb is not null)
+                InlineRenameHelper.FocusAndSelect(tb, selectFileStemOnly: false);
+        });
+    }
+
+    private void BeginListItemRename(DiscListItem item)
+    {
+        CancelScheduledClickRename();
+        CancelActiveInlineRename();
+
+        item.EditingName = item.Name;
+        item.IsEditing = true;
+        _editingListItem = item;
+
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!ReferenceEquals(_editingListItem, item) || !item.IsEditing)
+                return;
+            DiscItemsListView.UpdateLayout();
+            var tb = InlineRenameHelper.FindRenameTextBox(DiscItemsListView, item);
+            if (tb is not null)
+                InlineRenameHelper.FocusAndSelect(tb, selectFileStemOnly: !item.IsFolder);
+        });
+    }
+
+    private async void CommitTreeNodeRename(DiscFolderNode node)
+    {
+        if (_isFinishingRename || !node.IsEditing)
+            return;
+
+        _isFinishingRename = true;
+        string newName = node.EditingName;
+        node.IsEditing = false;
+        if (ReferenceEquals(_editingTreeNode, node))
+            _editingTreeNode = null;
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(newName))
+                return;
+
+            if (node.IsRoot)
+                ViewModel.RenameVolumeLabel(newName);
+            else
+                ViewModel.RenameItem(node.Folder, newName);
+
+            SyncTreeSelection();
+        }
+        catch (Exception ex)
+        {
+            if (XamlRoot is not null)
+                await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("Rename Failed"), ex.Message);
+        }
+        finally
+        {
+            _isFinishingRename = false;
+        }
+    }
+
+    private async void CommitListItemRename(DiscListItem item)
+    {
+        if (_isFinishingRename || !item.IsEditing)
+            return;
+
+        _isFinishingRename = true;
+        string newName = item.EditingName;
+        var targetVirtualItem = item.Item;
+        item.IsEditing = false;
+        if (ReferenceEquals(_editingListItem, item))
+            _editingListItem = null;
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(newName))
+                return;
+
+            ViewModel.RenameItem(targetVirtualItem, newName);
+            SyncTreeSelection();
+            var refreshed = ViewModel.CurrentFolderItems.FirstOrDefault(i => ReferenceEquals(i.Item, targetVirtualItem));
+            if (refreshed is not null)
+                DiscItemsListView.SelectedItem = refreshed;
+        }
+        catch (Exception ex)
+        {
+            if (XamlRoot is not null)
+                await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("Rename Failed"), ex.Message);
+        }
+        finally
+        {
+            _isFinishingRename = false;
+        }
+    }
+
+    private void HeaderDiscLabel_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        BeginRootVolumeRename();
+    }
+
+    private void TreeNodeName_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(null).Properties.IsLeftButtonPressed)
+            return;
+
+        if ((sender as FrameworkElement)?.DataContext is not DiscFolderNode node || node.IsEditing)
+            return;
+
+        if (ReferenceEquals(node.Folder, ViewModel.CurrentFolder))
+        {
+            _pendingClickRenameTreeNode = node;
+        }
+        else
+        {
+            _pendingClickRenameTreeNode = null;
+            CancelScheduledClickRename();
+        }
+    }
+
+    private void TreeNodeName_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is DiscFolderNode node &&
+            ReferenceEquals(_pendingClickRenameTreeNode, node))
+        {
+            _pendingClickRenameTreeNode = null;
+            ScheduleClickRename(() => BeginTreeNodeRename(node));
+        }
+    }
+
+    private void TreeNodeRenameBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (sender is not TextBox { Tag: DiscFolderNode node })
+            return;
+
+        InlineRenameHelper.HandleInlineTextBoxKeyDown(
+            e,
+            () => CommitTreeNodeRename(node),
+            CancelActiveInlineRename);
+    }
+
+    private void TreeNodeRenameBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox { Tag: DiscFolderNode node })
+            CommitTreeNodeRename(node);
+    }
+
+    private void ListItemName_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(null).Properties.IsLeftButtonPressed)
+            return;
+
+        if ((sender as FrameworkElement)?.DataContext is not DiscListItem item || item.IsEditing)
+            return;
+
+        bool alreadySoleSelection = DiscItemsListView.SelectedItems.Count == 1 &&
+                                    ReferenceEquals(DiscItemsListView.SelectedItem, item);
+        if (alreadySoleSelection)
+        {
+            _pendingClickRenameListItem = item;
+        }
+        else
+        {
+            _pendingClickRenameListItem = null;
+            CancelScheduledClickRename();
+        }
+    }
+
+    private void ListItemName_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is DiscListItem item &&
+            ReferenceEquals(_pendingClickRenameListItem, item))
+        {
+            _pendingClickRenameListItem = null;
+            ScheduleClickRename(() => BeginListItemRename(item));
+        }
+    }
+
+    private void ListItemRenameBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (sender is not TextBox { Tag: DiscListItem item })
+            return;
+
+        InlineRenameHelper.HandleInlineTextBoxKeyDown(
+            e,
+            () => CommitListItemRename(item),
+            CancelActiveInlineRename);
+    }
+
+    private void ListItemRenameBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox { Tag: DiscListItem item })
+            CommitListItemRename(item);
+    }
+
+    private void InlineRenameBox_Tapped(object sender, TappedRoutedEventArgs e) => e.Handled = true;
+    private void InlineRenameBox_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e) => e.Handled = true;
+    private void InlineRenameBox_PointerPressed(object sender, PointerRoutedEventArgs e) => e.Handled = true;
+
     private void DiscFolderTree_ItemInvoked(TreeView sender, TreeViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItem is DiscFolderNode node)
+        if (args.InvokedItem is not DiscFolderNode node || node.IsEditing)
+            return;
+
+        if (!ReferenceEquals(node.Folder, ViewModel.CurrentFolder))
+        {
+            CancelScheduledClickRename();
+            CancelActiveInlineRename();
             ViewModel.SelectFolder(node.Folder);
+        }
+    }
+
+    private void DiscFolderTree_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        CancelScheduledClickRename();
+    }
+
+    private void DiscFolderTree_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (_editingTreeNode is not null || _editingListItem is not null)
+            return;
+
+        if (e.Key == VirtualKey.F2)
+        {
+            var node = DiscFolderTree.SelectedItem as DiscFolderNode
+                       ?? ViewModel.FindFolderNode(ViewModel.CurrentFolder)
+                       ?? ViewModel.FolderTreeRoots.FirstOrDefault();
+            if (node is not null)
+            {
+                e.Handled = true;
+                BeginTreeNodeRename(node);
+            }
+        }
+    }
+
+    private void DiscFolderTreeItem_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement element || element.DataContext is not DiscFolderNode node || node.IsEditing)
+            return;
+
+        e.Handled = true;
+        CancelScheduledClickRename();
+        CancelActiveInlineRename();
+        ViewModel.SelectFolder(node.Folder);
+        SyncTreeSelection();
+
+        var flyout = new MenuFlyout();
+        if (node.IsRoot)
+        {
+            var renameVolItem = new MenuFlyoutItem
+            {
+                Text = Loc.T("Rename Volume Label"),
+                Icon = new FontIcon { Glyph = "\uE8AC" }
+            };
+            renameVolItem.Click += (_, _) => BeginTreeNodeRename(node);
+            flyout.Items.Add(renameVolItem);
+
+            var metadataItem = new MenuFlyoutItem
+            {
+                Text = Loc.T("Disc Label & Metadata..."),
+                Icon = new FontIcon { Glyph = "\uE8EC" }
+            };
+            metadataItem.Click += DiscLabel_Click;
+            flyout.Items.Add(metadataItem);
+
+            flyout.Items.Add(new MenuFlyoutSeparator());
+
+            var newFolderItem = new MenuFlyoutItem
+            {
+                Text = Loc.T("New Folder"),
+                Icon = new FontIcon { Glyph = "\uE8B7" }
+            };
+            newFolderItem.Click += async (_, _) => await CreateFolderInAsync(node.Folder);
+            flyout.Items.Add(newFolderItem);
+        }
+        else
+        {
+            var renameItem = new MenuFlyoutItem
+            {
+                Text = Loc.T("Rename"),
+                Icon = new FontIcon { Glyph = "\uE8AC" }
+            };
+            renameItem.Click += (_, _) => BeginTreeNodeRename(node);
+            flyout.Items.Add(renameItem);
+
+            var newFolderItem = new MenuFlyoutItem
+            {
+                Text = Loc.T("New Folder"),
+                Icon = new FontIcon { Glyph = "\uE8B7" }
+            };
+            newFolderItem.Click += async (_, _) => await CreateFolderInAsync(node.Folder);
+            flyout.Items.Add(newFolderItem);
+
+            var removeItem = new MenuFlyoutItem
+            {
+                Text = Loc.T("Remove"),
+                Icon = new FontIcon { Glyph = "\uE74D" }
+            };
+            removeItem.Click += (_, _) =>
+            {
+                ViewModel.RemoveItems([node.Folder]);
+                SyncTreeSelection();
+            };
+            flyout.Items.Add(removeItem);
+
+            flyout.Items.Add(new MenuFlyoutSeparator());
+
+            var propsItem = new MenuFlyoutItem
+            {
+                Text = Loc.T("Item Properties..."),
+                Icon = new FontIcon { Glyph = "\uE946" }
+            };
+            propsItem.Click += async (_, _) =>
+            {
+                if (await AppServices.Current.Dialogs.ShowItemPropertiesDialogAsync(XamlRoot, node.Folder))
+                {
+                    ViewModel.RefreshAll();
+                    SyncTreeSelection();
+                }
+            };
+            flyout.Items.Add(propsItem);
+        }
+
+        flyout.ShowAt(element, e.GetPosition(element));
     }
 
     private void DiscItemsListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (DiscItemsListView.SelectedItems.Count != 1 ||
+            !ReferenceEquals(DiscItemsListView.SelectedItem, _pendingClickRenameListItem))
+        {
+            _pendingClickRenameListItem = null;
+        }
+
         ViewModel.HasSelection = DiscItemsListView.SelectedItems.Count > 0;
         ViewModel.HasSingleSelection = DiscItemsListView.SelectedItems.Count == 1;
     }
 
     private void DiscItemsListView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (DiscItemsListView.SelectedItem is DiscListItem listItem && listItem.Item is VirtualFolder folder)
+        CancelScheduledClickRename();
+        if (DiscItemsListView.SelectedItem is DiscListItem listItem && !listItem.IsEditing && listItem.Item is VirtualFolder folder)
+        {
+            CancelActiveInlineRename();
             ViewModel.SelectFolder(folder);
+            SyncTreeSelection();
+        }
+    }
+
+    private void DiscItemsListView_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (_editingListItem is not null || _editingTreeNode is not null)
+            return;
+
+        if (e.Key == VirtualKey.F2 && DiscItemsListView.SelectedItems.Count == 1 && DiscItemsListView.SelectedItem is DiscListItem item)
+        {
+            e.Handled = true;
+            BeginListItemRename(item);
+        }
+        else if (e.Key == VirtualKey.Delete && DiscItemsListView.SelectedItems.Count > 0)
+        {
+            e.Handled = true;
+            RemoveSelected_Click(sender, e);
+        }
     }
 
     private void DiscLayout_DragOver(object sender, DragEventArgs e)
@@ -157,33 +591,60 @@ public sealed partial class DataCompilationPage : Page
             await AddPathsAndReportErrorsAsync([folder]);
     }
 
-    private async void NewFolder_Click(object sender, RoutedEventArgs e)
+    private async void NewFolder_Click(object sender, RoutedEventArgs e) =>
+        await CreateFolderInAsync(ViewModel.CurrentFolder);
+
+    private async Task CreateFolderInAsync(VirtualFolder parent)
     {
         var name = await AppServices.Current.Dialogs.PromptTextAsync(XamlRoot, Loc.T("New Folder"), Loc.T("Folder name"), Loc.T("New Folder"));
-        if (!string.IsNullOrWhiteSpace(name))
-            ViewModel.CreateNewFolder(name);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        try
+        {
+            ViewModel.CreateNewFolder(parent, name);
+            SyncTreeSelection();
+        }
+        catch (Exception ex)
+        {
+            await AppServices.Current.Dialogs.ShowMessageAsync(XamlRoot, Loc.T("New Folder Failed"), ex.Message);
+        }
     }
 
     private void RemoveSelected_Click(object sender, RoutedEventArgs e)
     {
         var selected = DiscItemsListView.SelectedItems.OfType<DiscListItem>().Select(i => i.Item).ToList();
         if (selected.Count > 0)
+        {
             ViewModel.RemoveItems(selected);
+            SyncTreeSelection();
+        }
     }
 
-    private async void RenameSelected_Click(object sender, RoutedEventArgs e)
+    private void RenameSelected_Click(object sender, RoutedEventArgs e)
     {
-        if (DiscItemsListView.SelectedItem is not DiscListItem selected) return;
-        var newName = await AppServices.Current.Dialogs.PromptTextAsync(XamlRoot, Loc.T("Rename Item"), Loc.T("New name"), selected.Name);
-        if (!string.IsNullOrWhiteSpace(newName))
-            ViewModel.RenameItem(selected.Item, newName);
+        if (DiscItemsListView.SelectedItems.Count == 1 && DiscItemsListView.SelectedItem is DiscListItem selected)
+        {
+            BeginListItemRename(selected);
+            return;
+        }
+
+        if (DiscItemsListView.SelectedItems.Count == 0)
+        {
+            var treeNode = DiscFolderTree.SelectedItem as DiscFolderNode
+                           ?? ViewModel.FindFolderNode(ViewModel.CurrentFolder)
+                           ?? ViewModel.FolderTreeRoots.FirstOrDefault();
+            if (treeNode is not null)
+                BeginTreeNodeRename(treeNode);
+        }
     }
 
     private async void Clear_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel.Burner.FileCount == 0 && ViewModel.Burner.FolderCount == 0) return;
         if (await AppServices.Current.Dialogs.ConfirmAsync(XamlRoot, Loc.T("Clear Compilation"), Loc.T("Remove all files and folders from this compilation?"), Loc.T("Clear")))
+        {
             ViewModel.ClearCompilation();
+            SyncTreeSelection();
+        }
     }
 
     private async void OpenDxp_Click(object sender, RoutedEventArgs e)
@@ -193,6 +654,7 @@ public sealed partial class DataCompilationPage : Page
         try
         {
             var errors = ViewModel.LoadDxp(path);
+            SyncTreeSelection();
             AppServices.Current.TrackFeatureAction(TelemetryFeatureAction.LegacyDxpImported);
             if (errors.Length > 0)
                 await AppServices.Current.Dialogs.ShowFileAddErrorsDialogAsync(XamlRoot, errors);
@@ -278,6 +740,7 @@ public sealed partial class DataCompilationPage : Page
         {
             await Task.Run(() => ViewModel.Burner.ImportTrack(AppServices.Current.SelectedDrive, trackNum.Value));
             ViewModel.RefreshAll();
+            SyncTreeSelection();
         }
         catch (Exception ex)
         {
@@ -288,19 +751,28 @@ public sealed partial class DataCompilationPage : Page
     private async void FileSystem_Click(object sender, RoutedEventArgs e)
     {
         if (await AppServices.Current.Dialogs.ShowFileSystemDialogAsync(XamlRoot, ViewModel.Burner))
+        {
             ViewModel.RefreshAll();
+            SyncTreeSelection();
+        }
     }
 
     private async void BootOptions_Click(object sender, RoutedEventArgs e)
     {
         if (await AppServices.Current.Dialogs.ShowBootOptionsDialogAsync(XamlRoot, ViewModel.Burner))
+        {
             ViewModel.RefreshAll();
+            SyncTreeSelection();
+        }
     }
 
     private async void DiscLabel_Click(object sender, RoutedEventArgs e)
     {
         if (await AppServices.Current.Dialogs.ShowDiscLabelDialogAsync(XamlRoot, ViewModel.Burner))
+        {
             ViewModel.RefreshAll();
+            SyncTreeSelection();
+        }
     }
 
     private async void FileFilter_Click(object sender, RoutedEventArgs e)
@@ -331,7 +803,10 @@ public sealed partial class DataCompilationPage : Page
     {
         if (DiscItemsListView.SelectedItem is not DiscListItem selected) return;
         if (await AppServices.Current.Dialogs.ShowItemPropertiesDialogAsync(XamlRoot, selected.Item))
+        {
             ViewModel.RefreshAll();
+            SyncTreeSelection();
+        }
     }
 
     private async void BurnDisc_Click(object sender, RoutedEventArgs e)

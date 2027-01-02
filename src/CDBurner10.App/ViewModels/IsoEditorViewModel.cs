@@ -53,10 +53,14 @@ public sealed partial class IsoEditorViewModel : ObservableObject, IDisposable
     private Visibility _emptyLayoutVisibility = Visibility.Visible;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRename))]
     private bool _hasSelection;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRename))]
     private bool _hasSingleSelection;
+
+    public bool CanRename => !HasSelection || HasSingleSelection;
 
     [ObservableProperty]
     private bool _hasSourceImage;
@@ -105,13 +109,30 @@ public sealed partial class IsoEditorViewModel : ObservableObject, IDisposable
     {
         var node = new DiscFolderNode
         {
-            Name = isRoot ? (string.IsNullOrWhiteSpace(folder.Name) ? "ISO" : folder.Name) : folder.Name,
+            Name = isRoot ? (string.IsNullOrWhiteSpace(folder.Name) ? "NewISO" : folder.Name) : folder.Name,
             IconGlyph = isRoot ? "\uE958" : "\uE8B7",
+            IsRoot = isRoot,
             Folder = folder
         };
         foreach (var sub in folder.Folders.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
             node.Children.Add(BuildFolderNode(sub));
         return node;
+    }
+
+    public DiscFolderNode? FindFolderNode(VirtualFolder target) =>
+        FindFolderNodeRecursive(FolderTreeRoots, target);
+
+    private static DiscFolderNode? FindFolderNodeRecursive(IEnumerable<DiscFolderNode> nodes, VirtualFolder target)
+    {
+        foreach (var node in nodes)
+        {
+            if (ReferenceEquals(node.Folder, target))
+                return node;
+            var found = FindFolderNodeRecursive(node.Children, target);
+            if (found is not null)
+                return found;
+        }
+        return null;
     }
 
     private void RebuildCurrentFolderItems()
@@ -205,10 +226,20 @@ public sealed partial class IsoEditorViewModel : ObservableObject, IDisposable
         return errors;
     }
 
-    public void CreateNewFolder(string name)
+    public void CreateNewFolder(string name) => CreateNewFolder(CurrentFolder, name);
+
+    public void CreateNewFolder(VirtualFolder parent, string name)
     {
-        Session.CreateFolder(CurrentFolder, name);
+        Session.CreateFolder(parent, name);
         RefreshAll();
+    }
+
+    public bool RenameVolumeLabel(string newLabel)
+    {
+        bool changed = Session.RenameVolumeLabel(newLabel);
+        if (changed)
+            RefreshAll();
+        return changed;
     }
 
     public void RenameItem(VirtualItem item, string newName)

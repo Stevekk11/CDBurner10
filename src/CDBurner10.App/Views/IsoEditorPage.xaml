@@ -35,10 +35,10 @@
                 Background="Transparent"
                 VerticalAlignment="Center"
                 HorizontalAlignment="Right">
-                <AppBarButton Label="Open ISO" Click="OpenIso_Click">
+                <AppBarButton x:Name="OpenIsoButton" Label="Open ISO" Click="OpenIso_Click">
                     <AppBarButton.Icon><FontIcon Glyph="&#xE8E5;" /></AppBarButton.Icon>
                 </AppBarButton>
-                <AppBarButton Label="New ISO" Click="NewIso_Click">
+                <AppBarButton x:Name="NewIsoButton" Label="New ISO" Click="NewIso_Click">
                     <AppBarButton.Icon><FontIcon Glyph="&#xE7C3;" /></AppBarButton.Icon>
                 </AppBarButton>
                 <AppBarSeparator />
@@ -51,18 +51,18 @@
                 <AppBarButton Label="New Folder" Click="NewFolder_Click">
                     <AppBarButton.Icon><FontIcon Glyph="&#xE8B7;" /></AppBarButton.Icon>
                 </AppBarButton>
-                <AppBarButton Label="Extract..." Click="ExtractSelected_Click" IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}">
+                <AppBarButton x:Name="ExtractButton" Label="Extract..." Click="ExtractSelected_Click" IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}">
                     <AppBarButton.Icon><FontIcon Glyph="&#xE896;" /></AppBarButton.Icon>
                 </AppBarButton>
                 <AppBarButton Label="Remove" Click="RemoveSelected_Click" IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}">
                     <AppBarButton.Icon><FontIcon Glyph="&#xE74D;" /></AppBarButton.Icon>
                 </AppBarButton>
-                <AppBarButton Label="Rename" Click="RenameSelected_Click" IsEnabled="{x:Bind ViewModel.HasSingleSelection, Mode=OneWay}">
+                <AppBarButton Label="Rename" Click="RenameSelected_Click" IsEnabled="{x:Bind ViewModel.CanRename, Mode=OneWay}">
                     <AppBarButton.Icon><FontIcon Glyph="&#xE8AC;" /></AppBarButton.Icon>
                 </AppBarButton>
 
                 <CommandBar.SecondaryCommands>
-                    <AppBarButton Label="Save As..." Click="SaveAsIso_Click">
+                    <AppBarButton x:Name="SaveAsMenuButton" Label="Save As..." Click="SaveAsIso_Click">
                         <AppBarButton.Icon><FontIcon Glyph="&#xE792;" /></AppBarButton.Icon>
                     </AppBarButton>
                     <AppBarButton Label="Burn ISO Image..." Click="BurnIso_Click" IsEnabled="{x:Bind ViewModel.CanSaveInPlace, Mode=OneWay}">
@@ -90,6 +90,7 @@
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <Button
+                    x:Name="SaveAsButton"
                     Click="SaveAsIso_Click"
                     Padding="12,8">
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -176,7 +177,10 @@
                                 <FontIcon Glyph="&#xE958;" FontSize="15" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                 <TextBlock
                                     Text="{x:Bind ViewModel.DiscLabel, Mode=OneWay}"
-                                    Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                                    VerticalAlignment="Center"
+                                    ToolTipService.ToolTip="Click to rename volume label"
+                                    Tapped="HeaderDiscLabel_Tapped" />
                                 <TextBlock
                                     Text="{x:Bind ViewModel.CurrentVirtualPath, Mode=OneWay}"
                                     Style="{StaticResource CaptionTextBlockStyle}"
@@ -235,14 +239,54 @@
                             ItemsSource="{x:Bind ViewModel.FolderTreeRoots}"
                             SelectionMode="Single"
                             ItemInvoked="IsoFolderTree_ItemInvoked"
+                            DoubleTapped="IsoFolderTree_DoubleTapped"
+                            KeyDown="IsoFolderTree_KeyDown"
                             Padding="4">
                             <TreeView.ItemTemplate>
                                 <DataTemplate x:DataType="vm:DiscFolderNode">
-                                    <TreeViewItem ItemsSource="{x:Bind Children}" IsExpanded="True">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon Glyph="{x:Bind IconGlyph}" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                            <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
+                                    <TreeViewItem
+                                        ItemsSource="{x:Bind Children}"
+                                        IsExpanded="True"
+                                        RightTapped="IsoFolderTreeItem_RightTapped">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon
+                                                Grid.Column="0"
+                                                Glyph="{x:Bind IconGlyph}"
+                                                FontSize="14"
+                                                VerticalAlignment="Center"
+                                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                            <Border
+                                                Grid.Column="1"
+                                                Background="Transparent"
+                                                HorizontalAlignment="Stretch"
+                                                Visibility="{x:Bind DisplayVisibility, Mode=OneWay}"
+                                                PointerPressed="TreeNodeName_PointerPressed"
+                                                Tapped="TreeNodeName_Tapped">
+                                                <TextBlock
+                                                    Text="{x:Bind Name, Mode=OneWay}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    VerticalAlignment="Center" />
+                                            </Border>
+                                            <TextBox
+                                                Grid.Column="1"
+                                                Tag="{x:Bind}"
+                                                Text="{x:Bind EditingName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                Visibility="{x:Bind EditVisibility, Mode=OneWay}"
+                                                MinHeight="24"
+                                                MinWidth="80"
+                                                Padding="6,2,6,2"
+                                                FontSize="13"
+                                                VerticalAlignment="Center"
+                                                KeyDown="TreeNodeRenameBox_KeyDown"
+                                                LostFocus="TreeNodeRenameBox_LostFocus"
+                                                Tapped="InlineRenameBox_Tapped"
+                                                DoubleTapped="InlineRenameBox_DoubleTapped"
+                                                PointerPressed="InlineRenameBox_PointerPressed" />
+                                        </Grid>
                                     </TreeViewItem>
                                 </DataTemplate>
                             </TreeView.ItemTemplate>
@@ -284,7 +328,8 @@
                                 ItemsSource="{x:Bind ViewModel.CurrentFolderItems}"
                                 SelectionMode="Extended"
                                 SelectionChanged="IsoItemsListView_SelectionChanged"
-                                DoubleTapped="IsoItemsListView_DoubleTapped">
+                                DoubleTapped="IsoItemsListView_DoubleTapped"
+                                KeyDown="IsoItemsListView_KeyDown">
                                 <ListView.ContextFlyout>
                                     <MenuFlyout>
                                         <MenuFlyoutItem Text="Extract..." Click="ExtractSelected_Click">
@@ -319,18 +364,46 @@
                                                 <ColumnDefinition Width="125" />
                                                 <ColumnDefinition Width="2*" />
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                <FontIcon Glyph="{x:Bind IconGlyph}" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <Grid Grid.Column="0" ColumnSpacing="8" VerticalAlignment="Center">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <FontIcon Grid.Column="0" Glyph="{x:Bind IconGlyph}" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                                                 <Border
-                                                    Visibility="{x:Bind HiddenBadgeVisibility}"
+                                                    Grid.Column="1"
+                                                    Background="Transparent"
+                                                    HorizontalAlignment="Stretch"
+                                                    Visibility="{x:Bind DisplayVisibility, Mode=OneWay}"
+                                                    PointerPressed="ListItemName_PointerPressed"
+                                                    Tapped="ListItemName_Tapped">
+                                                    <TextBlock Text="{x:Bind Name, Mode=OneWay}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                </Border>
+                                                <TextBox
+                                                    Grid.Column="1"
+                                                    Tag="{x:Bind}"
+                                                    Text="{x:Bind EditingName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                    Visibility="{x:Bind EditVisibility, Mode=OneWay}"
+                                                    MinHeight="24"
+                                                    Padding="6,2,6,2"
+                                                    FontSize="13"
+                                                    VerticalAlignment="Center"
+                                                    KeyDown="ListItemRenameBox_KeyDown"
+                                                    LostFocus="ListItemRenameBox_LostFocus"
+                                                    Tapped="InlineRenameBox_Tapped"
+                                                    DoubleTapped="InlineRenameBox_DoubleTapped"
+                                                    PointerPressed="InlineRenameBox_PointerPressed" />
+                                                <Border
+                                                    Grid.Column="2"
+                                                    Visibility="{x:Bind HiddenBadgeVisibility, Mode=OneWay}"
                                                     Background="{ThemeResource SubtleFillColorTertiaryBrush}"
                                                     CornerRadius="3"
                                                     Padding="5,1"
                                                     VerticalAlignment="Center">
                                                     <TextBlock Text="Hidden" FontSize="10" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                                 </Border>
-                                            </StackPanel>
+                                            </Grid>
                                             <TextBlock Grid.Column="1" Text="{x:Bind SizeDisplay}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                             <TextBlock Grid.Column="2" Text="{x:Bind TypeDisplay}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                             <TextBlock Grid.Column="3" Text="{x:Bind ModifiedDisplay}" VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

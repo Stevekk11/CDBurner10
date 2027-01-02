@@ -3,20 +3,35 @@ using System.IO.Enumeration;
 using CDBurner10.App.Converters;
 using CDBurner10.App.Services;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Iso;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml;
 
 namespace CDBurner10.App.ViewModels;
 
-public sealed class DiscFolderNode
+public sealed partial class DiscFolderNode : ObservableObject
 {
-    public string Name { get; init; } = string.Empty;
+    [ObservableProperty]
+    private string _name = string.Empty;
+
     public string IconGlyph { get; init; } = "\uE8B7";
+    public bool IsRoot { get; init; }
     public VirtualFolder Folder { get; init; } = null!;
     public ObservableCollection<DiscFolderNode> Children { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayVisibility))]
+    [NotifyPropertyChangedFor(nameof(EditVisibility))]
+    private bool _isEditing;
+
+    [ObservableProperty]
+    private string _editingName = string.Empty;
+
+    public Visibility DisplayVisibility => IsEditing ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility EditVisibility => IsEditing ? Visibility.Visible : Visibility.Collapsed;
 }
 
-public sealed class DiscListItem
+public sealed partial class DiscListItem : ObservableObject
 {
     public VirtualItem Item { get; init; } = null!;
     public string Name => Item.Name;
@@ -34,7 +49,19 @@ public sealed class DiscListItem
         VirtualFolder vd => vd.SourcePath,
         _ => string.Empty
     };
-    public Visibility HiddenBadgeVisibility => Item.IsHidden ? Visibility.Visible : Visibility.Collapsed;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayVisibility))]
+    [NotifyPropertyChangedFor(nameof(EditVisibility))]
+    [NotifyPropertyChangedFor(nameof(HiddenBadgeVisibility))]
+    private bool _isEditing;
+
+    [ObservableProperty]
+    private string _editingName = string.Empty;
+
+    public Visibility DisplayVisibility => IsEditing ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility EditVisibility => IsEditing ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility HiddenBadgeVisibility => (!IsEditing && Item.IsHidden) ? Visibility.Visible : Visibility.Collapsed;
 }
 
 public sealed partial class DataCompilationViewModel : ObservableObject
@@ -70,10 +97,14 @@ public sealed partial class DataCompilationViewModel : ObservableObject
     private Visibility _emptyLayoutVisibility = Visibility.Visible;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRename))]
     private bool _hasSelection;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRename))]
     private bool _hasSingleSelection;
+
+    public bool CanRename => !HasSelection || HasSingleSelection;
 
     public string FilterPattern { get; set; } = string.Empty;
     public bool FilterInclude { get; set; } = true;
@@ -126,11 +157,28 @@ public sealed partial class DataCompilationViewModel : ObservableObject
         {
             Name = isRoot ? (string.IsNullOrWhiteSpace(folder.Name) ? "Disc" : folder.Name) : folder.Name,
             IconGlyph = isRoot ? "\uE958" : "\uE8B7",
+            IsRoot = isRoot,
             Folder = folder
         };
         foreach (var sub in folder.Folders.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
             node.Children.Add(BuildFolderNode(sub));
         return node;
+    }
+
+    public DiscFolderNode? FindFolderNode(VirtualFolder target) =>
+        FindFolderNodeRecursive(FolderTreeRoots, target);
+
+    private static DiscFolderNode? FindFolderNodeRecursive(IEnumerable<DiscFolderNode> nodes, VirtualFolder target)
+    {
+        foreach (var node in nodes)
+        {
+            if (ReferenceEquals(node.Folder, target))
+                return node;
+            var found = FindFolderNodeRecursive(node.Children, target);
+            if (found is not null)
+                return found;
+        }
+        return null;
     }
 
     private void RebuildCurrentFolderItems()
@@ -235,11 +283,19 @@ public sealed partial class DataCompilationViewModel : ObservableObject
         };
     }
 
-    public void CreateNewFolder(string folderName)
+    public void CreateNewFolder(string folderName) => CreateNewFolder(CurrentFolder, folderName);
+
+    public void CreateNewFolder(VirtualFolder parent, string folderName)
     {
-        if (string.IsNullOrWhiteSpace(folderName)) return;
-        var basePath = CurrentFolder.FullVirtualPath.TrimEnd('\\');
-        var newPath = $"{basePath}\\{folderName.Trim()}";
+        ArgumentNullException.ThrowIfNull(parent);
+        var trimmed = (folderName ?? string.Empty).Trim();
+        if (!IsoEditorSession.IsValidEntryName(trimmed))
+            throw new ArgumentException($"Invalid folder name '{folderName}'.", nameof(folderName));
+        if (parent.FindFolder(trimmed) is not null || parent.FindFile(trimmed) is not null)
+            throw new InvalidOperationException($"An item named '{trimmed}' already exists in this folder.");
+
+        var basePath = parent.FullVirtualPath.TrimEnd('\\');
+        var newPath = $"{basePath}\\{trimmed}";
         Burner.NewFolder(newPath);
         RefreshAll();
     }
@@ -251,10 +307,42 @@ public sealed partial class DataCompilationViewModel : ObservableObject
         RefreshAll();
     }
 
+    public bool RenameVolumeLabel(string newLabel)
+    {
+        var trimmed = (newLabel ?? string.Empty).Trim();
+        if (!IsoEditorSession.IsValidVolumeLabel(trimmed))
+            throw new ArgumentException($"Invalid volume label '{newLabel}'.", nameof(newLabel));
+
+        if (string.Equals(Compilation.Name, trimmed, StringComparison.Ordinal))
+            return false;
+
+        Compilation.Name = trimmed;
+        RefreshAll();
+        return true;
+    }
+
     public void RenameItem(VirtualItem item, string newName)
     {
-        if (string.IsNullOrWhiteSpace(newName)) return;
-        Burner.RenameItem(item, newName.Trim());
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.Parent is null)
+            throw new InvalidOperationException("Cannot rename the root folder.");
+
+        var trimmed = (newName ?? string.Empty).Trim();
+        if (!IsoEditorSession.IsValidEntryName(trimmed))
+            throw new ArgumentException($"Invalid item name '{newName}'.", nameof(newName));
+
+        if (string.Equals(item.Name, trimmed, StringComparison.Ordinal))
+            return;
+
+        var existingFile = item.Parent.FindFile(trimmed);
+        if (existingFile is not null && !ReferenceEquals(existingFile, item))
+            throw new InvalidOperationException($"A file named '{trimmed}' already exists in this folder.");
+
+        var existingDir = item.Parent.FindFolder(trimmed);
+        if (existingDir is not null && !ReferenceEquals(existingDir, item))
+            throw new InvalidOperationException($"A folder named '{trimmed}' already exists in this folder.");
+
+        Burner.RenameItem(item, trimmed);
         RefreshAll();
     }
 

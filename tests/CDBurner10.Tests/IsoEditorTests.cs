@@ -179,6 +179,73 @@ public sealed class IsoEditorTests
     }
 
     [Fact]
+    public void RenameVolumeLabel_ValidatesTrimsAndTracksDirtyState()
+    {
+        using var session = new IsoEditorSession();
+        Assert.False(session.IsDirty);
+        Assert.Equal("NewISO", session.Burner.VolumeName);
+
+        // No-op when unchanged (does not mark dirty)
+        Assert.False(session.RenameVolumeLabel("  NewISO  "));
+        Assert.False(session.IsDirty);
+
+        // Rejects empty and invalid characters
+        Assert.Throws<ArgumentException>(() => session.RenameVolumeLabel(""));
+        Assert.Throws<ArgumentException>(() => session.RenameVolumeLabel("   "));
+        Assert.Throws<ArgumentException>(() => session.RenameVolumeLabel("BAD/LABEL"));
+        Assert.Throws<ArgumentException>(() => session.RenameVolumeLabel("BAD:LABEL"));
+        Assert.Throws<ArgumentException>(() => session.RenameVolumeLabel("BAD;1"));
+        Assert.False(session.IsDirty);
+
+        // Valid rename updates Burner.VolumeName and RootFolder.Name and marks dirty
+        Assert.True(session.RenameVolumeLabel("  MY_ARCHIVE_2027  "));
+        Assert.True(session.IsDirty);
+        Assert.Equal("MY_ARCHIVE_2027", session.Burner.VolumeName);
+        Assert.Equal("MY_ARCHIVE_2027", session.RootFolder.Name);
+    }
+
+    [Fact]
+    public async Task SaveAsync_WhenInPlaceMoveFailsDueToLock_ResumesHandleWithoutObjectDisposedException()
+    {
+        using var tmp = new TempDirectory();
+        var fileA = tmp.CreateFile("hello.txt", Encoding.UTF8.GetBytes("Hello locked ISO!"));
+        var origIso = Path.Combine(tmp.Path, "locked.iso");
+        var fallbackIso = Path.Combine(tmp.Path, "fallback.iso");
+
+        var burner = new GenericDataBurner { VolumeName = "ORIG_LABEL" };
+        burner.SetFileSystemType(DataFileSystem.IsoJoliet);
+        burner.AddFile(fileA);
+        await burner.SaveIsoAsync(origIso);
+
+        using var session = new IsoEditorSession();
+        await session.OpenAsync(origIso);
+        Assert.True(session.RenameVolumeLabel("RENAMED_LABEL"));
+
+        // Hold an external handle on origIso that blocks File.Move(..., overwrite: true)
+        using (new FileStream(origIso, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() => session.SaveAsync(origIso));
+            Assert.True(ex is IOException or UnauthorizedAccessException, $"Unexpected exception type: {ex.GetType().FullName}");
+        }
+
+        Assert.False(File.Exists(origIso + ".cdb10.tmp"));
+
+        // Handle must still be alive: extracting and saving to a new path must NOT throw ObjectDisposedException
+        var existing = session.RootFolder.FindFile("hello.txt");
+        Assert.NotNull(existing);
+        var extractedPath = Path.Combine(tmp.Path, "out.txt");
+        await session.ExtractFileAsync(existing!, extractedPath);
+        Assert.Equal("Hello locked ISO!", await File.ReadAllTextAsync(extractedPath));
+
+        await session.SaveAsync(fallbackIso);
+        Assert.False(session.IsDirty);
+
+        using var verify = IsoImageReader.Open(fallbackIso);
+        Assert.Equal("RENAMED_LABEL", verify.VolumeInfo.VolumeLabel);
+        Assert.NotNull(verify.RootFolder.FindFile("hello.txt"));
+    }
+
+    [Fact]
     public async Task RoundTrip_Imapi2Iso9660_EditSaveAsAndInPlaceSave_PreservesExactBytes()
     {
         using var tmp = new TempDirectory();

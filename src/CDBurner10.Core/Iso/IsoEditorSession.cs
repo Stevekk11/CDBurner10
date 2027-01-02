@@ -11,6 +11,7 @@ public sealed class IsoEditorSession : IDisposable
 {
     private static readonly char[] InvalidEntryNameChars = ['\\', '/', ':', '*', '?', '"', '<', '>', '|', ';'];
 
+    private readonly SemaphoreSlim _ioGate = new(1, 1);
     private IsoImageHandle? _handle;
 
     public GenericDataBurner Burner { get; } = new();
@@ -34,25 +35,54 @@ public sealed class IsoEditorSession : IDisposable
 
     public void NewBlank(string volumeLabel = "NewISO")
     {
-        ReleaseHandle();
-        Burner.Clear();
-        Burner.SetFileSystemType(DataFileSystem.IsoJoliet);
-        Burner.VolumeName = string.IsNullOrWhiteSpace(volumeLabel) ? "NewISO" : volumeLabel.Trim();
-        Burner.PublisherName = string.Empty;
-        Burner.ApplicationName = "CDBurner10";
-        Burner.BootImage = new BootImageOptions();
-        SourceIsoPath = null;
-        VolumeInfo = null;
-        BootImagePreservedFromSource = false;
-        IsDirty = false;
+        _ioGate.Wait();
+        try
+        {
+            ReleaseHandle();
+            Burner.Clear();
+            Burner.SetFileSystemType(DataFileSystem.IsoJoliet);
+            Burner.VolumeName = string.IsNullOrWhiteSpace(volumeLabel) ? "NewISO" : volumeLabel.Trim();
+            Burner.PublisherName = string.Empty;
+            Burner.ApplicationName = "CDBurner10";
+            Burner.BootImage = new BootImageOptions();
+            SourceIsoPath = null;
+            VolumeInfo = null;
+            BootImagePreservedFromSource = false;
+            IsDirty = false;
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
     }
 
-    public Task OpenAsync(string isoPath, CancellationToken ct = default)
+    public async Task OpenAsync(string isoPath, CancellationToken ct = default)
     {
-        return Task.Run(() => Open(isoPath, ct), ct);
+        await _ioGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await Task.Run(() => OpenCore(isoPath, ct), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
     }
 
     public void Open(string isoPath, CancellationToken ct = default)
+    {
+        _ioGate.Wait(ct);
+        try
+        {
+            OpenCore(isoPath, ct);
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
+    }
+
+    private void OpenCore(string isoPath, CancellationToken ct = default)
     {
         var newHandle = IsoImageReader.Open(isoPath, ct);
         ReleaseHandle();
@@ -181,6 +211,28 @@ public sealed class IsoEditorSession : IDisposable
         return created;
     }
 
+    public static bool IsValidVolumeLabel(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+            return false;
+        var trimmed = label.Trim();
+        return trimmed.IndexOfAny(InvalidEntryNameChars) < 0 && trimmed.All(c => c >= 0x20);
+    }
+
+    public bool RenameVolumeLabel(string newLabel)
+    {
+        var trimmed = (newLabel ?? string.Empty).Trim();
+        if (!IsValidVolumeLabel(trimmed))
+            throw new ArgumentException($"Invalid volume label '{newLabel}'.", nameof(newLabel));
+
+        if (string.Equals(Burner.VolumeName, trimmed, StringComparison.Ordinal))
+            return false;
+
+        Burner.VolumeName = trimmed;
+        IsDirty = true;
+        return true;
+    }
+
     public void RenameItem(VirtualItem item, string newName)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -190,6 +242,9 @@ public sealed class IsoEditorSession : IDisposable
         var trimmed = (newName ?? string.Empty).Trim();
         if (!IsValidEntryName(trimmed))
             throw new ArgumentException($"Invalid item name '{newName}'.", nameof(newName));
+
+        if (string.Equals(item.Name, trimmed, StringComparison.Ordinal))
+            return;
 
         var existingFile = item.Parent.FindFile(trimmed);
         if (existingFile is not null && !ReferenceEquals(existingFile, item))
@@ -297,36 +352,93 @@ public sealed class IsoEditorSession : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(outputIsoPath);
         string fullOutput = Path.GetFullPath(outputIsoPath);
-        bool isInPlace = !string.IsNullOrWhiteSpace(SourceIsoPath) &&
-                         string.Equals(Path.GetFullPath(SourceIsoPath), fullOutput, StringComparison.OrdinalIgnoreCase);
 
-        string writePath = isInPlace ? fullOutput + ".cdb10.tmp" : fullOutput;
+        await _ioGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await Burner.SaveIsoAsync(writePath, Burner.VolumeName, progress, ct);
-            ct.ThrowIfCancellationRequested();
+            bool isInPlace = !string.IsNullOrWhiteSpace(SourceIsoPath) &&
+                             string.Equals(Path.GetFullPath(SourceIsoPath), fullOutput, StringComparison.OrdinalIgnoreCase);
 
-            if (isInPlace)
+            string writePath = isInPlace ? fullOutput + ".cdb10.tmp" : fullOutput;
+            bool suspendedForReplace = false;
+            bool replaced = false;
+            try
             {
-                // Release the open read handle before atomically replacing the source file.
-                ReleaseHandle();
-                File.Move(writePath, fullOutput, overwrite: true);
-            }
-            else
-            {
-                ReleaseHandle();
-            }
+                await Burner.SaveIsoAsync(writePath, Burner.VolumeName, progress, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
 
-            // Re-open the newly saved ISO so all stream offsets and metadata stay valid.
-            await OpenAsync(fullOutput, ct);
+                if (isInPlace)
+                {
+                    // Temporarily release the open OS file stream before atomically replacing the source file.
+                    // If File.Move fails (e.g. locked by AV/Explorer), we resume the stream in the catch block
+                    // so existing virtual items never hit ObjectDisposedException on subsequent Save As / Extract.
+                    _handle?.SuspendStream();
+                    suspendedForReplace = true;
+                    await MoveFileWithRetryAsync(writePath, fullOutput, ct).ConfigureAwait(false);
+                    replaced = true;
+                }
+
+                // Re-open the newly saved ISO so all stream offsets and metadata stay valid.
+                // OpenCore disposes the previous handle only after the new handle opens cleanly.
+                await OpenCoreWithRetryAsync(fullOutput, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                if (isInPlace && !replaced && File.Exists(writePath))
+                {
+                    try { File.Delete(writePath); } catch { }
+                }
+
+                if (suspendedForReplace && !replaced)
+                {
+                    try { _handle?.ResumeStream(); } catch { }
+                }
+                else if (replaced)
+                {
+                    // The source file on disk was already replaced, so previous extent offsets are stale.
+                    ReleaseHandle();
+                }
+
+                throw;
+            }
         }
-        catch
+        finally
         {
-            if (isInPlace && File.Exists(writePath))
+            _ioGate.Release();
+        }
+    }
+
+    private static async Task MoveFileWithRetryAsync(string sourcePath, string destinationPath, CancellationToken ct)
+    {
+        int[] delaysMs = [50, 100, 200, 400, 600];
+        for (int attempt = 0; ; attempt++)
+        {
+            try
             {
-                try { File.Delete(writePath); } catch { }
+                File.Move(sourcePath, destinationPath, overwrite: true);
+                return;
             }
-            throw;
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < delaysMs.Length)
+            {
+                await Task.Delay(delaysMs[attempt], ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task OpenCoreWithRetryAsync(string isoPath, CancellationToken ct)
+    {
+        int[] delaysMs = [50, 100, 200, 400, 600];
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await Task.Run(() => OpenCore(isoPath, ct), ct).ConfigureAwait(false);
+                return;
+            }
+            catch (IOException) when (attempt < delaysMs.Length)
+            {
+                await Task.Delay(delaysMs[attempt], ct).ConfigureAwait(false);
+            }
         }
     }
 
