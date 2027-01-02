@@ -129,6 +129,7 @@ public static class AudioTagReader
         }
 
         // 2. Try ffprobe (handles Opus, APE, WavPack, MPC, OGG, FLAC, etc.)
+        Process? process = null;
         try
         {
             string? ffprobe = DvdVideoConverter.FindFfprobe();
@@ -139,9 +140,11 @@ public static class AudioTagReader
                 FileName = ffprobe,
                 UseShellExecute = false,
                 CreateNoWindow = true,
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
+            // Note: ffprobe does not support ffmpeg's -nostdin flag; closing redirected stdin prevents any stdin wait.
             psi.ArgumentList.Add("-v");
             psi.ArgumentList.Add("error");
             psi.ArgumentList.Add("-show_entries");
@@ -150,16 +153,55 @@ public static class AudioTagReader
             psi.ArgumentList.Add("default=noprint_wrappers=1:nokey=1");
             psi.ArgumentList.Add(filePath);
 
-            using var process = Process.Start(psi);
+            process = Process.Start(psi);
             if (process is null) return TimeSpan.Zero;
-            string output = process.StandardOutput.ReadToEnd().Trim();
-            process.WaitForExit(3000);
-            if (double.TryParse(output, NumberStyles.Float, CultureInfo.InvariantCulture, out double secs) && secs > 0)
+            try { process.StandardInput.Close(); } catch { }
+
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+
+            if (!process.WaitForExit(3000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                try { process.WaitForExit(1000); } catch { }
+                try { Task.WaitAll([stdoutTask, stderrTask], TimeSpan.FromSeconds(1)); } catch { }
+                return TimeSpan.Zero;
+            }
+
+            string output = string.Empty;
+            try
+            {
+                if (stdoutTask.Wait(TimeSpan.FromSeconds(1)))
+                    output = stdoutTask.Result.Trim();
+            }
+            catch { }
+            try { stderrTask.Wait(TimeSpan.FromSeconds(1)); } catch { }
+
+            if (process.ExitCode == 0 &&
+                double.TryParse(output, NumberStyles.Float, CultureInfo.InvariantCulture, out double secs) &&
+                double.IsFinite(secs) &&
+                secs > 0 &&
+                secs < TimeSpan.MaxValue.TotalSeconds)
+            {
                 return TimeSpan.FromSeconds(secs);
+            }
         }
         catch
         {
             // Ignore probe failures
+        }
+        finally
+        {
+            if (process is not null)
+            {
+                try
+                {
+                    if (!process.HasExited)
+                        process.Kill(entireProcessTree: true);
+                }
+                catch { }
+                process.Dispose();
+            }
         }
 
         return TimeSpan.Zero;

@@ -216,6 +216,7 @@ public sealed class AudioPlayerService : IDisposable
         if (string.IsNullOrWhiteSpace(ffmpeg)) return null;
 
         string tempWav = Path.Combine(Path.GetTempPath(), $"cdburner10_play_{Guid.NewGuid():N}.wav");
+        Process? process = null;
         try
         {
             var psi = new ProcessStartInfo
@@ -230,6 +231,7 @@ public sealed class AudioPlayerService : IDisposable
             psi.ArgumentList.Add("-hide_banner");
             psi.ArgumentList.Add("-loglevel");
             psi.ArgumentList.Add("error");
+            psi.ArgumentList.Add("-nostdin");
             psi.ArgumentList.Add("-i");
             psi.ArgumentList.Add(sourceFile);
             psi.ArgumentList.Add("-vn");
@@ -241,9 +243,23 @@ public sealed class AudioPlayerService : IDisposable
             psi.ArgumentList.Add("pcm_s16le");
             psi.ArgumentList.Add(tempWav);
 
-            using var process = Process.Start(psi);
+            process = Process.Start(psi);
             if (process is null) return null;
-            process.WaitForExit(30_000);
+
+            var stdoutTask = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+            var stderrTask = process.StandardError.ReadToEndAsync();
+
+            if (!process.WaitForExit(30_000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                try { process.WaitForExit(2_000); } catch { }
+                TryWaitPipeTasks(stdoutTask, stderrTask);
+                TryDeleteFile(tempWav);
+                return null;
+            }
+
+            TryWaitPipeTasks(stdoutTask, stderrTask);
+
             if (process.ExitCode == 0 && File.Exists(tempWav))
                 return tempWav;
         }
@@ -251,9 +267,34 @@ public sealed class AudioPlayerService : IDisposable
         {
             // Ignore decode errors
         }
+        finally
+        {
+            if (process is not null)
+            {
+                try
+                {
+                    if (!process.HasExited)
+                        process.Kill(entireProcessTree: true);
+                }
+                catch { }
+                process.Dispose();
+            }
+        }
 
         TryDeleteFile(tempWav);
         return null;
+    }
+
+    private static void TryWaitPipeTasks(Task stdoutTask, Task stderrTask)
+    {
+        try
+        {
+            Task.WaitAll([stdoutTask, stderrTask], TimeSpan.FromSeconds(2));
+        }
+        catch
+        {
+            // Observe faults and ignore pipe drain timeouts after process exit/kill
+        }
     }
 
     private static void TryDeleteFile(string path)

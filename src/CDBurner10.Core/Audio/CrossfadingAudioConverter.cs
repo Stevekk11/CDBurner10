@@ -31,6 +31,7 @@ public sealed class CrossfadingAudioConverter : IDisposable
     public string[] Items { get; set; } = [];
     public TimeSpan CrossfadeLength { get; set; } = TimeSpan.Zero;
     public int TargetSampleRate { get; set; } = 44100;
+    public string? TempDirectory { get; set; }
 
     public string NextToWav(IProgress<double>? progress = null, CancellationToken ct = default)
     {
@@ -197,29 +198,55 @@ public sealed class CrossfadingAudioConverter : IDisposable
     {
         var results = new List<string>();
         int totalFrames = samples.Length / Channels;
-        var sorted = splitPositions.OrderBy(p => p).ToArray();
+        var sorted = splitPositions
+            .Where(double.IsFinite)
+            .OrderBy(p => p)
+            .ToArray();
 
-        for (int i = 0; i < sorted.Length; i++)
+        if (sorted.Length == 0)
+            throw new ArgumentException("Split positions must contain at least one finite value.", nameof(splitPositions));
+
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            int startFrame = (int)Math.Clamp(sorted[i] * TargetSampleRate, 0, totalFrames);
-            int endFrame = i + 1 < sorted.Length
-                ? (int)Math.Clamp(sorted[i + 1] * TargetSampleRate, startFrame, totalFrames)
-                : totalFrames;
+            for (int i = 0; i < sorted.Length; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                int startFrame = (int)Math.Clamp(Math.Round(sorted[i] * TargetSampleRate), 0, totalFrames);
+                int endFrame = i + 1 < sorted.Length
+                    ? (int)Math.Clamp(Math.Round(sorted[i + 1] * TargetSampleRate), startFrame, totalFrames)
+                    : totalFrames;
 
-            int startSample = startFrame * Channels;
-            int sampleCount = Math.Max(0, (endFrame - startFrame) * Channels);
+                int startSample = startFrame * Channels;
+                int sampleCount = Math.Max(0, (endFrame - startFrame) * Channels);
 
-            using var writer = CreateTempWriter(fileName, i + 1);
-            WriteSilence(writer, secondsPreGap);
-            WriteShortArrayChunked(writer, samples, startSample, sampleCount, ct);
-            WriteSilenceAndClose(writer, secondsPostGap);
-            results.Add(writer.FileName);
+                WavWriter? writer = null;
+                try
+                {
+                    writer = CreateTempWriter(fileName, i + 1);
+                    results.Add(writer.FileName);
+                    WriteSilence(writer, secondsPreGap);
+                    WriteShortArrayChunked(writer, samples, startSample, sampleCount, ct);
+                    WriteSilenceAndClose(writer, secondsPostGap);
+                    writer = null;
+                }
+                finally
+                {
+                    writer?.Dispose();
+                }
 
-            progress?.Report((i + 1) * 100.0 / sorted.Length);
+                progress?.Report((i + 1) * 100.0 / sorted.Length);
+            }
+
+            return results.ToArray();
         }
-
-        return results.ToArray();
+        catch
+        {
+            foreach (var path in results)
+            {
+                Utilities.PathHelper.TryDeleteFile(path);
+            }
+            throw;
+        }
     }
 
     private short[] DecodeToStereo16Pcm(string filePath, CancellationToken ct)
@@ -259,6 +286,9 @@ public sealed class CrossfadingAudioConverter : IDisposable
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"Audio file not found: '{filePath}'", filePath);
 
+        if (string.Equals(Path.GetExtension(filePath), ".m4p", StringComparison.OrdinalIgnoreCase))
+            throw CreateUnsupportedWithoutFfmpegException(filePath);
+
         // 2. Fast path: already 16-bit stereo PCM WAV at TargetSampleRate
         if (filePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
         {
@@ -289,7 +319,46 @@ public sealed class CrossfadingAudioConverter : IDisposable
         }
 
         // 4. Pure NAudio fallback (WAV, MP3, WMA, M4A, AAC, AIFF via Windows Media Foundation)
-        return DecodeViaNAudio(filePath, TargetSampleRate, ct);
+        try
+        {
+            return DecodeViaNAudio(filePath, TargetSampleRate, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (NotSupportedException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw CreateUnsupportedWithoutFfmpegException(filePath, ex);
+        }
+    }
+
+    internal static NotSupportedException CreateUnsupportedWithoutFfmpegException(string filePath, Exception? inner = null)
+    {
+        var ext = Path.GetExtension(filePath).ToLowerInvariant();
+        var fileName = Path.GetFileName(filePath);
+        if (ext == ".m4p")
+        {
+            return new NotSupportedException(
+                $"Cannot decode '{fileName}': .m4p files are DRM-protected and cannot be converted.",
+                inner);
+        }
+
+        if (ext is ".mp4" or ".m4v" or ".3gp")
+        {
+            return new NotSupportedException(
+                $"Cannot decode '{fileName}': ffmpeg.exe is required to extract audio from {ext} files (or the file has no supported audio track). {DvdVideoConverter.InstallHint}",
+                inner);
+        }
+
+        var label = string.IsNullOrEmpty(ext) ? "this format" : ext;
+        return new NotSupportedException(
+            $"Cannot decode '{fileName}': ffmpeg.exe is not installed and Windows could not decode {label} natively. {DvdVideoConverter.InstallHint}",
+            inner);
     }
 
     private static short[] DecodeViaFfmpeg(string ffmpegPath, string filePath, int sampleRate, CancellationToken ct)
@@ -345,11 +414,11 @@ public sealed class CrossfadingAudioConverter : IDisposable
         using var reader = new AudioFileReader(filePath);
         ISampleProvider provider = reader;
 
+        if (provider.WaveFormat.Channels != Channels)
+            provider = DownmixToStereo(provider);
+
         if (provider.WaveFormat.SampleRate != targetSampleRate)
             provider = new WdlResamplingSampleProvider(provider, targetSampleRate);
-
-        if (provider.WaveFormat.Channels == 1)
-            provider = new MonoToStereoSampleProvider(provider);
 
         var outSamples = new List<short>();
         var floatBuf = new float[targetSampleRate * Channels];
@@ -363,6 +432,152 @@ public sealed class CrossfadingAudioConverter : IDisposable
             }
         }
         return outSamples.ToArray();
+    }
+
+    internal static ISampleProvider DownmixToStereo(ISampleProvider source)
+    {
+        int ch = source.WaveFormat.Channels;
+        if (ch == Channels) return source;
+        if (ch == 1) return new MonoToStereoSampleProvider(source);
+        if (ch < 1) throw new ArgumentOutOfRangeException(nameof(source), "Audio source must have at least 1 channel.");
+        return new MultichannelToStereoSampleProvider(source);
+    }
+
+    private sealed class MultichannelToStereoSampleProvider : ISampleProvider
+    {
+        private const float InvSqrt2 = 0.70710678f;
+        private const float LfeGain = 0f; // ITU-R BS.775 excludes LFE from stereo downmix
+
+        private readonly ISampleProvider _source;
+        private readonly int _sourceChannels;
+        private float[] _scratch = [];
+
+        public WaveFormat WaveFormat { get; }
+
+        public MultichannelToStereoSampleProvider(ISampleProvider source)
+        {
+            _source = source;
+            _sourceChannels = source.WaveFormat.Channels;
+            WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(source.WaveFormat.SampleRate, Channels);
+        }
+
+        public int Read(Span<float> buffer)
+        {
+            int framesRequested = buffer.Length / Channels;
+            if (framesRequested <= 0) return 0;
+
+            int sourceSamplesNeeded = framesRequested * _sourceChannels;
+            if (_scratch.Length < sourceSamplesNeeded)
+                _scratch = new float[sourceSamplesNeeded];
+
+            int sourceRead = _source.Read(_scratch.AsSpan(0, sourceSamplesNeeded));
+            int framesRead = sourceRead / _sourceChannels;
+
+            for (int f = 0; f < framesRead; f++)
+            {
+                int srcIdx = f * _sourceChannels;
+                MixFrame(_scratch, srcIdx, _sourceChannels, out float left, out float right);
+                int dstIdx = f * Channels;
+                buffer[dstIdx] = Math.Clamp(left, -1f, 1f);
+                buffer[dstIdx + 1] = Math.Clamp(right, -1f, 1f);
+            }
+
+            return framesRead * Channels;
+        }
+
+        private static float Sanitize(float sample) => float.IsFinite(sample) ? sample : 0f;
+
+        private static void MixFrame(float[] src, int idx, int channels, out float left, out float right)
+        {
+            float fl = Sanitize(src[idx]);
+            float fr = Sanitize(src[idx + 1]);
+
+            switch (channels)
+            {
+                case 3: // FL, FR, C
+                {
+                    float c = Sanitize(src[idx + 2]);
+                    const float norm = 1f / (1f + InvSqrt2);
+                    left = (fl + InvSqrt2 * c) * norm;
+                    right = (fr + InvSqrt2 * c) * norm;
+                    return;
+                }
+                case 4: // Quad: FL, FR, BL, BR
+                {
+                    float bl = Sanitize(src[idx + 2]);
+                    float br = Sanitize(src[idx + 3]);
+                    const float norm = 1f / (1f + InvSqrt2);
+                    left = (fl + InvSqrt2 * bl) * norm;
+                    right = (fr + InvSqrt2 * br) * norm;
+                    return;
+                }
+                case 5: // 5.0: FL, FR, C, BL, BR
+                {
+                    float c = Sanitize(src[idx + 2]);
+                    float bl = Sanitize(src[idx + 3]);
+                    float br = Sanitize(src[idx + 4]);
+                    const float norm = 1f / (1f + InvSqrt2 + InvSqrt2);
+                    left = (fl + InvSqrt2 * c + InvSqrt2 * bl) * norm;
+                    right = (fr + InvSqrt2 * c + InvSqrt2 * br) * norm;
+                    return;
+                }
+                case 6: // 5.1: FL, FR, C, LFE, BL/SL, BR/SR
+                {
+                    float c = Sanitize(src[idx + 2]);
+                    float lfe = Sanitize(src[idx + 3]);
+                    float bl = Sanitize(src[idx + 4]);
+                    float br = Sanitize(src[idx + 5]);
+                    const float norm = 1f / (1f + InvSqrt2 + LfeGain + InvSqrt2);
+                    left = (fl + InvSqrt2 * c + LfeGain * lfe + InvSqrt2 * bl) * norm;
+                    right = (fr + InvSqrt2 * c + LfeGain * lfe + InvSqrt2 * br) * norm;
+                    return;
+                }
+                case 8: // 7.1: FL, FR, C, LFE, BL, BR, SL, SR
+                {
+                    float c = Sanitize(src[idx + 2]);
+                    float lfe = Sanitize(src[idx + 3]);
+                    float bl = Sanitize(src[idx + 4]);
+                    float br = Sanitize(src[idx + 5]);
+                    float sl = Sanitize(src[idx + 6]);
+                    float sr = Sanitize(src[idx + 7]);
+                    const float norm = 1f / (1f + InvSqrt2 + LfeGain + InvSqrt2 + InvSqrt2);
+                    left = (fl + InvSqrt2 * c + LfeGain * lfe + InvSqrt2 * bl + InvSqrt2 * sl) * norm;
+                    right = (fr + InvSqrt2 * c + LfeGain * lfe + InvSqrt2 * br + InvSqrt2 * sr) * norm;
+                    return;
+                }
+                default: // Generic >2 channel fallback
+                {
+                    float l = fl;
+                    float r = fr;
+                    float lWeight = 1f;
+                    float rWeight = 1f;
+                    for (int ch = 2; ch < channels; ch++)
+                    {
+                        float s = Sanitize(src[idx + ch]);
+                        if (ch == 2)
+                        {
+                            l += InvSqrt2 * s;
+                            r += InvSqrt2 * s;
+                            lWeight += InvSqrt2;
+                            rWeight += InvSqrt2;
+                        }
+                        else if (ch % 2 == 0)
+                        {
+                            l += 0.5f * s;
+                            lWeight += 0.5f;
+                        }
+                        else
+                        {
+                            r += 0.5f * s;
+                            rWeight += 0.5f;
+                        }
+                    }
+                    left = l / lWeight;
+                    right = r / rWeight;
+                    return;
+                }
+            }
+        }
     }
 
     private void ApplyReplayGainIfEnabled(string fileName, short[] samples)
@@ -430,6 +645,7 @@ public sealed class CrossfadingAudioConverter : IDisposable
 
     private static short ClampToInt16(double value)
     {
+        if (!double.IsFinite(value)) return 0;
         if (value >= short.MaxValue) return short.MaxValue;
         if (value <= short.MinValue) return short.MinValue;
         return (short)Math.Round(value);
@@ -438,7 +654,19 @@ public sealed class CrossfadingAudioConverter : IDisposable
     private WavWriter CreateTempWriter(string sourceFile, int part)
     {
         var baseName = Path.GetFileNameWithoutExtension(sourceFile);
-        var path = SettingsService.Default.GetTempRipFileName($"{baseName}-{part}", ".wav");
+        string path;
+        if (!string.IsNullOrWhiteSpace(TempDirectory))
+        {
+            Directory.CreateDirectory(TempDirectory);
+            var safe = Utilities.PathHelper.ReplaceInvalidFileNameChars($"{baseName}-{part}");
+            if (string.IsNullOrWhiteSpace(safe))
+                safe = "Track";
+            path = Path.Combine(TempDirectory, $"{safe}_{Guid.NewGuid():N}.wav");
+        }
+        else
+        {
+            path = SettingsService.Default.GetTempRipFileName($"{baseName}-{part}", ".wav");
+        }
         return new WavWriter(path, TargetSampleRate, Channels, 16);
     }
 
