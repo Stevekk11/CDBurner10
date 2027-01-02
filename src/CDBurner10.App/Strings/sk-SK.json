@@ -1782,5 +1782,14 @@
   "All Files": "Všetky súbory",
   "Having repeated burn issues?": "Opakované problémy s napaľovaním?",
   "Audio CD burning has failed {0} times in a row. You can report this bug on GitHub with the error details and stack trace included.": "Napaľovanie Audio CD zlyhalo {0}× po sebe. Túto chybu môžete nahlásiť na GitHube vrátane podrobností a výpisu zásobníka.",
-  "Report Bug on GitHub": "Nahlásiť chybu na GitHube"
+  "Report Bug on GitHub": "Nahlásiť chybu na GitHube",
+  "CD-Text Character Warning": "Upozornenie na znaky CD-Textu",
+  "Some characters are not supported by Latin-1 CD-Text and may appear as '?' on CD players.": "Niektoré znaky nie sú podporované v kódovaní Latin-1 CD-Textu a na CD prehrávačoch sa môžu zobraziť ako '?'.",
+  "CUE Split Cancelled": "Rozdelenie CUE zrušené",
+  "CUE splitting was cancelled.": "Rozdelenie súboru CUE bolo zrušené.",
+  "Disc Scan Failed": "Načítanie disku zlyhalo",
+  "Rip Completed with Read Warnings": "Ripovanie dokončené s upozorneniami čítania",
+  "Ripped {0} WAV track(s) ({1}).": "Zripovaných {0} stôp WAV ({1}).",
+  "Refreshing Audio CD table of contents...": "Obnovujem obsah Audio CD...",
+  "The disc changed since the last scan. Click Refresh and try again.": "Disk sa od posledného načítania zmenil. Kliknite na Obnoviť a skúste to znova."
 }

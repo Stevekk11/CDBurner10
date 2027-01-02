@@ -7,6 +7,8 @@ namespace CDBurner10.Core.Audio;
 
 public static class PlaylistParser
 {
+    private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
     public static bool IsCue(string filePath) =>
         Path.GetExtension(filePath).Equals(".cue", StringComparison.OrdinalIgnoreCase);
 
@@ -62,11 +64,8 @@ public static class PlaylistParser
         var list = new List<string>();
         try
         {
-            var encoding = Path.GetExtension(filePath).Equals(".m3u8", StringComparison.OrdinalIgnoreCase)
-                ? Encoding.UTF8
-                : Encoding.Default;
-
-            using var reader = new StreamReader(filePath, encoding, detectEncodingFromByteOrderMarks: true);
+            var text = ReadPlaylistText(filePath);
+            using var reader = new StringReader(text);
             string? line;
             while ((line = reader.ReadLine()) is not null)
             {
@@ -74,7 +73,7 @@ public static class PlaylistParser
                 if (string.IsNullOrEmpty(line) || line.StartsWith('#'))
                     continue;
 
-                var fullPath = PathHelper.ResolveRelativePath(filePath, line);
+                var fullPath = ResolvePlaylistEntryPath(filePath, line);
                 if (BassAudioEngine.IsAudioFile(fullPath) && File.Exists(fullPath))
                 {
                     list.Add(fullPath);
@@ -100,7 +99,7 @@ public static class PlaylistParser
             {
                 var src = node.Attributes?["src"]?.Value;
                 if (string.IsNullOrWhiteSpace(src)) continue;
-                var fullPath = PathHelper.ResolveRelativePath(filePath, src);
+                var fullPath = ResolvePlaylistEntryPath(filePath, src);
                 if (BassAudioEngine.IsAudioFile(fullPath) && File.Exists(fullPath))
                 {
                     list.Add(fullPath);
@@ -117,38 +116,49 @@ public static class PlaylistParser
     public static string[] GetFilesFromNra(string filePath)
     {
         var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             byte[] bytes = File.ReadAllBytes(filePath);
-            for (int i = 0; i + 4 < bytes.Length; i++)
+            for (int i = 0; i + 2 < bytes.Length; i++)
             {
-                // UTF-16LE drive path pattern: X\0:\0\\
-                if (bytes[i] >= 'A' && bytes[i] <= 'z' && bytes[i + 1] == 0 && bytes[i + 2] == ':' && bytes[i + 4] == '\\')
+                // UTF-16LE drive path pattern: X\0:\0\\0
+                if (i + 5 < bytes.Length &&
+                    IsAsciiDriveLetter(bytes[i]) &&
+                    bytes[i + 1] == 0 &&
+                    bytes[i + 2] == ':' &&
+                    bytes[i + 3] == 0 &&
+                    bytes[i + 4] == '\\' &&
+                    bytes[i + 5] == 0)
                 {
                     int end = i;
-                    while (end < bytes.Length - 1 && (bytes[end] != 0 || bytes[end + 1] != 0))
+                    while (end + 1 < bytes.Length && (bytes[end] != 0 || bytes[end + 1] != 0))
                     {
                         end += 2;
                     }
                     var path = Encoding.Unicode.GetString(bytes, i, end - i).TrimEnd('\0');
-                    if (list.Count == 0 || list[^1] != path)
+                    if (IsValidExtractedNraPath(path) && seen.Add(path))
                     {
                         list.Add(path);
                     }
+                    i = end;
                 }
                 // ASCII drive path pattern: X:\
-                else if (bytes[i] >= 'A' && bytes[i] <= 'z' && bytes[i + 1] == ':' && bytes[i + 2] == '\\')
+                else if (IsAsciiDriveLetter(bytes[i]) &&
+                         bytes[i + 1] == ':' &&
+                         bytes[i + 2] == '\\')
                 {
                     int end = i;
-                    while (end < bytes.Length - 1 && bytes[end + 1] != 0)
+                    while (end < bytes.Length && bytes[end] >= 0x20 && bytes[end] != 0x7F)
                     {
                         end++;
                     }
-                    var path = Encoding.ASCII.GetString(bytes, i, end - i + 1).TrimEnd('\0');
-                    if (list.Count == 0 || list[^1] != path)
+                    var path = Encoding.ASCII.GetString(bytes, i, end - i).TrimEnd('\0');
+                    if (IsValidExtractedNraPath(path) && seen.Add(path))
                     {
                         list.Add(path);
                     }
+                    i = end;
                 }
             }
         }
@@ -162,10 +172,10 @@ public static class PlaylistParser
     public static bool IsCda(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath)) return false;
-        if (!Path.GetExtension(filePath).Equals(".cda", StringComparison.OrdinalIgnoreCase))
-            return false;
         if (filePath.StartsWith("MixedMode:", StringComparison.OrdinalIgnoreCase))
             return true;
+        if (!Path.GetExtension(filePath).Equals(".cda", StringComparison.OrdinalIgnoreCase))
+            return false;
 
         try
         {
@@ -180,5 +190,66 @@ public static class PlaylistParser
         {
             return false;
         }
+    }
+
+    private static string ReadPlaylistText(string filePath)
+    {
+        byte[] bytes = File.ReadAllBytes(filePath);
+
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+        if (bytes.Length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == 0x00 && bytes[3] == 0x00)
+            return Encoding.UTF32.GetString(bytes, 4, bytes.Length - 4);
+        if (bytes.Length >= 4 && bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xFE && bytes[3] == 0xFF)
+            return new UTF32Encoding(bigEndian: true, byteOrderMark: false).GetString(bytes, 4, bytes.Length - 4);
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+
+        try
+        {
+            return StrictUtf8.GetString(bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding(1252).GetString(bytes);
+        }
+    }
+
+    private static string ResolvePlaylistEntryPath(string playlistPath, string entry)
+    {
+        var trimmed = entry.Trim().Trim('"');
+        if (trimmed.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) && uri.IsFile)
+                return uri.LocalPath;
+
+            var stripped = trimmed.StartsWith("file:///", StringComparison.OrdinalIgnoreCase)
+                ? trimmed[8..]
+                : trimmed[7..];
+            var unescaped = Uri.UnescapeDataString(stripped).Replace('/', Path.DirectorySeparatorChar);
+            return PathHelper.ResolveRelativePath(playlistPath, unescaped);
+        }
+
+        return PathHelper.ResolveRelativePath(playlistPath, trimmed);
+    }
+
+    private static bool IsAsciiDriveLetter(byte b) =>
+        (b >= (byte)'A' && b <= (byte)'Z') || (b >= (byte)'a' && b <= (byte)'z');
+
+    private static bool IsValidExtractedNraPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Length < 4 || path.Length > 1024)
+            return false;
+
+        foreach (char c in path)
+        {
+            if (char.IsControl(c))
+                return false;
+        }
+
+        return BassAudioEngine.IsAudioFile(path) && File.Exists(path);
     }
 }

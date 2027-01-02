@@ -71,7 +71,7 @@
                         <AppBarButton.Icon><FontIcon Glyph="&#xE894;" /></AppBarButton.Icon>
                     </AppBarButton>
                     <AppBarSeparator />
-                    <AppBarButton Label="Track CD-Text &amp; Gaps..." Click="TrackProperties_Click" IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}">
+                    <AppBarButton Label="Track CD-Text &amp; Gaps..." Click="TrackProperties_Click">
                         <AppBarButton.Icon><FontIcon Glyph="&#xE8EC;" /></AppBarButton.Icon>
                     </AppBarButton>
                     <AppBarSeparator />
@@ -126,7 +126,7 @@
             <controls:FileBrowserControl
                 x:Name="FileBrowser"
                 Grid.Row="0"
-                FilterPattern="*.mp3;*.flac;*.wav;*.ogg;*.wma;*.opus;*.m4a;*.ape;*.wv;*.mpc;*.aif;*.aiff;*.m3u;*.m3u8;*.wpl;*.nra;*.cue"
+                FilterPattern="*.mp3;*.flac;*.wav;*.ogg;*.wma;*.opus;*.m4a;*.aac;*.mp2;*.bwf;*.mp4;*.m4b;*.m4v;*.m4r;*.3gp;*.ape;*.wv;*.mpc;*.aif;*.aiff;*.m3u;*.m3u8;*.wpl;*.nra;*.cue"
                 ItemsAddRequested="FileBrowser_ItemsAddRequested" />
 
             <!-- Audio Track List -->

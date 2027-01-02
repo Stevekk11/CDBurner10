@@ -8,18 +8,26 @@
     DefaultButton="Primary"
     PrimaryButtonClick="ContentDialog_PrimaryButtonClick">
     <StackPanel Spacing="14" MinWidth="440">
+        <InfoBar
+            x:Name="Latin1WarningBar"
+            Severity="Warning"
+            IsClosable="False"
+            IsOpen="False"
+            Title="CD-Text Character Warning"
+            Message="Some characters are not supported by Latin-1 CD-Text and may appear as '?' on CD players." />
+
         <!-- Disc-level CD-Text -->
         <StackPanel Spacing="8">
             <TextBlock Text="Disc CD-Text (Album)" Style="{StaticResource BodyStrongTextBlockStyle}" />
-            <TextBox x:Name="DiscArtistBox" Header="Disc Artist" MaxLength="32" PlaceholderText="Album Artist (max 32 chars)" />
-            <TextBox x:Name="DiscTitleBox" Header="Disc Title" MaxLength="32" PlaceholderText="Album Title (max 32 chars)" />
+            <TextBox x:Name="DiscArtistBox" Header="Disc Artist" MaxLength="32" PlaceholderText="Album Artist (max 32 chars)" TextChanged="CdTextBox_TextChanged" />
+            <TextBox x:Name="DiscTitleBox" Header="Disc Title" MaxLength="32" PlaceholderText="Album Title (max 32 chars)" TextChanged="CdTextBox_TextChanged" />
         </StackPanel>
 
         <!-- Track-level CD-Text & Gaps -->
         <StackPanel x:Name="TrackPanel" Spacing="8">
             <TextBlock x:Name="TrackHeaderText" Text="Selected Track" Style="{StaticResource BodyStrongTextBlockStyle}" />
-            <TextBox x:Name="TrackArtistBox" Header="Track Artist" MaxLength="32" PlaceholderText="Track Artist (max 32 chars)" />
-            <TextBox x:Name="TrackTitleBox" Header="Track Title" MaxLength="32" PlaceholderText="Track Title (max 32 chars)" />
+            <TextBox x:Name="TrackArtistBox" Header="Track Artist" MaxLength="32" PlaceholderText="Track Artist (max 32 chars)" TextChanged="CdTextBox_TextChanged" />
+            <TextBox x:Name="TrackTitleBox" Header="Track Title" MaxLength="32" PlaceholderText="Track Title (max 32 chars)" TextChanged="CdTextBox_TextChanged" />
 
             <Grid ColumnSpacing="14">
                 <Grid.ColumnDefinitions>

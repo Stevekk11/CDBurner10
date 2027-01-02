@@ -19,6 +19,7 @@ public sealed partial class AudioCompilationPage : Page
 {
     public AudioCompilationViewModel ViewModel { get; } = new();
     private readonly DispatcherTimer _playerTimer;
+    private readonly bool _isInitializing = true;
 
     public AudioCompilationPage()
     {
@@ -41,6 +42,7 @@ public sealed partial class AudioCompilationPage : Page
         };
 
         ReplayGainComboBox.SelectedIndex = (int)AppServices.Current.Settings.Current.AudioReplayGain;
+        _isInitializing = false;
 
         _playerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _playerTimer.Tick += (_, _) =>
@@ -195,9 +197,64 @@ public sealed partial class AudioCompilationPage : Page
 
     private async void SplitCue_Click(object sender, RoutedEventArgs e)
     {
-        var splitFiles = await AppServices.Current.Dialogs.ShowSplitCueDialogAsync(XamlRoot);
-        if (splitFiles is { Count: > 0 })
-            await AddPathsAndReportErrorsAsync(splitFiles);
+        var dialog = new SplitCueDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            CornerRadius = new CornerRadius(8)
+        };
+        LocalizationService.Current.TranslateTree(dialog);
+        dialog.Opened += (_, _) => LocalizationService.Current.TranslateTree(dialog);
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            return;
+
+        if (dialog.OutputTrackMetadata.Count > 0)
+        {
+            bool compilationWasEmpty = ViewModel.Compilation.Tracks.Count == 0;
+            var first = dialog.OutputTrackMetadata[0];
+            if (!string.IsNullOrWhiteSpace(first.DiscTitle) && (compilationWasEmpty || string.IsNullOrWhiteSpace(ViewModel.Compilation.Title)))
+                ViewModel.Compilation.Title = first.DiscTitle;
+            if (!string.IsNullOrWhiteSpace(first.DiscPerformer) && (compilationWasEmpty || string.IsNullOrWhiteSpace(ViewModel.Compilation.Artist)))
+                ViewModel.Compilation.Artist = first.DiscPerformer;
+
+            bool autoCdText = AppServices.Current.Settings.Current.AudioAutoCDText;
+            var errors = new List<CDBurner10.Core.Burning.ItemAddError>();
+            foreach (var meta in dialog.OutputTrackMetadata)
+            {
+                try
+                {
+                    var item = CDBurner10.Core.Burning.AudioTrackItem.FromFile(meta.FilePath, autoCdText);
+                    if (!string.IsNullOrWhiteSpace(meta.Title))
+                    {
+                        item.Title = meta.Title;
+                        item.CDTextTitle = CDBurner10.Core.Burning.AudioTrackItem.StripToCdTextSize(meta.Title);
+                    }
+                    if (!string.IsNullOrWhiteSpace(meta.Performer))
+                    {
+                        item.Artist = meta.Performer;
+                        item.CDTextArtist = CDBurner10.Core.Burning.AudioTrackItem.StripToCdTextSize(meta.Performer);
+                    }
+                    if (meta.PreGap > TimeSpan.Zero)
+                        item.PreGap = meta.PreGap;
+                    if (meta.PostGap > TimeSpan.Zero)
+                        item.PostGap = meta.PostGap;
+                    ViewModel.Compilation.Tracks.Add(item);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(new CDBurner10.Core.Burning.ItemAddError(meta.FilePath, ex.Message, ex));
+                }
+            }
+
+            ViewModel.RefreshTracks();
+            if (errors.Count > 0 && XamlRoot is not null)
+                await AppServices.Current.Dialogs.ShowFileAddErrorsDialogAsync(XamlRoot, errors);
+        }
+        else if (dialog.OutputFiles.Count > 0)
+        {
+            await AddPathsAndReportErrorsAsync(dialog.OutputFiles);
+        }
     }
 
     private async void RipCd_Click(object sender, RoutedEventArgs e)
@@ -252,11 +309,15 @@ public sealed partial class AudioCompilationPage : Page
 
     private void ReplayGainComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ReplayGainComboBox.SelectedIndex >= 0)
-        {
-            AppServices.Current.Settings.Current.AudioReplayGain = (ReplayGainMode)ReplayGainComboBox.SelectedIndex;
-            AppServices.Current.Settings.Save();
-        }
+        if (_isInitializing || ReplayGainComboBox.SelectedIndex < 0)
+            return;
+
+        var mode = (ReplayGainMode)ReplayGainComboBox.SelectedIndex;
+        if (AppServices.Current.Settings.Current.AudioReplayGain == mode)
+            return;
+
+        AppServices.Current.Settings.Current.AudioReplayGain = mode;
+        AppServices.Current.Settings.Save();
     }
 
     private async void OpenAxp_Click(object sender, RoutedEventArgs e)
@@ -276,10 +337,18 @@ public sealed partial class AudioCompilationPage : Page
         }
     }
 
+    private string GetSafeSuggestedFileName()
+    {
+        var sanitized = CDBurner10.Core.Utilities.PathHelper.ReplaceInvalidFileNameChars(ViewModel.Compilation.Title)
+            .Trim()
+            .TrimEnd('.', ' ');
+        return string.IsNullOrWhiteSpace(sanitized) ? "AudioCD" : sanitized;
+    }
+
     private async void SaveAxp_Click(object sender, RoutedEventArgs e)
     {
         var path = await FilePickerHelper.PickSaveFileAsync(
-            string.IsNullOrWhiteSpace(ViewModel.Compilation.Title) ? "AudioCD" : ViewModel.Compilation.Title,
+            GetSafeSuggestedFileName(),
             new Dictionary<string, IList<string>> { [Loc.T("CDBurnerXP Audio Compilation")] = [".axp"] },
             PickerLocationId.MusicLibrary);
         if (string.IsNullOrEmpty(path)) return;
@@ -296,7 +365,7 @@ public sealed partial class AudioCompilationPage : Page
     private async void ExportPlaylist_Click(object sender, RoutedEventArgs e)
     {
         var path = await FilePickerHelper.PickSaveFileAsync(
-            string.IsNullOrWhiteSpace(ViewModel.Compilation.Title) ? "AudioCD" : ViewModel.Compilation.Title,
+            GetSafeSuggestedFileName(),
             new Dictionary<string, IList<string>>
             {
                 [Loc.T("CUE Sheet")] = [".cue"],

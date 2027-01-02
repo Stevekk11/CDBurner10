@@ -12,11 +12,26 @@ namespace CDBurner10.App.Views.Dialogs;
 
 public sealed record CueTrackRow(string NumberText, string DisplayText, string StartTimeText);
 
+public sealed record SplitTrackMetadata(
+    string FilePath,
+    string Title,
+    string Performer,
+    TimeSpan PreGap,
+    TimeSpan PostGap,
+    string DiscTitle,
+    string DiscPerformer);
+
 public sealed partial class SplitCueDialog : ContentDialog
 {
     private CueSheet? _cueSheet;
     private string _cueFilePath = string.Empty;
+    private bool _outputFolderManuallyEdited;
+    private bool _isSettingOutputFolderProgrammatically;
+    private bool _isSplitting;
+    private CancellationTokenSource? _splitCts;
+
     public IReadOnlyList<string> OutputFiles { get; private set; } = [];
+    public IReadOnlyList<SplitTrackMetadata> OutputTrackMetadata { get; private set; } = [];
 
     public SplitCueDialog()
     {
@@ -34,11 +49,11 @@ public sealed partial class SplitCueDialog : ContentDialog
             _cueFilePath = path;
             _cueSheet = CueSheet.LoadFromFile(path);
             CuePathBox.Text = path;
-            if (string.IsNullOrWhiteSpace(OutputFolderBox.Text))
+            if (!_outputFolderManuallyEdited || string.IsNullOrWhiteSpace(OutputFolderBox.Text))
             {
-                OutputFolderBox.Text = Path.Combine(
+                SetOutputFolderProgrammatically(Path.Combine(
                     Path.GetDirectoryName(path) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
-                    Path.GetFileNameWithoutExtension(path) + "_Split");
+                    Path.GetFileNameWithoutExtension(path) + "_Split"));
             }
 
             var rows = _cueSheet.Tracks.Select(t =>
@@ -64,13 +79,67 @@ public sealed partial class SplitCueDialog : ContentDialog
         }
     }
 
+    private void SetOutputFolderProgrammatically(string path)
+    {
+        _isSettingOutputFolderProgrammatically = true;
+        try
+        {
+            OutputFolderBox.Text = path;
+        }
+        finally
+        {
+            _isSettingOutputFolderProgrammatically = false;
+        }
+    }
+
+    private void OutputFolderBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_isSettingOutputFolderProgrammatically)
+        {
+            _outputFolderManuallyEdited = !string.IsNullOrWhiteSpace(OutputFolderBox.Text);
+        }
+    }
+
     private async void BrowseOutputButton_Click(object sender, RoutedEventArgs e)
     {
         var folder = await FilePickerHelper.PickFolderAsync();
         if (!string.IsNullOrWhiteSpace(folder))
         {
-            OutputFolderBox.Text = folder;
+            SetOutputFolderProgrammatically(folder);
+            _outputFolderManuallyEdited = true;
         }
+    }
+
+    private void CancelSplitButton_Click(object sender, RoutedEventArgs e)
+    {
+        CancelSplitButton.IsEnabled = false;
+        StatusInfoBar.Severity = InfoBarSeverity.Informational;
+        StatusInfoBar.Title = Loc.T("Cancelling...");
+        StatusInfoBar.Message = string.Empty;
+        StatusInfoBar.IsOpen = true;
+        _splitCts?.Cancel();
+    }
+
+    private void ContentDialog_Closing(ContentDialog sender, ContentDialogClosingEventArgs args)
+    {
+        if (_isSplitting && args.Result == ContentDialogResult.None)
+        {
+            args.Cancel = true;
+            CancelSplitButton.IsEnabled = false;
+            _splitCts?.Cancel();
+        }
+    }
+
+    private void SetSplitBusyUi(bool busy)
+    {
+        _isSplitting = busy;
+        IsPrimaryButtonEnabled = !busy && _cueSheet is { Tracks.Count: > 0 };
+        BrowseCueButton.IsEnabled = !busy;
+        BrowseOutputButton.IsEnabled = !busy;
+        OutputFolderBox.IsEnabled = !busy;
+        SplitProgressBar.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        CancelSplitButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        CancelSplitButton.IsEnabled = busy;
     }
 
     private async void ContentDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
@@ -78,9 +147,14 @@ public sealed partial class SplitCueDialog : ContentDialog
         if (_cueSheet is null || _cueSheet.Tracks.Count == 0) return;
 
         var deferral = args.GetDeferral();
-        IsPrimaryButtonEnabled = false;
-        SplitProgressBar.Visibility = Visibility.Visible;
+        _splitCts = new CancellationTokenSource();
+        var ct = _splitCts.Token;
+        StatusInfoBar.IsOpen = false;
         SplitProgressBar.Value = 0;
+        SetSplitBusyUi(true);
+
+        var discTitle = _cueSheet.Title ?? string.Empty;
+        var discPerformer = _cueSheet.Performer ?? string.Empty;
 
         using var op = AppServices.Current.Operations.Begin(
             Loc.T("Split CUE Sheet"),
@@ -148,7 +222,7 @@ public sealed partial class SplitCueDialog : ContentDialog
 
             var created = await Task.Run(() =>
             {
-                var outputByIndex = new List<(int OriginalIndex, string Path)>(trackEntries.Count);
+                var outputByIndex = new List<(int OriginalIndex, SplitTrackMetadata Metadata)>(trackEntries.Count);
                 var usedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var pendingTempWavs = new List<string>();
                 try
@@ -160,6 +234,7 @@ public sealed partial class SplitCueDialog : ContentDialog
                     };
                     for (int g = 0; g < groups.Count; g++)
                     {
+                        ct.ThrowIfCancellationRequested();
                         var group = groups[g];
                         var audioPath = group[0].AudioPath;
                         var orderedTracks = group
@@ -178,11 +253,12 @@ public sealed partial class SplitCueDialog : ContentDialog
                             ? null
                             : orderedTracks.Select(t => t.StartSeconds).ToArray();
 
-                        var tempWavs = converter.ToWav(audioPath, splitPositions, 0f, 0f, groupProgress);
+                        var tempWavs = converter.ToWav(audioPath, splitPositions, 0f, 0f, groupProgress, ct);
                         pendingTempWavs.AddRange(tempWavs);
 
                         for (int i = 0; i < tempWavs.Length; i++)
                         {
+                            ct.ThrowIfCancellationRequested();
                             var tempWav = tempWavs[i];
                             var entry = i < orderedTracks.Count ? orderedTracks[i] : orderedTracks[^1];
                             var track = entry.Track;
@@ -199,13 +275,25 @@ public sealed partial class SplitCueDialog : ContentDialog
                             usedPaths.Add(dest);
                             File.Move(tempWav, dest, overwrite: false);
                             pendingTempWavs.Remove(tempWav);
-                            outputByIndex.Add((entry.OriginalIndex, dest));
+
+                            string performer = !string.IsNullOrWhiteSpace(track.Performer)
+                                ? track.Performer
+                                : discPerformer;
+                            var metadata = new SplitTrackMetadata(
+                                dest,
+                                track.Title ?? string.Empty,
+                                performer,
+                                track.PreGap?.ToTimeSpan() ?? TimeSpan.Zero,
+                                track.PostGap?.ToTimeSpan() ?? TimeSpan.Zero,
+                                discTitle,
+                                discPerformer);
+                            outputByIndex.Add((entry.OriginalIndex, metadata));
                         }
                     }
 
                     return outputByIndex
                         .OrderBy(x => x.OriginalIndex)
-                        .Select(x => x.Path)
+                        .Select(x => x.Metadata)
                         .ToList();
                 }
                 finally
@@ -233,9 +321,10 @@ public sealed partial class SplitCueDialog : ContentDialog
                         // Best-effort cleanup of per-split temporary folder
                     }
                 }
-            });
+            }, ct);
 
-            OutputFiles = created;
+            OutputTrackMetadata = created;
+            OutputFiles = created.Select(m => m.FilePath).ToList();
             op.Complete(Loc.F("Created {0} WAV track(s).", created.Count));
             AppServices.Current.TrackOperationCompleted(
                 TelemetryOperation.SplitCue,
@@ -255,7 +344,10 @@ public sealed partial class SplitCueDialog : ContentDialog
                 durationSeconds: (int)sw.Elapsed.TotalSeconds,
                 errorCategory: TelemetryErrorCategory.Cancelled);
             args.Cancel = true;
-            IsPrimaryButtonEnabled = true;
+            StatusInfoBar.Severity = InfoBarSeverity.Warning;
+            StatusInfoBar.Title = Loc.T("CUE Split Cancelled");
+            StatusInfoBar.Message = Loc.T("CUE splitting was cancelled.");
+            StatusInfoBar.IsOpen = true;
         }
         catch (Exception ex)
         {
@@ -272,11 +364,12 @@ public sealed partial class SplitCueDialog : ContentDialog
             StatusInfoBar.Title = Loc.T("CUE Split Failed");
             StatusInfoBar.Message = ex.Message;
             StatusInfoBar.IsOpen = true;
-            IsPrimaryButtonEnabled = true;
         }
         finally
         {
-            SplitProgressBar.Visibility = Visibility.Collapsed;
+            _splitCts?.Dispose();
+            _splitCts = null;
+            SetSplitBusyUi(false);
             deferral.Complete();
         }
     }

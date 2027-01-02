@@ -107,7 +107,12 @@ public sealed partial class AudioCompilationViewModel : ObservableObject
             {
                 try
                 {
-                    foreach (var file in Directory.EnumerateFiles(path, "*.*", SearchOption.AllDirectories)
+                    var enumOptions = new EnumerationOptions
+                    {
+                        IgnoreInaccessible = true,
+                        RecurseSubdirectories = true
+                    };
+                    foreach (var file in Directory.EnumerateFiles(path, "*.*", enumOptions)
                                                   .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                     {
                         if (BassAudioEngine.IsAudioFile(file))
@@ -150,8 +155,20 @@ public sealed partial class AudioCompilationViewModel : ObservableObject
 
     public void RemoveTracks(IEnumerable<AudioTrackItem> items)
     {
-        foreach (var item in items.ToList())
+        var toRemove = items.ToList();
+        var currentFile = Player.CurrentFile;
+        bool removingPlayingTrack = !string.IsNullOrEmpty(currentFile) &&
+            toRemove.Any(item => string.Equals(item.FilePath, currentFile, StringComparison.OrdinalIgnoreCase));
+
+        foreach (var item in toRemove)
             Compilation.Tracks.Remove(item.Model);
+
+        if (removingPlayingTrack)
+        {
+            Player.Stop();
+            UpdatePlayerPosition();
+        }
+
         RefreshTracks();
     }
 
@@ -199,7 +216,9 @@ public sealed partial class AudioCompilationViewModel : ObservableObject
 
     public ItemAddError[] LoadAxp(string axpPath)
     {
+        Player.Stop();
         var errors = Compilation.Load(axpPath);
+        UpdatePlayerPosition();
         RefreshTracks();
         return errors;
     }

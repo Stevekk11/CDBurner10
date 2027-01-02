@@ -7,7 +7,8 @@
     PrimaryButtonText="Split Tracks"
     CloseButtonText="Close"
     DefaultButton="Primary"
-    PrimaryButtonClick="ContentDialog_PrimaryButtonClick">
+    PrimaryButtonClick="ContentDialog_PrimaryButtonClick"
+    Closing="ContentDialog_Closing">
     <StackPanel Spacing="12" MinWidth="480">
         <InfoBar x:Name="StatusInfoBar" IsOpen="False" IsClosable="False" />
 
@@ -23,6 +24,7 @@
                 PlaceholderText="Select a .cue sheet file..."
                 IsReadOnly="True" />
             <Button
+                x:Name="BrowseCueButton"
                 Grid.Column="1"
                 Content="Browse..."
                 VerticalAlignment="Bottom"
@@ -38,8 +40,10 @@
                 x:Name="OutputFolderBox"
                 Grid.Column="0"
                 Header="Output Folder for Split WAV Tracks"
-                PlaceholderText="Choose output directory..." />
+                PlaceholderText="Choose output directory..."
+                TextChanged="OutputFolderBox_TextChanged" />
             <Button
+                x:Name="BrowseOutputButton"
                 Grid.Column="1"
                 Content="Browse..."
                 VerticalAlignment="Bottom"
@@ -64,6 +68,13 @@
             </ListView.ItemTemplate>
         </ListView>
 
-        <ProgressBar x:Name="SplitProgressBar" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" />
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ProgressBar x:Name="SplitProgressBar" Grid.Column="0" Minimum="0" Maximum="100" Value="0" VerticalAlignment="Center" Visibility="Collapsed" />
+            <Button x:Name="CancelSplitButton" Grid.Column="1" Content="Cancel" Visibility="Collapsed" Click="CancelSplitButton_Click" />
+        </Grid>
     </StackPanel>
 </ContentDialog>
