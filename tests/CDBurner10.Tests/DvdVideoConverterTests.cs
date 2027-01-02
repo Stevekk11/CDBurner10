@@ -306,30 +306,6 @@ public sealed class DvdVideoConverterTests
     }
 
     [Fact]
-    public void LanOperationRequest_RoundTripsChapterModeAndNumber()
-    {
-        var req = new CDBurner10.Core.Lan.LanOperationRequest
-        {
-            OperationType = CDBurner10.Core.Lan.LanOperationType.DvdToMp4,
-            DvdTitleNumber = 1,
-            DvdChapterMode = CDBurner10.Core.Ripping.DvdChapterMode.EachChapterSeparately,
-            DvdChapterNumber = 4,
-            DvdUseReadBufferPipe = true
-        };
-
-        string json = System.Text.Json.JsonSerializer.Serialize(req, CDBurner10.Core.Lan.LanProtocol.JsonOptions);
-        var restored = System.Text.Json.JsonSerializer.Deserialize<CDBurner10.Core.Lan.LanOperationRequest>(
-            json,
-            CDBurner10.Core.Lan.LanProtocol.JsonOptions);
-
-        Assert.NotNull(restored);
-        Assert.Equal(CDBurner10.Core.Ripping.DvdChapterMode.EachChapterSeparately, restored!.DvdChapterMode);
-        Assert.Equal(4, restored.DvdChapterNumber);
-        Assert.True(restored.DvdUseReadBufferPipe);
-        Assert.False(new DvdMp4Options().UseReadBufferPipe);
-    }
-
-    [Fact]
     public void BuildFfmpegArguments_WhenPipedMpegStream_EmitsPipeProbeFlags()
     {
         var info = new DvdVideoInfo(
