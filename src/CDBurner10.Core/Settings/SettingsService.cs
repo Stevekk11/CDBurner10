@@ -137,21 +137,52 @@ public sealed class SettingsService
         return Path.Combine(GetTempDirectory(), $"{Guid.NewGuid():N}{ext}");
     }
 
+    private static readonly HashSet<string> ReservedWindowsDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
     public string GetTempRipFileName(string desiredBaseName, string extension = ".wav")
     {
-        var safe = Utilities.PathHelper.ReplaceInvalidFileNameChars(desiredBaseName);
+        var safe = Utilities.PathHelper.ReplaceInvalidFileNameChars(desiredBaseName ?? string.Empty)
+            .Trim()
+            .TrimEnd('.', ' ');
+
         if (string.IsNullOrWhiteSpace(safe))
         {
             safe = "Track";
         }
-        var ext = extension.StartsWith('.') ? extension : "." + extension;
-        var dir = GetTempRipDirectory();
-        var candidate = Path.Combine(dir, safe + ext);
-        int suffix = 1;
-        while (File.Exists(candidate))
+
+        var stem = safe;
+        int dotIdx = safe.IndexOf('.');
+        if (dotIdx > 0)
+            stem = safe[..dotIdx];
+        if (ReservedWindowsDeviceNames.Contains(stem))
         {
-            candidate = Path.Combine(dir, $"{safe}_{suffix++}{ext}");
+            safe = "_" + safe;
         }
+
+        const int maxBaseLength = 64;
+        if (safe.Length > maxBaseLength)
+        {
+            safe = safe[..maxBaseLength].TrimEnd('.', ' ');
+            if (string.IsNullOrWhiteSpace(safe))
+                safe = "Track";
+        }
+
+        var ext = string.IsNullOrWhiteSpace(extension)
+            ? ".wav"
+            : extension.StartsWith('.') ? extension : "." + extension;
+        var dir = GetTempRipDirectory();
+        string candidate;
+        do
+        {
+            var shortGuid = Guid.NewGuid().ToString("N")[..8];
+            candidate = Path.Combine(dir, $"{safe}_{shortGuid}{ext}");
+        }
+        while (File.Exists(candidate));
         return candidate;
     }
 

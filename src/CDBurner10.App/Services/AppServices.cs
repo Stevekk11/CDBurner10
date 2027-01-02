@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using CDBurner10.Core.Audio;
 using CDBurner10.Core.Burning;
 using CDBurner10.Core.Lan;
@@ -143,13 +144,26 @@ public sealed partial class AppServices : ObservableObject, IDisposable
 
     public TelemetryMediaType GetMediaTypeForDrive(DriveModel? drive)
     {
-        if (drive is null || !SelectedDriveDiscInfo.HasDisc)
+        if (drive is null)
             return TelemetryMediaType.None;
 
-        if (!string.Equals(drive.Letter, SelectedDrive?.Letter, StringComparison.OrdinalIgnoreCase))
-            return TelemetryMediaType.None;
+        if (string.Equals(drive.Letter, SelectedDrive?.Letter, StringComparison.OrdinalIgnoreCase) &&
+            SelectedDriveDiscInfo.HasDisc)
+        {
+            return TelemetryMappers.MapMediaType(SelectedDriveDiscInfo.DiscType);
+        }
 
-        return TelemetryMappers.MapMediaType(SelectedDriveDiscInfo.DiscType);
+        try
+        {
+            var info = drive.GetDiscInfo(refresh: false);
+            return info.HasDisc
+                ? TelemetryMappers.MapMediaType(info.DiscType)
+                : TelemetryMediaType.None;
+        }
+        catch
+        {
+            return TelemetryMediaType.None;
+        }
     }
 
     public static TelemetryDriveManufacturer GetDriveManufacturer(DriveModel? drive) =>
@@ -251,13 +265,23 @@ public sealed partial class AppServices : ObservableObject, IDisposable
 
     public void SaveAudioSession()
     {
+        string? tempPath = null;
         try
         {
-            ActiveAudioCompilation.Save(AudioSessionFilePath, copyTempRipFiles: false);
+            var sessionPath = AudioSessionFilePath;
+            var dir = Path.GetDirectoryName(sessionPath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            tempPath = $"{sessionPath}.{Guid.NewGuid():N}.tmp";
+            ActiveAudioCompilation.Save(tempPath, copyTempRipFiles: false);
+            File.Move(tempPath, sessionPath, overwrite: true);
         }
-        catch
+        catch (Exception ex)
         {
-            // Best-effort session persistence
+            Debug.WriteLine($"Failed to save audio session: {ex.Message}");
+            if (tempPath is not null)
+                PathHelper.TryDeleteFile(tempPath);
         }
     }
 
@@ -267,15 +291,18 @@ public sealed partial class AppServices : ObservableObject, IDisposable
         {
             if (File.Exists(AudioSessionFilePath))
             {
-                ActiveAudioCompilation.Load(AudioSessionFilePath);
+                var errors = ActiveAudioCompilation.Load(AudioSessionFilePath);
+                if (errors.Length > 0)
+                    Debug.WriteLine($"Audio session restored with {errors.Length} error(s).");
                 return;
             }
 
-            // First launch with existing temp rips: recover any .wav files already in Temp\Rip
+            // First launch with existing temp rips: recover only valid RIFF/WAVE files in Temp\Rip
             var ripDir = Settings.GetTempRipDirectory();
             if (Directory.Exists(ripDir))
             {
                 var wavs = Directory.EnumerateFiles(ripDir, "*.wav", SearchOption.TopDirectoryOnly)
+                    .Where(IsValidRiffWav)
                     .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
                     .ToList();
                 if (wavs.Count > 0)
@@ -287,8 +314,9 @@ public sealed partial class AppServices : ObservableObject, IDisposable
                             ActiveAudioCompilation.Tracks.Add(AudioTrackItem.FromFile(wav,
                                 Settings.Current.AudioAutoCDText));
                         }
-                        catch
+                        catch (Exception ex)
                         {
+                            Debug.WriteLine($"Skipped recovering temp rip '{wav}': {ex.Message}");
                         }
                     }
 
@@ -296,9 +324,27 @@ public sealed partial class AppServices : ObservableObject, IDisposable
                 }
             }
         }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Failed to restore audio session: {ex.Message}");
+        }
+    }
+
+    private static bool IsValidRiffWav(string filePath)
+    {
+        try
+        {
+            var info = new FileInfo(filePath);
+            if (info.Length < 44) return false;
+            Span<byte> header = stackalloc byte[12];
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (fs.Read(header) < 12) return false;
+            return header[0] == (byte)'R' && header[1] == (byte)'I' && header[2] == (byte)'F' && header[3] == (byte)'F' &&
+                   header[8] == (byte)'W' && header[9] == (byte)'A' && header[10] == (byte)'V' && header[11] == (byte)'E';
+        }
         catch
         {
-            // Best-effort session restore
+            return false;
         }
     }
 

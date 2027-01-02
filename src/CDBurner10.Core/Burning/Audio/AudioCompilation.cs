@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Xml;
 using CDBurner10.Core.Audio;
 using CDBurner10.Core.Audio.Cue;
 using CDBurner10.Core.Settings;
+using CDBurner10.Core.Utilities;
 
 namespace CDBurner10.Core.Burning;
 
@@ -88,6 +90,8 @@ public sealed class AudioCompilation
     {
         var errors = new List<ItemAddError>();
         Tracks.Clear();
+        Title = string.Empty;
+        Artist = string.Empty;
 
         var settings = new XmlReaderSettings
         {
@@ -111,15 +115,20 @@ public sealed class AudioCompilation
             else if (reader.Name.Equals("track", StringComparison.OrdinalIgnoreCase))
             {
                 if (fs.Length > 0) progress?.Report(fs.Position * 100.0 / fs.Length);
-                var path = reader.GetAttribute("path") ?? reader.GetAttribute("Path") ?? string.Empty;
+                var rawPath = reader.GetAttribute("path") ?? reader.GetAttribute("Path") ?? string.Empty;
+                var path = rawPath.StartsWith("MixedMode:", StringComparison.OrdinalIgnoreCase)
+                    ? rawPath
+                    : PathHelper.ResolveRelativePath(axpFilePath, rawPath);
                 try
                 {
                     var track = AudioTrackItem.FromFile(path, autoPopulateCdText: false);
                     track.CDTextTitle = reader.GetAttribute("title") ?? AudioTrackItem.StripToCdTextSize(track.Title);
                     track.CDTextArtist = reader.GetAttribute("artist") ?? AudioTrackItem.StripToCdTextSize(track.Artist);
-                    if (double.TryParse(reader.GetAttribute("pregap"), NumberStyles.Float, CultureInfo.InvariantCulture, out var pre))
+                    if (double.TryParse(reader.GetAttribute("pregap"), NumberStyles.Float, CultureInfo.InvariantCulture, out var pre) &&
+                        double.IsFinite(pre) && pre >= 0 && pre <= 9_000_000_000)
                         track.PreGap = TimeSpan.FromSeconds(pre);
-                    if (double.TryParse(reader.GetAttribute("postgap"), NumberStyles.Float, CultureInfo.InvariantCulture, out var post))
+                    if (double.TryParse(reader.GetAttribute("postgap"), NumberStyles.Float, CultureInfo.InvariantCulture, out var post) &&
+                        double.IsFinite(post) && post >= 0 && post <= 9_000_000_000)
                         track.PostGap = TimeSpan.FromSeconds(post);
                     Tracks.Add(track);
                 }
@@ -139,7 +148,13 @@ public sealed class AudioCompilation
         var dir = Path.GetDirectoryName(axpFilePath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-        var tempRipDir = SettingsService.Default.GetTempRipDirectory();
+        var fullSaveDir = string.IsNullOrEmpty(dir) ? string.Empty : Path.GetFullPath(dir);
+        var tempRipDir = Path.GetFullPath(SettingsService.Default.GetTempRipDirectory());
+        var tempRipPrefix = tempRipDir.EndsWith(Path.DirectorySeparatorChar)
+            ? tempRipDir
+            : tempRipDir + Path.DirectorySeparatorChar;
+        var usedDestinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         using var fs = new FileStream(axpFilePath, FileMode.Create, FileAccess.Write, FileShare.None);
         using var writer = XmlWriter.Create(fs, new XmlWriterSettings { Indent = true, Encoding = Encoding.UTF8 });
 
@@ -150,8 +165,8 @@ public sealed class AudioCompilation
         writer.WriteStartElement("layout");
         writer.WriteAttributeString("type", "Audio");
         writer.WriteAttributeString("version", "10.0.0.0");
-        writer.WriteAttributeString("date", DateTime.Now.ToShortDateString());
-        writer.WriteAttributeString("time", DateTime.Now.ToShortTimeString());
+        writer.WriteAttributeString("date", DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        writer.WriteAttributeString("time", DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
 
         writer.WriteStartElement("compilation");
         writer.WriteAttributeString("name", "audio-template");
@@ -162,18 +177,49 @@ public sealed class AudioCompilation
         {
             var track = Tracks[i];
             string pathToSave = track.FileName;
-            if (copyTempRipFiles &&
-                !string.IsNullOrEmpty(dir) &&
-                track.FileName.StartsWith(tempRipDir, StringComparison.OrdinalIgnoreCase) &&
-                File.Exists(track.FileName))
+            string fullTrackPath = track.FileName;
+            bool isInTempRip = false;
+            if (!string.IsNullOrWhiteSpace(track.FileName) &&
+                !track.FileName.StartsWith("MixedMode:", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
-                    var dest = Path.Combine(dir, Path.GetFileName(track.FileName));
-                    File.Copy(track.FileName, dest, overwrite: true);
+                    fullTrackPath = Path.GetFullPath(track.FileName);
+                    isInTempRip = fullTrackPath.StartsWith(tempRipPrefix, StringComparison.OrdinalIgnoreCase);
+                }
+                catch
+                {
+                    isInTempRip = false;
+                }
+            }
+
+            if (copyTempRipFiles &&
+                !string.IsNullOrEmpty(fullSaveDir) &&
+                isInTempRip &&
+                File.Exists(fullTrackPath) &&
+                !string.Equals(Path.GetDirectoryName(fullTrackPath), fullSaveDir, StringComparison.OrdinalIgnoreCase))
+            {
+                var baseName = Path.GetFileNameWithoutExtension(fullTrackPath);
+                var ext = Path.GetExtension(fullTrackPath);
+                var dest = Path.Combine(fullSaveDir, baseName + ext);
+                int suffix = 1;
+                while (usedDestinations.Contains(dest) || File.Exists(dest))
+                {
+                    dest = Path.Combine(fullSaveDir, $"{baseName}_{suffix}{ext}");
+                    suffix++;
+                }
+
+                try
+                {
+                    File.Copy(fullTrackPath, dest, overwrite: false);
+                    usedDestinations.Add(dest);
                     pathToSave = dest;
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    Trace.TraceWarning($"Failed to copy temp rip '{fullTrackPath}' to '{dest}': {ex.Message}");
+                    pathToSave = track.FileName;
+                }
             }
 
             writer.WriteStartElement("track");
@@ -226,7 +272,17 @@ public sealed class AudioCompilation
     public void SaveAsM3u(string filePath)
     {
         bool utf8 = filePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
-        using var sw = new StreamWriter(filePath, false, utf8 ? Encoding.UTF8 : Encoding.Default);
+        Encoding encoding;
+        if (utf8)
+        {
+            encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        else
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            encoding = Encoding.GetEncoding(1252);
+        }
+        using var sw = new StreamWriter(filePath, false, encoding);
         sw.WriteLine("#EXTM3U");
         foreach (var track in Tracks)
         {

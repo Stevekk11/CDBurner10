@@ -1782,5 +1782,14 @@
   "All Files": "Alle Dateien",
   "Having repeated burn issues?": "Wiederholte Brennprobleme?",
   "Audio CD burning has failed {0} times in a row. You can report this bug on GitHub with the error details and stack trace included.": "Das Brennen der Audio-CD ist {0}-mal hintereinander fehlgeschlagen. Sie können diesen Fehler auf GitHub samt Fehlerdetails und Stacktrace melden.",
-  "Report Bug on GitHub": "Fehler auf GitHub melden"
+  "Report Bug on GitHub": "Fehler auf GitHub melden",
+  "CD-Text Character Warning": "CD-Text-Zeichenwarnung",
+  "Some characters are not supported by Latin-1 CD-Text and may appear as '?' on CD players.": "Einige Zeichen werden von Latin-1-CD-Text nicht unterstützt und können auf CD-Playern als '?' erscheinen.",
+  "CUE Split Cancelled": "CUE-Aufteilung abgebrochen",
+  "CUE splitting was cancelled.": "Die CUE-Aufteilung wurde abgebrochen.",
+  "Disc Scan Failed": "Disc-Scan fehlgeschlagen",
+  "Rip Completed with Read Warnings": "Rippen mit Lesewarnungen abgeschlossen",
+  "Ripped {0} WAV track(s) ({1}).": "{0} WAV-Titel gerippt ({1}).",
+  "Refreshing Audio CD table of contents...": "Inhaltsverzeichnis der Audio-CD wird aktualisiert...",
+  "The disc changed since the last scan. Click Refresh and try again.": "Die Disc wurde seit dem letzten Scan gewechselt. Klicken Sie auf Aktualisieren und versuchen Sie es erneut."
 }

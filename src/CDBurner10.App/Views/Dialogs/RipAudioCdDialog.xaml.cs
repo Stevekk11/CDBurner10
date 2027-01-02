@@ -18,6 +18,9 @@ public sealed partial class RipAudioCdDialog : ContentDialog
     private CancellationTokenSource? _ripCts;
     private DiscGrabber? _activeGrabber;
     private bool _isRipping;
+    private bool _isLoadingTracks;
+    private int _loadGeneration;
+    private List<string>? _pendingPrimaryResult;
 
     public IReadOnlyList<string> RippedFiles { get; private set; } = [];
 
@@ -30,6 +33,12 @@ public sealed partial class RipAudioCdDialog : ContentDialog
         DriveComboBox.DisplayMemberPath = nameof(DriveModel.DisplayName);
         DriveComboBox.SelectedItem = drives.FirstOrDefault(d => d.Letter == preferredDrive?.Letter)
                                      ?? drives.FirstOrDefault();
+
+        AudioTracksListView.SelectionChanged += (_, _) =>
+        {
+            _pendingPrimaryResult = null;
+            UpdateActionButtonsState();
+        };
 
         IsPrimaryButtonEnabled = false;
         IsSecondaryButtonEnabled = false;
@@ -48,6 +57,10 @@ public sealed partial class RipAudioCdDialog : ContentDialog
 
     private async Task LoadTracksAsync()
     {
+        int generation = ++_loadGeneration;
+        _pendingPrimaryResult = null;
+        _isLoadingTracks = false;
+
         var drive = DriveComboBox.SelectedItem as DriveModel;
         PopulateReadSpeeds(drive);
         if (drive is null)
@@ -57,43 +70,78 @@ public sealed partial class RipAudioCdDialog : ContentDialog
             StatusInfoBar.Message = Loc.T("Connect an optical drive containing an Audio CD.");
             StatusInfoBar.IsOpen = true;
             AudioTracksListView.ItemsSource = null;
-            IsPrimaryButtonEnabled = false;
-            IsSecondaryButtonEnabled = false;
+            RipStatusText.Text = string.Empty;
+            UpdateActionButtonsState();
             return;
         }
 
+        _isLoadingTracks = true;
+        UpdateActionButtonsState();
         RipStatusText.Text = Loc.T("Scanning Audio CD tracks...");
-        var info = await drive.RefreshDiscInfoAsync();
-        PopulateReadSpeeds(drive);
-        var audioTracks = info.Sessions
-            .SelectMany(s => s.Tracks)
-            .Where(t => t.IsAudio)
-            .Select(t => new AudioCdTrackRow(
-                t.TrackNumber,
-                Loc.F("Track {0:D2}", t.TrackNumber),
-                FormatHelper.FormatBytes(t.SizeBytes),
-                FormatHelper.FormatDuration(t.AudioDuration)))
-            .ToList();
 
-        AudioTracksListView.ItemsSource = audioTracks;
-        if (audioTracks.Count == 0)
+        try
         {
-            StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = Loc.T("No Audio Tracks Found");
-            StatusInfoBar.Message = Loc.T("Insert an Audio CD into the selected drive and click Refresh.");
+            var info = await drive.RefreshDiscInfoAsync();
+            if (generation != _loadGeneration || _isRipping)
+                return;
+
+            PopulateReadSpeeds(drive);
+            var audioTracks = info.Sessions
+                .SelectMany(s => s.Tracks)
+                .Where(t => t.IsAudio)
+                .Select(t => new AudioCdTrackRow(
+                    t.TrackNumber,
+                    Loc.F("Track {0:D2}", t.TrackNumber),
+                    FormatHelper.FormatBytes(t.SizeBytes),
+                    FormatHelper.FormatDuration(t.AudioDuration)))
+                .ToList();
+
+            AudioTracksListView.ItemsSource = audioTracks;
+            if (audioTracks.Count == 0)
+            {
+                StatusInfoBar.Severity = InfoBarSeverity.Warning;
+                StatusInfoBar.Title = Loc.T("No Audio Tracks Found");
+                StatusInfoBar.Message = Loc.T("Insert an Audio CD into the selected drive and click Refresh.");
+                StatusInfoBar.IsOpen = true;
+                RipStatusText.Text = string.Empty;
+            }
+            else
+            {
+                StatusInfoBar.IsOpen = false;
+                AudioTracksListView.SelectAll();
+                RipStatusText.Text = Loc.F("{0} audio track(s) available.", audioTracks.Count);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (generation != _loadGeneration || _isRipping)
+                return;
+
+            AudioTracksListView.ItemsSource = null;
+            StatusInfoBar.Severity = InfoBarSeverity.Error;
+            StatusInfoBar.Title = Loc.T("Disc Scan Failed");
+            StatusInfoBar.Message = ex.Message;
             StatusInfoBar.IsOpen = true;
-            IsPrimaryButtonEnabled = false;
-            IsSecondaryButtonEnabled = false;
             RipStatusText.Text = string.Empty;
         }
-        else
+        finally
         {
-            StatusInfoBar.IsOpen = false;
-            AudioTracksListView.SelectAll();
-            IsPrimaryButtonEnabled = true;
-            IsSecondaryButtonEnabled = true;
-            RipStatusText.Text = Loc.F("{0} audio track(s) available.", audioTracks.Count);
+            if (generation == _loadGeneration)
+            {
+                _isLoadingTracks = false;
+                UpdateActionButtonsState();
+            }
         }
+    }
+
+    private void UpdateActionButtonsState()
+    {
+        bool canAct = !_isRipping &&
+                      !_isLoadingTracks &&
+                      DriveComboBox.SelectedItem is DriveModel &&
+                      AudioTracksListView.SelectedItems.Count > 0;
+        IsPrimaryButtonEnabled = canAct;
+        IsSecondaryButtonEnabled = canAct;
     }
 
     private void DriveComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -118,13 +166,26 @@ public sealed partial class RipAudioCdDialog : ContentDialog
     {
         if (_isRipping && args.Result == ContentDialogResult.None)
         {
+            args.Cancel = true;
+            CancelRipButton.IsEnabled = false;
+            RipStatusText.Text = Loc.T("Cancelling rip...");
             _ripCts?.Cancel();
             _activeGrabber?.Cancel();
+            return;
         }
+
+        _loadGeneration++;
     }
 
     private async void ContentDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
+        if (_pendingPrimaryResult is { Count: > 0 } pending)
+        {
+            RippedFiles = pending;
+            _pendingPrimaryResult = null;
+            return;
+        }
+
         var deferral = args.GetDeferral();
         try
         {
@@ -134,12 +195,34 @@ public sealed partial class RipAudioCdDialog : ContentDialog
                 args.Cancel = true;
                 return;
             }
+
             RippedFiles = outcome.RippedPaths;
+
+            if (outcome.TotalPaddedSectors > 0 || outcome.SkippedTracks.Count > 0)
+            {
+                var details = BuildWarningDetails(outcome);
+                StatusInfoBar.Severity = InfoBarSeverity.Warning;
+                StatusInfoBar.Title = Loc.T("Rip Completed with Read Warnings");
+                StatusInfoBar.Message = Loc.F("Ripped {0} WAV track(s) ({1}).", outcome.RippedPaths.Count, string.Join("; ", details));
+                StatusInfoBar.IsOpen = true;
+                _pendingPrimaryResult = outcome.RippedPaths;
+                args.Cancel = true;
+            }
         }
         finally
         {
             deferral.Complete();
         }
+    }
+
+    private static List<string> BuildWarningDetails(RipBatchOutcome outcome)
+    {
+        var details = new List<string>();
+        if (outcome.TotalPaddedSectors > 0)
+            details.Add(Loc.F("{0} scratched sector(s) padded across {1}", outcome.TotalPaddedSectors, string.Join(", ", outcome.PaddedTracks)));
+        if (outcome.SkippedTracks.Count > 0)
+            details.Add(Loc.F("skipped unreadable: {0}", string.Join(", ", outcome.SkippedTracks)));
+        return details;
     }
 
     private async void ContentDialog_SecondaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
@@ -156,12 +239,7 @@ public sealed partial class RipAudioCdDialog : ContentDialog
             {
                 if (outcome.TotalPaddedSectors > 0 || outcome.SkippedTracks.Count > 0)
                 {
-                    var details = new List<string>();
-                    if (outcome.TotalPaddedSectors > 0)
-                        details.Add(Loc.F("{0} scratched sector(s) padded across {1}", outcome.TotalPaddedSectors, string.Join(", ", outcome.PaddedTracks)));
-                    if (outcome.SkippedTracks.Count > 0)
-                        details.Add(Loc.F("skipped unreadable: {0}", string.Join(", ", outcome.SkippedTracks)));
-
+                    var details = BuildWarningDetails(outcome);
                     StatusInfoBar.Severity = InfoBarSeverity.Warning;
                     StatusInfoBar.Title = Loc.T("Tracks Exported with Read Warnings");
                     StatusInfoBar.Message = Loc.F("Exported {0} WAV track(s) to '{1}' ({2}).", outcome.RippedPaths.Count, folder, string.Join("; ", details));
@@ -221,6 +299,19 @@ public sealed partial class RipAudioCdDialog : ContentDialog
 
         try
         {
+            RipStatusText.Text = Loc.T("Refreshing Audio CD table of contents...");
+            var freshInfo = await drive.RefreshDiscInfoAsync();
+            ct.ThrowIfCancellationRequested();
+            var freshAudioTrackNumbers = freshInfo.Sessions
+                .SelectMany(s => s.Tracks)
+                .Where(t => t.IsAudio)
+                .Select(t => t.TrackNumber)
+                .ToHashSet();
+            if (selected.Any(t => !freshAudioTrackNumbers.Contains(t.TrackNumber)))
+            {
+                throw new InvalidOperationException(Loc.T("The disc changed since the last scan. Click Refresh and try again."));
+            }
+
             for (int i = 0; i < selected.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -368,8 +459,15 @@ public sealed partial class RipAudioCdDialog : ContentDialog
 
     private void SetRipBusyUi(bool busy)
     {
-        IsPrimaryButtonEnabled = !busy;
-        IsSecondaryButtonEnabled = !busy;
+        if (busy)
+        {
+            IsPrimaryButtonEnabled = false;
+            IsSecondaryButtonEnabled = false;
+        }
+        else
+        {
+            UpdateActionButtonsState();
+        }
         DriveComboBox.IsEnabled = !busy;
         ReadSpeedComboBox.IsEnabled = !busy;
         RefreshButton.IsEnabled = !busy;

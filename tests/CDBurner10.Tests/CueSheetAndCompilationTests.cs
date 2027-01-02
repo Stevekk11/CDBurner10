@@ -2,6 +2,7 @@ using System.Text;
 using CDBurner10.Core.Audio;
 using CDBurner10.Core.Audio.Cue;
 using CDBurner10.Core.Burning;
+using CDBurner10.Core.Settings;
 
 namespace CDBurner10.Tests;
 
@@ -356,5 +357,202 @@ public sealed class CueSheetAndCompilationTests
         var ioErrors = badComp.ImportPlaylist(nonExistentCue);
         Assert.Single(ioErrors);
         Assert.Throws<FileNotFoundException>(() => PlaylistParser.GetFilesFromCue(nonExistentCue));
+    }
+
+    [Fact]
+    public void IsCda_ReturnsTrueForMixedModePrefixBeforeExtensionCheck()
+    {
+        Assert.True(PlaylistParser.IsCda("MixedMode:0,1"));
+        Assert.True(PlaylistParser.IsCda("mixedmode:2,3"));
+        Assert.False(PlaylistParser.IsCda("track.mp3"));
+        Assert.False(PlaylistParser.IsCda(string.Empty));
+    }
+
+    [Fact]
+    public void PlaylistParser_DecodesWindows1252M3u_AndFileUrisInM3uAndWpl()
+    {
+        using var tmp = new TempDirectory();
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var cp1252 = Encoding.GetEncoding(1252);
+
+        var ansiWav = tmp.CreateSyntheticWav("café_été.wav", 150);
+        var spacedWav = tmp.CreateSyntheticWav("my song #1.wav", 150);
+        var fileUri = new Uri(spacedWav).AbsoluteUri;
+        var ansiUri = new Uri(ansiWav).AbsoluteUri;
+
+        // Windows-1252 .m3u with non-UTF-8 accented filename + file:/// URI
+        var m3uContent = $"#EXTM3U\r\ncafé_été.wav\r\n{fileUri}\r\n";
+        var m3uPath = tmp.CreateFile("ansi.m3u", cp1252.GetBytes(m3uContent));
+
+        var m3uFiles = PlaylistParser.GetFilesFromM3u(m3uPath);
+        Assert.Equal(2, m3uFiles.Length);
+        Assert.Equal(Path.GetFullPath(ansiWav), Path.GetFullPath(m3uFiles[0]));
+        Assert.Equal(Path.GetFullPath(spacedWav), Path.GetFullPath(m3uFiles[1]));
+
+        // .wpl with file:/// URI
+        var wplContent = $"""
+            <?wpl version="1.0"?>
+            <smil>
+              <body>
+                <seq>
+                  <media src="{fileUri}"/>
+                  <media src="{ansiUri}"/>
+                </seq>
+              </body>
+            </smil>
+            """;
+        var wplPath = tmp.CreateTextFile("uris.wpl", wplContent, new UTF8Encoding(false));
+        var wplFiles = PlaylistParser.GetFilesFromWpl(wplPath);
+        Assert.Equal(2, wplFiles.Length);
+        Assert.Equal(Path.GetFullPath(spacedWav), Path.GetFullPath(wplFiles[0]));
+        Assert.Equal(Path.GetFullPath(ansiWav), Path.GetFullPath(wplFiles[1]));
+
+        // SaveAsM3u writes Windows-1252 for .m3u and round-trips accented track path
+        var comp = new AudioCompilation();
+        comp.Tracks.Add(AudioTrackItem.FromFile(ansiWav, autoPopulateCdText: false));
+        var savedM3u = Path.Combine(tmp.Path, "saved_ansi.m3u");
+        comp.SaveAsM3u(savedM3u);
+        var roundTripped = PlaylistParser.GetFilesFromM3u(savedM3u);
+        Assert.Single(roundTripped);
+        Assert.Equal(Path.GetFullPath(ansiWav), Path.GetFullPath(roundTripped[0]));
+    }
+
+    [Fact]
+    public void GetFilesFromNra_FiltersGarbageMissingNonAudioAndDeduplicates()
+    {
+        using var tmp = new TempDirectory();
+        var validWav = tmp.CreateSyntheticWav("valid.wav", 150);
+        var nonAudioTxt = tmp.CreateTextFile("notes.txt", "not audio");
+        var missingWav = Path.Combine(tmp.Path, "missing.wav");
+
+        using var ms = new MemoryStream();
+        // Fake non-letter drive prefix between 'Z' and 'a': "[:\"
+        ms.Write(Encoding.ASCII.GetBytes(@"[:\fake\song.wav" + "\0"));
+        // Malformed UTF-16LE missing null byte at i+3
+        ms.Write(new byte[] { (byte)'C', 0x00, (byte)':', 0x22, (byte)'\\', 0x00, (byte)'x', 0x00, 0x00, 0x00 });
+        // Non-audio existing file
+        ms.Write(Encoding.Unicode.GetBytes(nonAudioTxt + "\0"));
+        ms.Write(new byte[] { 0x00, 0x00 });
+        // Valid UTF-16LE audio file
+        ms.Write(Encoding.Unicode.GetBytes(validWav + "\0"));
+        ms.Write(new byte[] { 0x00, 0x00 });
+        // Missing audio file
+        ms.Write(Encoding.ASCII.GetBytes(missingWav + "\0"));
+        // Non-adjacent duplicate valid audio file (ASCII)
+        ms.Write(Encoding.ASCII.GetBytes(validWav + "\0"));
+
+        var nraPath = tmp.CreateFile("mixed.nra", ms.ToArray());
+        var files = PlaylistParser.GetFilesFromNra(nraPath);
+
+        Assert.Single(files);
+        Assert.Equal(validWav, files[0]);
+    }
+
+    [Fact]
+    public void AudioCompilation_Load_ResolvesRelativePaths_ResetsMetadata_AndGuardsInvalidGaps()
+    {
+        using var tmp = new TempDirectory();
+        var relWav = tmp.CreateSyntheticWav("sub/rel.wav", 150);
+
+        var axpPath = tmp.CreateTextFile("relative.axp", """
+            <?xml version="1.0" encoding="utf-8"?>
+            <layout type="Audio" version="10.0.0.0">
+              <track path="sub\rel.wav" title="Rel" artist="Artist" pregap="NaN" postgap="-5" />
+              <track path="sub\rel.wav" title="Rel2" artist="Artist" pregap="Infinity" postgap="2.5" />
+            </layout>
+            """);
+
+        var comp = new AudioCompilation { Title = "Stale Title", Artist = "Stale Artist" };
+        var errors = comp.Load(axpPath);
+
+        Assert.Empty(errors);
+        Assert.Equal(string.Empty, comp.Title);
+        Assert.Equal(string.Empty, comp.Artist);
+        Assert.Equal(2, comp.Tracks.Count);
+        Assert.Equal(Path.GetFullPath(relWav), Path.GetFullPath(comp.Tracks[0].FileName));
+        Assert.Equal(TimeSpan.Zero, comp.Tracks[0].PreGap);
+        Assert.Equal(TimeSpan.Zero, comp.Tracks[0].PostGap);
+        Assert.Equal(TimeSpan.Zero, comp.Tracks[1].PreGap);
+        Assert.Equal(TimeSpan.FromSeconds(2.5), comp.Tracks[1].PostGap);
+    }
+
+    [Fact]
+    public void AudioCompilation_Save_AvoidsDuplicateTempRipCollisions_AndChecksTrailingSeparator()
+    {
+        using var tmp = new TempDirectory();
+        var ripDir = SettingsService.Default.GetTempRipDirectory();
+        var runId = Guid.NewGuid().ToString("N")[..8];
+        var sub1 = Path.Combine(ripDir, $"test_sub1_{runId}");
+        var sub2 = Path.Combine(ripDir, $"test_sub2_{runId}");
+        var siblingDir = Path.Combine(Path.GetDirectoryName(ripDir)!, $"RipBackup_{runId}");
+        Directory.CreateDirectory(sub1);
+        Directory.CreateDirectory(sub2);
+        Directory.CreateDirectory(siblingDir);
+
+        try
+        {
+            var srcWav = tmp.CreateSyntheticWav("seed.wav", 150);
+            var temp1 = Path.Combine(sub1, "track.wav");
+            var temp2 = Path.Combine(sub2, "track.wav");
+            var sibling = Path.Combine(siblingDir, "outside.wav");
+            File.Copy(srcWav, temp1);
+            File.Copy(srcWav, temp2);
+            File.Copy(srcWav, sibling);
+
+            var saveDir = Path.Combine(tmp.Path, "saved");
+            Directory.CreateDirectory(saveDir);
+            var axpPath = Path.Combine(saveDir, "proj.axp");
+
+            var comp = new AudioCompilation { Title = "Collide" };
+            comp.Tracks.Add(AudioTrackItem.FromFile(temp1, autoPopulateCdText: false));
+            comp.Tracks.Add(AudioTrackItem.FromFile(temp2, autoPopulateCdText: false));
+            comp.Tracks.Add(AudioTrackItem.FromFile(sibling, autoPopulateCdText: false));
+
+            comp.Save(axpPath, copyTempRipFiles: true);
+
+            var loaded = new AudioCompilation();
+            var errors = loaded.Load(axpPath);
+            Assert.Empty(errors);
+            Assert.Equal(3, loaded.Tracks.Count);
+
+            // Both temp rips copied into saveDir with distinct non-colliding filenames
+            Assert.StartsWith(saveDir + Path.DirectorySeparatorChar, loaded.Tracks[0].FileName, StringComparison.OrdinalIgnoreCase);
+            Assert.StartsWith(saveDir + Path.DirectorySeparatorChar, loaded.Tracks[1].FileName, StringComparison.OrdinalIgnoreCase);
+            Assert.NotEqual(loaded.Tracks[0].FileName, loaded.Tracks[1].FileName);
+            Assert.True(File.Exists(loaded.Tracks[0].FileName));
+            Assert.True(File.Exists(loaded.Tracks[1].FileName));
+
+            // Sibling directory RipBackup_* must NOT match Temp\Rip prefix
+            Assert.Equal(Path.GetFullPath(sibling), Path.GetFullPath(loaded.Tracks[2].FileName));
+        }
+        finally
+        {
+            try { Directory.Delete(sub1, true); } catch { }
+            try { Directory.Delete(sub2, true); } catch { }
+            try { Directory.Delete(siblingDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void SettingsService_GetTempRipFileName_IsUniqueClampedAndReservedNameSafe()
+    {
+        using var tmp = new TempDirectory();
+        var svc = new SettingsService(tmp.Path);
+
+        var first = svc.GetTempRipFileName("Track_01", ".wav");
+        var second = svc.GetTempRipFileName("Track_01", ".wav");
+        Assert.NotEqual(first, second);
+        Assert.EndsWith(".wav", first, StringComparison.OrdinalIgnoreCase);
+
+        var longName = svc.GetTempRipFileName(new string('x', 200), ".wav");
+        var longFileName = Path.GetFileNameWithoutExtension(longName);
+        Assert.True(longFileName.Length <= 64 + 1 + 8, $"Unexpectedly long temp filename: {longFileName} ({longFileName.Length})");
+
+        foreach (var reserved in new[] { "CON", "NUL", "com1", "LPT9", "con.bak" })
+        {
+            var generated = svc.GetTempRipFileName(reserved, ".wav");
+            var nameOnly = Path.GetFileNameWithoutExtension(generated);
+            Assert.StartsWith("_", nameOnly);
+        }
     }
 }
