@@ -318,4 +318,359 @@ public sealed class ScsiAudioAuditTests : IDisposable
     {
         Assert.Equal(expected, ScsiOpticalDevice.IsRetryableWriteError(sk, asc, ascq, scsiStatus));
     }
+
+    // =========================================================================
+    // Wave 3 Audit Tests: H9, H10, H12, M2, M5, M6, M7, Verifier Note #2
+    // =========================================================================
+
+    [Fact]
+    public void H12_BuildSaoCueSheet_ValidatesTrackCountAndSectorLimit()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            ScsiOpticalDevice.BuildSaoCueSheet([]));
+
+        var hundredTracks = Enumerable.Repeat((300, 0), 100).ToList();
+        Assert.Throws<InvalidOperationException>(() =>
+            ScsiOpticalDevice.BuildSaoCueSheet(hundredTracks));
+
+        // 150 pregap + 449,849 audio = 449,999 (99:59:74) -> valid
+        byte[] maxValid = ScsiOpticalDevice.BuildSaoCueSheet([(449_849, 0)]);
+        int leadOutOff = maxValid.Length - 8;
+        Assert.Equal((byte)0xAA, maxValid[leadOutOff + 1]);
+        Assert.Equal((byte)99, maxValid[leadOutOff + 5]);
+        Assert.Equal((byte)59, maxValid[leadOutOff + 6]);
+        Assert.Equal((byte)74, maxValid[leadOutOff + 7]);
+
+        // 150 pregap + 449,850 audio = 450,000 (100:00:00) -> rejected
+        Assert.Throws<InvalidOperationException>(() =>
+            ScsiOpticalDevice.BuildSaoCueSheet([(449_850, 0)]));
+    }
+
+    [Fact]
+    public void H12_ComputeTrackSectorsChecked_EnforcesMinMaxAndNonNegative()
+    {
+        Assert.Equal(300, ScsiOpticalDevice.ComputeTrackSectorsChecked(0));
+        Assert.Equal(300, ScsiOpticalDevice.ComputeTrackSectorsChecked(2352));
+        Assert.Equal(1000, ScsiOpticalDevice.ComputeTrackSectorsChecked(1000L * 2352));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ScsiOpticalDevice.ComputeTrackSectorsChecked(-1));
+        Assert.Throws<InvalidOperationException>(() =>
+            ScsiOpticalDevice.ComputeTrackSectorsChecked(450_000L * 2352));
+    }
+
+    [Fact]
+    public void H10_And_H12_BurnEntryPoints_ValidateTrackCountAndMultiTrackTestBurn()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            ScsiOpticalDevice.BurnAudioDao("Z", [], "", "", false, false, 0, null, CancellationToken.None));
+
+        var hundredDaoTracks = Enumerable.Range(1, 100)
+            .Select(i => new ScsiOpticalDevice.DaoAudioTrack($"t{i}.wav", "", "", 0))
+            .ToList();
+        Assert.Throws<InvalidOperationException>(() =>
+            ScsiOpticalDevice.BurnAudioDao("Z", hundredDaoTracks, "", "", false, false, 0, null, CancellationToken.None));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            ScsiOpticalDevice.BurnAudioTao("Z", [], true, false, 0, null, CancellationToken.None));
+
+        var hundredWavPaths = Enumerable.Range(1, 100).Select(i => $"t{i}.wav").ToList();
+        Assert.Throws<InvalidOperationException>(() =>
+            ScsiOpticalDevice.BurnAudioTao("Z", hundredWavPaths, true, false, 0, null, CancellationToken.None));
+
+        Assert.Throws<NotSupportedException>(() =>
+            ScsiOpticalDevice.BurnAudioTao("Z", ["a.wav", "b.wav"], true, testBurn: true, 0, null, CancellationToken.None));
+    }
+
+    [Fact]
+    public void H10_TryParseTrackInfoNwa_RejectsInvalidNwaInFallback()
+    {
+        var tiBuf = new byte[36];
+        tiBuf[2] = 3; // Track 3
+        tiBuf[6] = 0x00; // Not blank
+        tiBuf[7] = 0x00; // NWA invalid
+        BinaryPrimitives.WriteUInt32BigEndian(tiBuf.AsSpan(8, 4), 12345); // startLba of closed track
+        BinaryPrimitives.WriteUInt32BigEndian(tiBuf.AsSpan(12, 4), 99999);
+
+        // Fallback 2 (allowBlankStartLbaFallback: false) must NOT return startLba of closed track
+        Assert.False(ScsiOpticalDevice.TryParseTrackInfoNwa(tiBuf, 3, allowBlankStartLbaFallback: false, out _, out _));
+
+        // Even with allowBlankStartLbaFallback: true, non-blank track with invalid NWA must fail
+        Assert.False(ScsiOpticalDevice.TryParseTrackInfoNwa(tiBuf, 3, allowBlankStartLbaFallback: true, out _, out _));
+
+        // Blank track with invalid NWA succeeds only when fallback is allowed
+        tiBuf[6] = 0x40; // Blank
+        Assert.True(ScsiOpticalDevice.TryParseTrackInfoNwa(tiBuf, 3, allowBlankStartLbaFallback: true, out int trkBlank, out int nwaBlank));
+        Assert.Equal(3, trkBlank);
+        Assert.Equal(12345, nwaBlank);
+        Assert.False(ScsiOpticalDevice.TryParseTrackInfoNwa(tiBuf, 3, allowBlankStartLbaFallback: false, out _, out _));
+
+        // Valid NWA succeeds in both modes
+        tiBuf[6] = 0x00;
+        tiBuf[7] = 0x01; // NWA valid
+        Assert.True(ScsiOpticalDevice.TryParseTrackInfoNwa(tiBuf, 3, allowBlankStartLbaFallback: false, out int trkValid, out int nwaValid));
+        Assert.Equal(3, trkValid);
+        Assert.Equal(99999, nwaValid);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-100, 0)]
+    [InlineData(150, 172)]      // 1x: 150 * 2352 / 2048 = 172.265625
+    [InlineData(1200, 1378)]    // 8x
+    [InlineData(7200, 8269)]    // 48x: 7200 * 2352 / 2048 = 8268.75
+    [InlineData(100_000, 65535)] // Clamped to ushort.MaxValue
+    public void M2_ScaleMode1SpeedToCdDaKBps_ScalesAndClamps(int mode1Speed, int expectedCdDa)
+    {
+        Assert.Equal(expectedCdDa, ScsiOpticalDevice.ScaleMode1SpeedToCdDaKBps(mode1Speed));
+    }
+
+    [Fact]
+    public void M6_BuildSaoCueSheet_RespectsTrack1PreGapAbove150AndEnforcesMin150()
+    {
+        byte[] customGapCue = ScsiOpticalDevice.BuildSaoCueSheet([(1000, 300), (500, 75)]);
+        // T1 I0 at 00:00:00
+        Assert.Equal((byte)0x01, customGapCue[1 * 8 + 1]);
+        Assert.Equal((byte)0x00, customGapCue[1 * 8 + 2]);
+        Assert.Equal(0, customGapCue[1 * 8 + 5]);
+        Assert.Equal(0, customGapCue[1 * 8 + 6]);
+        Assert.Equal(0, customGapCue[1 * 8 + 7]);
+
+        // T1 I1 at 300 frames = 00:04:00
+        Assert.Equal((byte)0x01, customGapCue[2 * 8 + 1]);
+        Assert.Equal((byte)0x01, customGapCue[2 * 8 + 2]);
+        Assert.Equal(0, customGapCue[2 * 8 + 5]);
+        Assert.Equal(4, customGapCue[2 * 8 + 6]);
+        Assert.Equal(0, customGapCue[2 * 8 + 7]);
+
+        // T2 I0 at 300 + 1000 = 1300 frames = 00:17:25
+        Assert.Equal((byte)0x02, customGapCue[3 * 8 + 1]);
+        Assert.Equal((byte)0x00, customGapCue[3 * 8 + 2]);
+        Assert.Equal(0, customGapCue[3 * 8 + 5]);
+        Assert.Equal(17, customGapCue[3 * 8 + 6]);
+        Assert.Equal(25, customGapCue[3 * 8 + 7]);
+
+        // Lead-out at 1300 + 75 + 500 = 1875 frames = 00:25:00
+        Assert.Equal((byte)0xAA, customGapCue[5 * 8 + 1]);
+        Assert.Equal(0, customGapCue[5 * 8 + 5]);
+        Assert.Equal(25, customGapCue[5 * 8 + 6]);
+        Assert.Equal(0, customGapCue[5 * 8 + 7]);
+
+        // Track 1 pre-gap below 150 clamps up to 150 (00:02:00)
+        byte[] minGapCue = ScsiOpticalDevice.BuildSaoCueSheet([(1000, 50)]);
+        Assert.Equal(0, minGapCue[2 * 8 + 5]);
+        Assert.Equal(2, minGapCue[2 * 8 + 6]);
+        Assert.Equal(0, minGapCue[2 * 8 + 7]);
+    }
+
+    [Fact]
+    public void M7_BuildCdTextPacks_99Tracks_StaysWithin253Packs_PreservesArtists_AndNulTerminates()
+    {
+        var tracks = Enumerable.Range(1, 99)
+            .Select(i => new ScsiOpticalDevice.DaoAudioTrack(
+                $"t{i}.wav",
+                $"Track Title Number {i:D2} - Long Name!",
+                $"Artist Name Number {i:D2} - Long Name!",
+                0))
+            .ToList();
+
+        byte[] packs = ScsiOpticalDevice.BuildCdTextPacks("Huge 99 Track Compilation Album", "Various Artists Compilation", tracks);
+
+        Assert.NotEmpty(packs);
+        Assert.Equal(0, packs.Length % 18);
+        int totalPacks = packs.Length / 18;
+        Assert.True(totalPacks <= 256, $"Total packs {totalPacks} exceeded 256");
+
+        var titleBytes = new List<byte>();
+        var artistBytes = new List<byte>();
+        int titlePacks = 0;
+        int artistPacks = 0;
+        int sizeInfoPacks = 0;
+
+        for (int i = 0; i < totalPacks; i++)
+        {
+            var p = packs.AsSpan(i * 18, 18);
+            Assert.Equal((byte)i, p[2]); // Monotonic sequence number 0..255
+            switch (p[0])
+            {
+                case 0x80:
+                    titlePacks++;
+                    titleBytes.AddRange(p.Slice(4, 12).ToArray());
+                    break;
+                case 0x81:
+                    artistPacks++;
+                    artistBytes.AddRange(p.Slice(4, 12).ToArray());
+                    break;
+                case 0x8F:
+                    sizeInfoPacks++;
+                    break;
+            }
+        }
+
+        Assert.Equal(3, sizeInfoPacks);
+        Assert.True(titlePacks + artistPacks <= 253, $"Text packs {titlePacks + artistPacks} exceeded 253");
+        Assert.True(titlePacks > 0, "Expected 0x80 title packs");
+        Assert.True(artistPacks > 0, "Expected 0x81 artist packs (must not be starved by titles)");
+        Assert.Equal((byte)0x00, titleBytes[^1]);
+        Assert.Equal((byte)0x00, artistBytes[^1]);
+
+        // Verify the final non-zero string in each block is intact (not truncated mid-string)
+        string[] parsedTitles = Encoding.Latin1.GetString(titleBytes.ToArray()).TrimEnd('\0').Split('\0');
+        Assert.Equal("Huge 99 Track Compilation Album", parsedTitles[0]);
+        for (int t = 1; t < parsedTitles.Length; t++)
+            Assert.Equal(tracks[t - 1].Title, parsedTitles[t]);
+
+        string[] parsedArtists = Encoding.Latin1.GetString(artistBytes.ToArray()).TrimEnd('\0').Split('\0');
+        Assert.Equal("Various Artists Compilation", parsedArtists[0]);
+        for (int t = 1; t < parsedArtists.Length; t++)
+            Assert.Equal(tracks[t - 1].Artist, parsedArtists[t]);
+    }
+
+    [Fact]
+    public void M7_BuildCdTextPacks_ShortArtistsWithLongTitles_PreservesAllArtistsAndMaximizesTitles()
+    {
+        var tracks = Enumerable.Range(1, 99)
+            .Select(i => new ScsiOpticalDevice.DaoAudioTrack(
+                $"t{i}.wav",
+                $"Very Long Track Title Number {i:D2} For Testing Budget Split!",
+                "",
+                0))
+            .ToList();
+
+        byte[] packs = ScsiOpticalDevice.BuildCdTextPacks("Album Title", "Sole Artist", tracks);
+        int totalPacks = packs.Length / 18;
+        Assert.True(totalPacks <= 256);
+
+        var titleBytes = new List<byte>();
+        var artistBytes = new List<byte>();
+        for (int i = 0; i < totalPacks; i++)
+        {
+            var p = packs.AsSpan(i * 18, 18);
+            if (p[0] == 0x80) titleBytes.AddRange(p.Slice(4, 12).ToArray());
+            else if (p[0] == 0x81) artistBytes.AddRange(p.Slice(4, 12).ToArray());
+        }
+
+        Assert.Equal((byte)0x00, titleBytes[^1]);
+        Assert.Equal((byte)0x00, artistBytes[^1]);
+
+        string[] parsedArtists = Encoding.Latin1.GetString(artistBytes.ToArray()).TrimEnd('\0').Split('\0');
+        Assert.Equal("Sole Artist", parsedArtists[0]);
+        int artistPackCount = artistBytes.Count / 12;
+        int titlePackCount = titleBytes.Count / 12;
+        Assert.True(titlePackCount + artistPackCount <= 253);
+        Assert.True(titlePackCount > 200, $"Expected titles to use remaining budget, got {titlePackCount}");
+    }
+
+    [Fact]
+    public void M7_BuildCdTextPacks_SingleOverlongTitle_TruncatesCleanlyWithNul()
+    {
+        var tracks = new List<ScsiOpticalDevice.DaoAudioTrack>
+        {
+            new("t1.wav", new string('A', 4000), "", 0)
+        };
+
+        byte[] packs = ScsiOpticalDevice.BuildCdTextPacks("", "", tracks);
+        int totalPacks = packs.Length / 18;
+        Assert.Equal(256, totalPacks); // 253 title packs + 3x 0x8F
+
+        var titleBytes = new List<byte>();
+        for (int i = 0; i < totalPacks; i++)
+        {
+            var p = packs.AsSpan(i * 18, 18);
+            if (p[0] == 0x80) titleBytes.AddRange(p.Slice(4, 12).ToArray());
+        }
+
+        Assert.Equal(253 * 12, titleBytes.Count);
+        Assert.Equal((byte)0x00, titleBytes[^1]);
+    }
+
+    [Fact]
+    public void H9_BuildAudioWriteParametersModeSelectBuffer_ValidatesBoundsAndSetsFields()
+    {
+        // Short buffer / wrong page / truncated pageLen / oversized blockDescLen
+        Assert.Null(ScsiOpticalDevice.BuildAudioWriteParametersModeSelectBuffer(new byte[8], true, true, false, true, out _));
+
+        var wrongPage = new byte[60];
+        BinaryPrimitives.WriteUInt16BigEndian(wrongPage.AsSpan(0, 2), 58);
+        wrongPage[8] = 0x2A;
+        wrongPage[9] = 0x32;
+        Assert.Null(ScsiOpticalDevice.BuildAudioWriteParametersModeSelectBuffer(wrongPage, true, true, false, true, out _));
+
+        var truncatedPage = new byte[20];
+        BinaryPrimitives.WriteUInt16BigEndian(truncatedPage.AsSpan(0, 2), 18);
+        truncatedPage[8] = 0x05;
+        truncatedPage[9] = 0x32; // Claims 52 bytes total page, exceeds buffer
+        Assert.Null(ScsiOpticalDevice.BuildAudioWriteParametersModeSelectBuffer(truncatedPage, true, true, false, true, out _));
+
+        var badBlockDesc = new byte[60];
+        BinaryPrimitives.WriteUInt16BigEndian(badBlockDesc.AsSpan(0, 2), 58);
+        BinaryPrimitives.WriteUInt16BigEndian(badBlockDesc.AsSpan(6, 2), 56);
+        Assert.Null(ScsiOpticalDevice.BuildAudioWriteParametersModeSelectBuffer(badBlockDesc, true, true, false, true, out _));
+
+        // Valid Mode Page 0x05 (mirrors HL-DT-ST DVDRAM GH24NSD1 probe #15)
+        var sense = new byte[60];
+        BinaryPrimitives.WriteUInt16BigEndian(sense.AsSpan(0, 2), 58);
+        sense[8] = 0x85; // PS=1, PageCode=0x05
+        sense[9] = 0x32; // 50-byte payload
+        sense[8 + 5] = 0x07; // Stale non-zero LinkSize
+        sense[8 + 14] = 0x01;
+        sense[8 + 15] = 0x2C; // Stale 300-frame pause
+
+        // SAO with TestWrite + BUFE=1
+        byte[]? sao = ScsiOpticalDevice.BuildAudioWriteParametersModeSelectBuffer(sense, isSao: true, finalizeDisc: true, testBurn: true, bufe: true, out string? saoErr);
+        Assert.NotNull(sao);
+        Assert.Null(saoErr);
+        Assert.Equal((byte)0x05, sao[8]);        // PS bit cleared
+        Assert.Equal((byte)0x52, sao[8 + 2]);    // BUFE(0x40) | TestWrite(0x10) | SAO(0x02)
+        Assert.Equal((byte)0x00, sao[8 + 3]);    // Closed / 2-ch audio
+        Assert.Equal((byte)0x00, sao[8 + 4]);    // Raw 2352B
+        Assert.Equal((byte)0x00, sao[8 + 5]);    // LinkSize cleared
+        Assert.Equal((byte)0x00, sao[8 + 8]);    // CD-DA
+        Assert.Equal(0, BinaryPrimitives.ReadUInt16BigEndian(sao.AsSpan(8 + 14, 2))); // Audio Pause Length = 0
+
+        // TAO open (finalizeDisc=false), BUFE=0
+        byte[]? tao = ScsiOpticalDevice.BuildAudioWriteParametersModeSelectBuffer(sense, isSao: false, finalizeDisc: false, testBurn: false, bufe: false, out string? taoErr);
+        Assert.NotNull(tao);
+        Assert.Null(taoErr);
+        Assert.Equal((byte)0x01, tao[8 + 2]);    // TAO(0x01), BUFE=0, TestWrite=0
+        Assert.Equal((byte)0xC0, tao[8 + 3]);    // MultiSession=next session allowed
+        Assert.Equal((byte)0x00, tao[8 + 5]);    // LinkSize cleared
+        Assert.Equal(150, BinaryPrimitives.ReadUInt16BigEndian(tao.AsSpan(8 + 14, 2))); // Audio Pause Length = 150
+    }
+
+    [Theory]
+    [InlineData(false, 0x05, 0, true)]  // Drive explicitly rejected lead-in before any write
+    [InlineData(true, 0x05, 0, false)]  // Already wrote a lead-in batch
+    [InlineData(false, 0x03, 0, false)] // Medium error -> do not retry fallback cue
+    [InlineData(false, 0x04, 0, false)] // Hardware error -> do not retry fallback cue
+    [InlineData(false, 0x02, 0, false)] // Timeout / not-ready exhaustion
+    [InlineData(false, 0x05, 5, false)] // Win32 error present
+    public void VerifierNote2_ShouldRetryLeadInWithStandardCue_OnlyOnPreWriteIllegalRequest(
+        bool wroteAnyLeadInBatch, byte senseKey, int win32Error, bool expected)
+    {
+        Assert.Equal(expected, ScsiOpticalDevice.ShouldRetryLeadInWithStandardCue(wroteAnyLeadInBatch, senseKey, win32Error));
+    }
+
+    [Fact]
+    public void M5_ManagedComStream_CopyTo_HandlesNegativeCbUlongMax()
+    {
+        byte[] payload = Enumerable.Range(0, 70_000).Select(i => (byte)(i & 0xFF)).ToArray();
+        using var src = new MemoryStream(payload);
+        using var dst = new MemoryStream();
+        using var srcCom = new ManagedComStream(src, leaveOpen: true);
+        using var dstCom = new ManagedComStream(dst, leaveOpen: true);
+
+        IntPtr readPtr = System.Runtime.InteropServices.Marshal.AllocHGlobal(sizeof(long));
+        IntPtr writtenPtr = System.Runtime.InteropServices.Marshal.AllocHGlobal(sizeof(long));
+        try
+        {
+            srcCom.CopyTo(dstCom, -1L, readPtr, writtenPtr);
+            Assert.Equal(payload.LongLength, System.Runtime.InteropServices.Marshal.ReadInt64(readPtr));
+            Assert.Equal(payload.LongLength, System.Runtime.InteropServices.Marshal.ReadInt64(writtenPtr));
+            Assert.Equal(payload, dst.ToArray());
+        }
+        finally
+        {
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(readPtr);
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(writtenPtr);
+        }
+    }
 }
