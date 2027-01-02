@@ -16,9 +16,24 @@ public static class BassAudioEngine
     public static bool HasSoundDevice => _hasSoundDevice;
 
     /// <summary>
-    /// AAC / M4A / MP4 are natively supported via Windows Media Foundation (NAudio) and FFmpeg.
+    /// AAC / M4A / MP4 are supported via FFmpeg or Windows Media Foundation
+    /// (absent on Windows N/KN editions without the Media Feature Pack).
     /// </summary>
-    public static bool IsAacSupported => true;
+    public static bool IsAacSupported =>
+        !string.IsNullOrWhiteSpace(Dvd.DvdVideoConverter.FindFfmpeg()) || IsMediaFoundationAvailable();
+
+    private static bool IsMediaFoundationAvailable()
+    {
+        try
+        {
+            var sysDir = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            return File.Exists(Path.Combine(sysDir, "mfplat.dll"));
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public static bool Initialize()
     {
@@ -70,7 +85,6 @@ public static class BassAudioEngine
             prefix + "m4a",
             prefix + "mp4",
             prefix + "m4b",
-            prefix + "m4p",
             prefix + "m4v",
             prefix + "m4r",
             prefix + "3gp",
