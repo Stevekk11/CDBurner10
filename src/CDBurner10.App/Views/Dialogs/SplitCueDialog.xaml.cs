@@ -141,6 +141,11 @@ public sealed partial class SplitCueDialog : ContentDialog
             });
             IProgress<double> progressReporter = progress;
 
+            string splitTempDir = Path.Combine(
+                AppServices.Current.Settings.GetTempDirectory(),
+                "SplitCue",
+                Guid.NewGuid().ToString("N"));
+
             var created = await Task.Run(() =>
             {
                 var outputByIndex = new List<(int OriginalIndex, string Path)>(trackEntries.Count);
@@ -148,7 +153,11 @@ public sealed partial class SplitCueDialog : ContentDialog
                 var pendingTempWavs = new List<string>();
                 try
                 {
-                    using var converter = new CrossfadingAudioConverter { TargetSampleRate = 44100 };
+                    using var converter = new CrossfadingAudioConverter
+                    {
+                        TargetSampleRate = 44100,
+                        TempDirectory = splitTempDir
+                    };
                     for (int g = 0; g < groups.Count; g++)
                     {
                         var group = groups[g];
@@ -212,6 +221,16 @@ public sealed partial class SplitCueDialog : ContentDialog
                         {
                             // Best-effort cleanup of leftover temporary WAV files
                         }
+                    }
+
+                    try
+                    {
+                        if (Directory.Exists(splitTempDir))
+                            Directory.Delete(splitTempDir, recursive: true);
+                    }
+                    catch
+                    {
+                        // Best-effort cleanup of per-split temporary folder
                     }
                 }
             });

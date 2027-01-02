@@ -38,6 +38,8 @@ public sealed partial class DiscCapacityBar : UserControl
     ];
 
     private const double CdDataBytesPerAudioSecond = 2048.0 * 75.0; // 75 sectors/sec * 2048 B/sector
+    private const double AudioTrack1PreGapSeconds = 2.0; // Mandatory Red Book 150-sector Track 1 pre-gap
+    private const double AudioMinTrackSeconds = 4.0;     // Mandatory Red Book 300-sector minimum track length
 
     private static readonly Color[] NormalTrackPalette =
     [
@@ -108,8 +110,22 @@ public sealed partial class DiscCapacityBar : UserControl
     public void SetAudioTracks(IReadOnlyList<AudioBarSegment> tracks)
     {
         _audioTracks = tracks ?? [];
-        _usedSeconds = Math.Max(0, _audioTracks.Sum(t => Math.Max(0, t.DurationSeconds)));
+        _usedSeconds = CalculateEffectiveAudioSeconds(_audioTracks);
         UpdateVisuals();
+    }
+
+    internal static double CalculateEffectiveAudioSeconds(IReadOnlyList<AudioBarSegment> tracks)
+    {
+        if (tracks.Count == 0)
+            return 0;
+
+        double total = AudioTrack1PreGapSeconds;
+        foreach (var track in tracks)
+        {
+            total += Math.Max(AudioMinTrackSeconds, Math.Max(0, track.DurationSeconds));
+        }
+
+        return total;
     }
 
     public long ExistingUsedBytes
@@ -473,7 +489,7 @@ public sealed partial class DiscCapacityBar : UserControl
                 ? AmberTrackPalette
                 : NormalTrackPalette;
 
-        double cursorX = existingWidth;
+        double cursorX = existingWidth + (_audioTracks.Count > 0 ? (AudioTrack1PreGapSeconds / _capacitySeconds) * trackWidth : 0);
         const double gapPx = 1.0;
 
         for (int i = 0; i < _audioTracks.Count; i++)
@@ -481,16 +497,16 @@ public sealed partial class DiscCapacityBar : UserControl
             if (cursorX >= trackWidth) break;
 
             var seg = _audioTracks[i];
-            if (seg.DurationSeconds <= 0) continue;
+            double effectiveDuration = Math.Max(AudioMinTrackSeconds, Math.Max(0, seg.DurationSeconds));
 
-            double rawW = (seg.DurationSeconds / _capacitySeconds) * trackWidth;
+            double rawW = (effectiveDuration / _capacitySeconds) * trackWidth;
             double remaining = trackWidth - cursorX;
             double clampedW = Math.Min(rawW, remaining);
             bool hasNext = i < _audioTracks.Count - 1 && (cursorX + clampedW) < trackWidth;
             double drawW = hasNext && clampedW > (gapPx + 1.5) ? clampedW - gapPx : clampedW;
             if (drawW < 1.0) drawW = Math.Min(1.0, remaining);
 
-            bool roundLeft = i == 0 && existingWidth <= 0.5;
+            bool roundLeft = i == 0 && existingWidth <= 0.5 && cursorX <= 0.5;
             bool roundRight = !hasNext || (cursorX + drawW) >= trackWidth - 0.5;
 
             var border = new Border
@@ -505,7 +521,7 @@ public sealed partial class DiscCapacityBar : UserControl
                     roundLeft ? 5 : 0)
             };
 
-            string tip = $"{seg.Label} ({FormatHelper.FormatDuration(TimeSpan.FromSeconds(seg.DurationSeconds))})";
+            string tip = $"{seg.Label} ({FormatHelper.FormatDuration(TimeSpan.FromSeconds(effectiveDuration))})";
             ToolTipService.SetToolTip(border, tip);
 
             Canvas.SetLeft(border, cursorX);
