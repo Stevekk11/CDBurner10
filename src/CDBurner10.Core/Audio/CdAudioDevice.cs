@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -26,8 +27,18 @@ public static class CdAudioDevice
     private const uint IOCTL_CDROM_RAW_READ = 0x0002403E;
 
     private const byte CDROM_READ_TOC_EX_FORMAT_TOC = 0x00;
+    private const byte CDROM_READ_TOC_EX_FORMAT_FULL_TOC = 0x02;
     private const byte CDROM_READ_TOC_EX_FORMAT_CDTEXT = 0x05;
+    private const byte CDROM_TOC_MSF_BIT = 0x80;
     private const int TRACK_MODE_CDDA = 2;
+
+    private static readonly Encoding CdTextEncoding = CreateCdTextEncoding();
+
+    private static Encoding CreateCdTextEncoding()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        return Encoding.GetEncoding(1252);
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct CDROM_READ_TOC_EX
@@ -150,7 +161,7 @@ public static class CdAudioDevice
         int dataLen = ((buffer[0] << 8) | buffer[1]) + 2;
         int limit = Math.Min(buffer.Length, dataLen);
 
-        var currentText = new Dictionary<byte, StringBuilder>();
+        var currentBytes = new Dictionary<byte, List<byte>>();
         var currentTrack = new Dictionary<byte, int>();
 
         for (int offset = 4; offset + 18 <= limit; offset += 18)
@@ -161,22 +172,25 @@ public static class CdAudioDevice
             int blockNumber = (blockChar >> 4) & 0x07;
             if (blockNumber != 0) continue; // Only primary language block 0
 
-            string? keyPrefix = packType switch
-            {
-                0x80 => "TITLE",
-                0x81 => "PERFORMER",
-                0x82 => "SONGWRITER",
-                0x83 => "COMPOSER",
-                0x84 => "ARRANGER",
-                0x85 => "MESSAGE",
-                _ => null
-            };
+            int charPos = blockChar & 0x0F;
+            string? keyPrefix = GetCdTextKeyPrefix(packType);
             if (keyPrefix is null) continue;
 
-            if (!currentText.TryGetValue(packType, out var sb))
+            if (!currentBytes.TryGetValue(packType, out var bytes))
             {
-                sb = new StringBuilder();
-                currentText[packType] = sb;
+                bytes = [];
+                currentBytes[packType] = bytes;
+                currentTrack[packType] = trackNum;
+            }
+            else if (charPos == 0)
+            {
+                // New string starts at pack header's trackNum; flush any unterminated previous string first.
+                if (bytes.Count > 0)
+                    FlushCdTextEntry(result, keyPrefix, currentTrack[packType], bytes);
+                currentTrack[packType] = trackNum;
+            }
+            else if (bytes.Count == 0)
+            {
                 currentTrack[packType] = trackNum;
             }
 
@@ -186,20 +200,96 @@ public static class CdAudioDevice
                 if (b == 0)
                 {
                     int tr = currentTrack[packType];
-                    string text = sb.ToString().Trim();
-                    if (!string.IsNullOrEmpty(text))
-                        result[$"{keyPrefix}{tr}"] = text;
-                    sb.Clear();
+                    FlushCdTextEntry(result, keyPrefix, tr, bytes);
                     currentTrack[packType] = tr + 1;
                 }
                 else
                 {
-                    sb.Append((char)b);
+                    bytes.Add(b);
                 }
             }
         }
 
+        // Flush any trailing unterminated strings at end of buffer.
+        foreach (var (packType, bytes) in currentBytes)
+        {
+            if (bytes.Count == 0) continue;
+            string? keyPrefix = GetCdTextKeyPrefix(packType);
+            if (keyPrefix is null) continue;
+            FlushCdTextEntry(result, keyPrefix, currentTrack[packType], bytes);
+        }
+
         return result;
+    }
+
+    private static string? GetCdTextKeyPrefix(byte packType) => packType switch
+    {
+        0x80 => "TITLE",
+        0x81 => "PERFORMER",
+        0x82 => "SONGWRITER",
+        0x83 => "COMPOSER",
+        0x84 => "ARRANGER",
+        0x85 => "MESSAGE",
+        _ => null
+    };
+
+    private static void FlushCdTextEntry(Dictionary<string, string> result, string keyPrefix, int trackNum, List<byte> bytes)
+    {
+        if (bytes.Count == 0) return;
+
+        // Red Book 0x09 (TAB) means "repeat previous track's text".
+        if (bytes.Count == 1 && bytes[0] == 0x09)
+        {
+            bytes.Clear();
+            if (trackNum > 0 && result.TryGetValue($"{keyPrefix}{trackNum - 1}", out var prev))
+                result[$"{keyPrefix}{trackNum}"] = prev;
+            return;
+        }
+
+        string text = CdTextEncoding.GetString(CollectionsMarshal.AsSpan(bytes)).Trim();
+        bytes.Clear();
+        if (!string.IsNullOrEmpty(text))
+            result[$"{keyPrefix}{trackNum}"] = text;
+    }
+
+    /// <summary>
+    /// Reads the 1-based CD-DA track number from a Windows .cda RIFF stub header (offset 22, uint16 LE).
+    /// </summary>
+    internal static bool TryReadCdaTrackNumber(string cdaFilePath, out int trackNumber)
+    {
+        trackNumber = 0;
+        if (string.IsNullOrWhiteSpace(cdaFilePath)) return false;
+
+        try
+        {
+            Span<byte> header = stackalloc byte[24];
+            using var fs = new FileStream(cdaFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            int totalRead = 0;
+            while (totalRead < header.Length)
+            {
+                int r = fs.Read(header[totalRead..]);
+                if (r <= 0) return false;
+                totalRead += r;
+            }
+
+            if (!header[..4].SequenceEqual("RIFF"u8) ||
+                !header.Slice(8, 4).SequenceEqual("CDDA"u8) ||
+                !header.Slice(12, 3).SequenceEqual("fmt"u8) ||
+                header[20] != 1)
+            {
+                return false;
+            }
+
+            ushort rawTrack = BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(22, 2));
+            if (rawTrack is < 1 or > 99) return false;
+
+            trackNumber = rawTrack;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static string? GetCdTextTrackTitle(string cdaFilePath)
@@ -208,10 +298,9 @@ public static class CdAudioDevice
         {
             var root = Path.GetPathRoot(cdaFilePath);
             if (string.IsNullOrWhiteSpace(root)) return null;
+            if (!TryReadCdaTrackNumber(cdaFilePath, out int trackNum)) return null;
             var dict = ReadCdText(root);
-            var nameNoExt = Path.GetFileNameWithoutExtension(cdaFilePath);
-            var digits = new string(nameNoExt.Where(char.IsDigit).ToArray());
-            if (int.TryParse(digits, out int trackNum) && dict.TryGetValue($"TITLE{trackNum}", out var title))
+            if (dict.TryGetValue($"TITLE{trackNum}", out var title))
                 return title;
         }
         catch
@@ -446,24 +535,120 @@ public static class CdAudioDevice
             return false;
         }
 
-        int dataLen = ((toc[0] << 8) | toc[1]) + 2;
-        int limit = Math.Min((int)bytesReturned, dataLen);
+        if (!TryParseTrackRange(toc.AsSpan(0, (int)bytesReturned), trackNumber1Based, out startLba, out endLba, out bool followedByDataTrack))
+            return false;
 
-        var tracks = new List<(int TrackNum, int StartLba)>();
-        for (int offset = 4; offset + 8 <= limit; offset += 8)
+        // For Enhanced CD / multi-session discs, tighten endLba to the audio session's lead-out (0xA2)
+        // so we never cross into the inter-session lead-out/lead-in gap or a following data session.
+        if (followedByDataTrack && TryGetSessionLeadOutLba(handle, trackNumber1Based, out int sessionLeadOutLba))
         {
-            int trNum = toc[offset + 2];
-            int lba = (toc[offset + 4] << 24) | (toc[offset + 5] << 16) | (toc[offset + 6] << 8) | toc[offset + 7];
-            tracks.Add((trNum, lba));
+            if (sessionLeadOutLba > startLba && sessionLeadOutLba < endLba)
+                endLba = sessionLeadOutLba;
         }
 
-        for (int i = 0; i < tracks.Count - 1; i++)
+        return endLba > startLba;
+    }
+
+    internal static bool TryParseTrackRange(
+        ReadOnlySpan<byte> toc,
+        int trackNumber1Based,
+        out int startLba,
+        out int endLba,
+        out bool followedByDataTrack)
+    {
+        startLba = 0;
+        endLba = 0;
+        followedByDataTrack = false;
+        if (toc.Length < 12) return false;
+
+        int dataLen = ((toc[0] << 8) | toc[1]) + 2;
+        int limit = Math.Min(toc.Length, dataLen);
+
+        var tracks = new List<(int TrackNum, byte Control, int StartLba)>();
+        for (int offset = 4; offset + 8 <= limit; offset += 8)
         {
-            if (tracks[i].TrackNum == trackNumber1Based)
+            byte control = (byte)(toc[offset + 1] & 0x0F);
+            int trNum = toc[offset + 2];
+            int lba = (toc[offset + 4] << 24) | (toc[offset + 5] << 16) | (toc[offset + 6] << 8) | toc[offset + 7];
+            tracks.Add((trNum, control, lba));
+        }
+
+        for (int i = 0; i < tracks.Count; i++)
+        {
+            var entry = tracks[i];
+            if (entry.TrackNum != trackNumber1Based) continue;
+
+            // Reject lead-out or data tracks (Red Book Control bit 2 = 0x04 means data track).
+            if (entry.TrackNum == 0xAA || (entry.Control & 0x04) != 0)
+                return false;
+
+            if (i + 1 >= tracks.Count)
+                return false;
+
+            var next = tracks[i + 1];
+            startLba = entry.StartLba;
+            endLba = next.StartLba;
+            followedByDataTrack = next.TrackNum != 0xAA && (next.Control & 0x04) != 0;
+            return endLba > startLba;
+        }
+
+        return false;
+    }
+
+    private static bool TryGetSessionLeadOutLba(SafeFileHandle handle, int trackNumber1Based, out int leadOutLba)
+    {
+        leadOutLba = 0;
+
+        var input = new CDROM_READ_TOC_EX
+        {
+            FormatAndMsf = (byte)(CDROM_TOC_MSF_BIT | CDROM_READ_TOC_EX_FORMAT_FULL_TOC),
+            SessionTrack = 1
+        };
+
+        var fullToc = new byte[4 + 256 * 11];
+        if (!DeviceIoControl(handle, IOCTL_CDROM_READ_TOC_EX, ref input, Marshal.SizeOf<CDROM_READ_TOC_EX>(),
+                fullToc, fullToc.Length, out uint bytesReturned, IntPtr.Zero) || bytesReturned < 15)
+        {
+            return false;
+        }
+
+        return TryParseSessionLeadOutLba(fullToc.AsSpan(0, (int)bytesReturned), trackNumber1Based, out leadOutLba);
+    }
+
+    internal static bool TryParseSessionLeadOutLba(ReadOnlySpan<byte> fullToc, int trackNumber1Based, out int leadOutLba)
+    {
+        leadOutLba = 0;
+        if (fullToc.Length < 15) return false;
+
+        int dataLen = ((fullToc[0] << 8) | fullToc[1]) + 2;
+        int limit = Math.Min(fullToc.Length, dataLen);
+
+        int targetSession = -1;
+        for (int offset = 4; offset + 11 <= limit; offset += 11)
+        {
+            byte session = fullToc[offset];
+            byte control = (byte)(fullToc[offset + 1] & 0x0F);
+            byte point = fullToc[offset + 3];
+            if (point == trackNumber1Based && (control & 0x04) == 0)
             {
-                startLba = tracks[i].StartLba;
-                endLba = tracks[i + 1].StartLba;
-                return endLba > startLba;
+                targetSession = session;
+                break;
+            }
+        }
+
+        if (targetSession < 0) return false;
+
+        for (int offset = 4; offset + 11 <= limit; offset += 11)
+        {
+            byte session = fullToc[offset];
+            byte point = fullToc[offset + 3];
+            if (session == targetSession && point == 0xA2)
+            {
+                int pMin = fullToc[offset + 8];
+                int pSec = fullToc[offset + 9];
+                int pFrame = fullToc[offset + 10];
+                leadOutLba = (pMin * 60 + pSec) * 75 + pFrame - 150;
+                return leadOutLba > 0;
             }
         }
 

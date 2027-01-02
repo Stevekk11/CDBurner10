@@ -17,13 +17,49 @@ public sealed record AudioTagInfo(
     string Format,
     double? ReplayGainTrackDb,
     double? ReplayGainAlbumDb,
-    string? EmbeddedCueSheet);
+    string? EmbeddedCueSheet,
+    double? ReplayGainTrackPeak = null,
+    double? ReplayGainAlbumPeak = null);
+
+public sealed record ReplayGainInfo(
+    double? TrackGainDb,
+    double? AlbumGainDb,
+    double? TrackPeak,
+    double? AlbumPeak);
 
 public static class AudioTagReader
 {
     public static AudioTagInfo Read(string filePath)
     {
         string fallbackTitle = Path.GetFileNameWithoutExtension(filePath);
+
+        // Short-circuit .cda / MixedMode: tracks before TagLib, NAudio, or ffprobe.
+        if (IsCdaOrMixedMode(filePath))
+        {
+            int cdaTrackNum = 0;
+            string cdaTitle = fallbackTitle;
+            if (PlaylistParser.IsCda(filePath))
+            {
+                CdAudioDevice.TryReadCdaTrackNumber(filePath, out cdaTrackNum);
+                var cdTextTitle = CdAudioDevice.GetCdTextTrackTitle(filePath);
+                if (!string.IsNullOrWhiteSpace(cdTextTitle))
+                    cdaTitle = cdTextTitle;
+            }
+            return new AudioTagInfo(
+                cdaTitle,
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                cdaTrackNum,
+                TimeSpan.Zero,
+                1411,
+                "CD-DA",
+                null,
+                null,
+                null);
+        }
+
         string format = Path.GetExtension(filePath).TrimStart('.').ToUpperInvariant();
 
         string title = fallbackTitle;
@@ -36,6 +72,8 @@ public static class AudioTagReader
         int bitrate = 0;
         double? rgTrack = null;
         double? rgAlbum = null;
+        double? peakTrack = null;
+        double? peakAlbum = null;
         string? embeddedCue = null;
 
         try
@@ -50,23 +88,16 @@ public static class AudioTagReader
             duration = tfile.Properties.Duration;
             bitrate = tfile.Properties.AudioBitrate;
 
-            if (!double.IsNaN(tfile.Tag.ReplayGainTrackGain))
-                rgTrack = tfile.Tag.ReplayGainTrackGain;
-            if (!double.IsNaN(tfile.Tag.ReplayGainAlbumGain))
-                rgAlbum = tfile.Tag.ReplayGainAlbumGain;
+            var rg = ReadReplayGainFromTag(tfile);
+            rgTrack = rg.TrackGainDb;
+            rgAlbum = rg.AlbumGainDb;
+            peakTrack = rg.TrackPeak;
+            peakAlbum = rg.AlbumPeak;
 
-            // Check Xiph / APE / ID3v2 custom tags for CUE sheet or ReplayGain fallback
             if (tfile.GetTag(TagLib.TagTypes.Xiph) is TagLib.Ogg.XiphComment xiph)
             {
                 var cue = xiph.GetFirstField("CUESHEET");
                 if (!string.IsNullOrWhiteSpace(cue)) embeddedCue = cue;
-                rgTrack ??= ParseReplayGainDb(xiph.GetFirstField("REPLAYGAIN_TRACK_GAIN"));
-                rgAlbum ??= ParseReplayGainDb(xiph.GetFirstField("REPLAYGAIN_ALBUM_GAIN"));
-            }
-            if (tfile.GetTag(TagLib.TagTypes.Ape) is TagLib.Ape.Tag ape)
-            {
-                rgTrack ??= ParseReplayGainDb(ape.GetItem("REPLAYGAIN_TRACK_GAIN")?.ToString());
-                rgAlbum ??= ParseReplayGainDb(ape.GetItem("REPLAYGAIN_ALBUM_GAIN")?.ToString());
             }
         }
         catch
@@ -77,17 +108,6 @@ public static class AudioTagReader
         if (duration <= TimeSpan.Zero)
         {
             duration = GetDurationFallback(filePath);
-        }
-
-        if (PlaylistParser.IsCda(filePath))
-        {
-            var cdTextTitle = CdAudioDevice.GetCdTextTrackTitle(filePath);
-            if (!string.IsNullOrWhiteSpace(cdTextTitle))
-            {
-                title = cdTextTitle;
-            }
-            format = "CD-DA";
-            bitrate = 1411;
         }
 
         return new AudioTagInfo(
@@ -102,13 +122,65 @@ public static class AudioTagReader
             format,
             rgTrack,
             rgAlbum,
-            embeddedCue);
+            embeddedCue,
+            peakTrack,
+            peakAlbum);
+    }
+
+    /// <summary>
+    /// Lightweight ReplayGain reader that skips duration fallback (NAudio/ffprobe) and CD-Text IOCTLs.
+    /// </summary>
+    public static ReplayGainInfo ReadReplayGainInfo(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || IsCdaOrMixedMode(filePath) || !File.Exists(filePath))
+            return new ReplayGainInfo(null, null, null, null);
+
+        try
+        {
+            using var tfile = TagLib.File.Create(filePath);
+            return ReadReplayGainFromTag(tfile);
+        }
+        catch
+        {
+            return new ReplayGainInfo(null, null, null, null);
+        }
     }
 
     public static (double? TrackGainDb, double? AlbumGainDb) ReadReplayGain(string filePath)
     {
-        var info = Read(filePath);
-        return (info.ReplayGainTrackDb, info.ReplayGainAlbumDb);
+        var info = ReadReplayGainInfo(filePath);
+        return (info.TrackGainDb, info.AlbumGainDb);
+    }
+
+    private static bool IsCdaOrMixedMode(string filePath) =>
+        !string.IsNullOrWhiteSpace(filePath) &&
+        (filePath.StartsWith("MixedMode:", StringComparison.OrdinalIgnoreCase) ||
+         PlaylistParser.IsCda(filePath) ||
+         Path.GetExtension(filePath).Equals(".cda", StringComparison.OrdinalIgnoreCase));
+
+    private static ReplayGainInfo ReadReplayGainFromTag(TagLib.File tfile)
+    {
+        double? rgTrack = ValidateGainDb(tfile.Tag.ReplayGainTrackGain);
+        double? rgAlbum = ValidateGainDb(tfile.Tag.ReplayGainAlbumGain);
+        double? peakTrack = ValidatePeak(tfile.Tag.ReplayGainTrackPeak);
+        double? peakAlbum = ValidatePeak(tfile.Tag.ReplayGainAlbumPeak);
+
+        if (tfile.GetTag(TagLib.TagTypes.Xiph) is TagLib.Ogg.XiphComment xiph)
+        {
+            rgTrack ??= ParseReplayGainDb(xiph.GetFirstField("REPLAYGAIN_TRACK_GAIN"));
+            rgAlbum ??= ParseReplayGainDb(xiph.GetFirstField("REPLAYGAIN_ALBUM_GAIN"));
+            peakTrack ??= ParseReplayGainPeak(xiph.GetFirstField("REPLAYGAIN_TRACK_PEAK"));
+            peakAlbum ??= ParseReplayGainPeak(xiph.GetFirstField("REPLAYGAIN_ALBUM_PEAK"));
+        }
+        if (tfile.GetTag(TagLib.TagTypes.Ape) is TagLib.Ape.Tag ape)
+        {
+            rgTrack ??= ParseReplayGainDb(ape.GetItem("REPLAYGAIN_TRACK_GAIN")?.ToString());
+            rgAlbum ??= ParseReplayGainDb(ape.GetItem("REPLAYGAIN_ALBUM_GAIN")?.ToString());
+            peakTrack ??= ParseReplayGainPeak(ape.GetItem("REPLAYGAIN_TRACK_PEAK")?.ToString());
+            peakAlbum ??= ParseReplayGainPeak(ape.GetItem("REPLAYGAIN_ALBUM_PEAK")?.ToString());
+        }
+
+        return new ReplayGainInfo(rgTrack, rgAlbum, peakTrack, peakAlbum);
     }
 
     private static TimeSpan GetDurationFallback(string filePath)
@@ -207,11 +279,29 @@ public static class AudioTagReader
         return TimeSpan.Zero;
     }
 
-    private static double? ParseReplayGainDb(string? raw)
+    internal static double? ValidateGainDb(double value) =>
+        double.IsFinite(value) ? value : null;
+
+    internal static double? ValidatePeak(double value) =>
+        double.IsFinite(value) && value > 0.0 ? value : null;
+
+    internal static double? ParseReplayGainDb(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
         var cleaned = raw.Trim().Replace("dB", string.Empty, StringComparison.OrdinalIgnoreCase).Trim();
-        return double.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out double val)
+        return double.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out double val) &&
+               double.IsFinite(val)
+            ? val
+            : null;
+    }
+
+    internal static double? ParseReplayGainPeak(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var cleaned = raw.Trim();
+        return double.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out double val) &&
+               double.IsFinite(val) &&
+               val > 0.0
             ? val
             : null;
     }
